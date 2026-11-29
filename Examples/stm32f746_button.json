@@ -1,0 +1,56 @@
+{
+  "id": "stm32f746_button",
+  "name": "STM32 Button + LED",
+  "icon": "🔘",
+  "desc": "STM32F746G-DISCO — press an external button on D2 (PG6) to control the on-board green LED LD1 on D13 (PI1)",
+  "tags": [
+    "stm32",
+    "beginner",
+    "input",
+    "button",
+    "LED"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "stm32f746_disco",
+        "x": 200,
+        "y": 80
+      },
+      {
+        "id": "btn1",
+        "type": "push_button",
+        "x": 120,
+        "y": 330
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": {
+          "instId": "b1",
+          "pinId": "D2"
+        },
+        "to": {
+          "instId": "btn1",
+          "pinId": "p1"
+        }
+      },
+      {
+        "id": "w2",
+        "from": {
+          "instId": "btn1",
+          "pinId": "p3"
+        },
+        "to": {
+          "instId": "b1",
+          "pinId": "GND1"
+        }
+      }
+    ]
+  },
+  "files": {
+    "sketch.c": "#include \"stm32f7xx.h\"\n\nvoid SystemClock_Config(void);\n\nint main(void) {\n  HAL_Init();\n  SystemClock_Config();\n\n  RCC->AHB1ENR |= RCC_AHB1ENR_GPIOIEN | RCC_AHB1ENR_GPIOGEN;\n\n  GPIOI->MODER |= (1 << (1 * 2));\n\n  GPIOG->MODER &= ~(3 << (6 * 2));\n\n  while (1) {\n    if (!(GPIOG->IDR & (1 << 6))) {\n      GPIOI->ODR |= (1 << 1);\n    } else {\n      GPIOI->ODR &= ~(1 << 1);\n    }\n    HAL_Delay(50);\n  }\n}\n\nvoid SystemClock_Config(void) {\n}"
+  }
+}

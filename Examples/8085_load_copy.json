@@ -1,0 +1,29 @@
+{
+  "id": "8085_load_copy",
+  "name": "8085 Load and Copy",
+  "icon": "🔧",
+  "desc": "This is a simple 8085 assembly language program that loads the value 23H into register D and the value 5643H into register BC. It then copies the content of register D to register A and halts the program.",
+  "tags": [
+    "8085",
+    "assembly",
+    "program","load","copy"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "comp_1790006818923_yi4u2",
+        "type": "intel_8085",
+        "x": 120,
+        "y": 375,
+        "rotation": 0,
+        "props": {
+          "label": "8085"
+        }
+      }
+    ],
+    "wires": []
+  },
+  "files": {
+    "sketch.asm": "; LOAD 23H to register D and 5643H to register BC. \n; Copy the content of D register to A register.\n\n;CODE:\nMVI D,23H\nLXI B,5643H\nMOV A,D\nHLT\n\n;END OF CODE"
+  }
+}

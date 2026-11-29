@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>STM32F746G-DISCO Programming Guide - ArduSim</title>
+<style>
+body{font-family:Calibri,sans-serif;max-width:900px;margin:40px auto;padding:0 20px;line-height:1.6;color:#1a1a1a}
+h1{color:#03234b;border-bottom:3px solid #03234b;padding-bottom:10px}
+h2{color:#03234b;border-bottom:2px solid #ccc;padding-bottom:5px;margin-top:40px}
+h3{color:#1a3c6e;margin-top:25px}
+h4{color:#333;margin-top:15px}
+code,pre{font-family:Consolas,'Courier New',monospace;background:#f4f4f4;border-radius:4px}
+code{padding:2px 5px;font-size:0.9em}
+pre{padding:15px;overflow-x:auto;border:1px solid #ddd;font-size:0.85em;line-height:1.4}
+table{border-collapse:collapse;width:100%;margin:15px 0}
+th,td{border:1px solid #ccc;padding:8px 12px;text-align:left}
+th{background:#03234b;color:white}
+tr:nth-child(even){background:#f9f9f9}
+.tip{background:#e8f5e9;border-left:4px solid #4caf50;padding:10px 15px;margin:15px 0}
+.warn{background:#fff3e0;border-left:4px solid #ff9800;padding:10px 15px;margin:15px 0}
+.info{background:#e3f2fd;border-left:4px solid #2196f3;padding:10px 15px;margin:15px 0}
+pre code{background:transparent;padding:0}
+a{color:#03234b}
+</style>
+</head>
+<body>
+<h1>STM32F746G-DISCO Programming Guide</h1>
+<p><strong>Board:</strong> STM32F746G-DISCO Discovery &nbsp;|&nbsp; <strong>MCU:</strong> STM32F746NGH6 ARM Cortex-M7 216MHz &nbsp;|&nbsp; <strong>Logic:</strong> 3.3V</p>
+<p>This guide covers how to write C code for the STM32F746 in the ArduSim simulator using HAL functions or direct register access.</p>
+
+<h2>Table of Contents</h2>
+<ol>
+<li><a href="#overview">Board Overview</a></li>
+<li><a href="#quickstart">Quick Start</a></li>
+<li><a href="#code-style">Code Style: main() and while(1)</a></li>
+<li><a href="#gpio">GPIO Programming</a></li>
+<li><a href="#led">Onboard LED (LD1)</a></li>
+<li><a href="#buttons">Onboard User (B1) &amp; Reset (B2) Buttons</a></li>
+<li><a href="#adc">ADC (Analog-to-Digital Converter)</a></li>
+<li><a href="#uart">UART Serial Communication</a></li>
+<li><a href="#timers">Timers &amp; Hardware Interrupts</a></li>
+<li><a href="#spi">SPI</a></li>
+<li><a href="#i2c">I2C</a></li>
+<li><a href="#registers">Register Reference</a></li>
+<li><a href="#pins">Pin Map</a></li>
+<li><a href="#ethernet">Ethernet (10/100 LAN8742A)</a></li>
+<li><a href="#touchscreen">Capacitive Touchscreen (FT5336 / BSP_TS)</a></li>
+<li><a href="#microsd">Onboard MicroSD Storage (FATFS &amp; SD.h)</a></li>
+<li><a href="#dac-exti-rtc">DAC, EXTI Interrupts, PWM, RTC, RNG, IWDG &amp; CRC</a></li>
+<li><a href="#tips">Tips &amp; Gotchas</a></li>
+</ol>
+
+<h2 id="overview">1. Board Overview</h2>
+<p>The STM32F746G-DISCO Discovery board in ArduSim replicates the real STMicroelectronics Cortex-M7 MCU with:</p>
+<ul>
+<li><strong>MCU:</strong> ARM Cortex-M7, 216 MHz, 1 MB Flash, 340 KB SRAM</li>
+<li><strong>GPIO:</strong> 11 ports (A&ndash;K), each with up to 16 pins</li>
+<li><strong>Onboard LED:</strong> LD1 (PI1 / D13) &mdash; active high</li>
+<li><strong>User Button:</strong> B1 (PI11 / USER_BTN) &mdash; active high blue pushbutton</li>
+<li><strong>Reset Button:</strong> B2 (NRST) &mdash; resets board &amp; restarts sketch</li>
+<li><strong>Touchscreen:</strong> 4.3&Prime; 480&times;272 capacitive touchscreen (FT5336 / BSP_TS)</li>
+<li><strong>Storage:</strong> Onboard MicroSD card slot with ChaN FatFs &amp; Arduino &lt;SD.h&gt;</li>
+<li><strong>Ethernet:</strong> 10/100 Mbps RMII with onboard PHY (LAN8742A)</li>
+<li><strong>ADC:</strong> 3 ADCs, 12-bit, 6 analog pins (A0&ndash;A5)</li>
+<li><strong>USART:</strong> USART1&ndash;6</li>
+<li><strong>SPI:</strong> SPI1&ndash;4</li>
+<li><strong>I2C:</strong> I2C1&ndash;3</li>
+<li><strong>Timers:</strong> TIM1&ndash;TIM14</li>
+<li><strong>Display:</strong> 4.3&Prime; TFT LCD (ILI9341, 480&times;272)</li>
+<li><strong>Logic Level:</strong> 3.3V</li>
+</ul>
+
+<h2 id="quickstart">2. Quick Start</h2>
+<p>Open ArduSim, select <strong>STM32F746G-DISCO</strong> from the board selector, and write code in the editor:</p>
+<pre><code>#include &lt;stm32f7xx_hal.h&gt;
+
+int main() {
+    __HAL_RCC_GPIOI_CLK_ENABLE();
+    GPIO_InitTypeDef g = {0};
+    g.Pin = GPIO_PIN_1;
+    g.Mode = GPIO_MODE_OUTPUT_PP;
+    g.Pull = GPIO_NOPULL;
+    g.Speed = GPIO_SPEED_FREQ_LOW;
+    HAL_GPIO_Init(GPIOI, &amp;g);
+
+    while (1) {
+        HAL_GPIO_WritePin(GPIOI, GPIO_PIN_1, GPIO_PIN_SET);
+        HAL_Delay(500);
+        HAL_GPIO_WritePin(GPIOI, GPIO_PIN_1, GPIO_PIN_RESET);
+        HAL_Delay(500);
+    }
+}</code></pre>
+<p>Press <strong>Run</strong>. The onboard LD1 LED (connected to PI1) will blink at 1 Hz.</p>
+
+<h2 id="code-style">3. Code Style: main() and while(1)</h2>
+<p>Unlike Arduino sketches, the STM32 uses the standard ARM C entry point:</p>
+<pre><code>int main() {
+    // One-time initialization here
+    HAL_Init();
+    SystemClock_Config();
+    MX_GPIO_Init();
+
+    while (1) {
+        // Repeated code here (the "loop")
+        HAL_GPIO_TogglePin(GPIOI, GPIO_PIN_1);
+        HAL_Delay(500);
+    }
+}</code></pre>
+<p>The transpiler automatically splits this into <code>setup()</code> (code before <code>while(1)</code>) and <code>loop()</code> (body of <code>while(1)</code>).</p>
+
+<h2 id="gpio">4. GPIO Programming</h2>
+<h3>HAL Method (Recommended)</h3>
+<pre><code>__HAL_RCC_GPIOx_CLK_ENABLE();  // Enable clock for port x
+
+GPIO_InitTypeDef g = {0};
+g.Pin = GPIO_PIN_n;
+g.Mode = GPIO_MODE_OUTPUT_PP;   // Push-pull output
+g.Pull = GPIO_NOPULL;
+g.Speed = GPIO_SPEED_FREQ_LOW;
+HAL_GPIO_Init(GPIOx, &amp;g);
+
+HAL_GPIO_WritePin(GPIOx, GPIO_PIN_n, GPIO_PIN_SET);    // HIGH
+HAL_GPIO_WritePin(GPIOx, GPIO_PIN_n, GPIO_PIN_RESET);  // LOW
+HAL_GPIO_TogglePin(GPIOx, GPIO_PIN_n);
+uint8_t val = HAL_GPIO_ReadPin(GPIOx, GPIO_PIN_n);</code></pre>
+
+<h3>Direct Register Method</h3>
+<pre><code>// Set PI1 as output: MODER1 = 01
+GPIOI-&gt;MODER |= (1 &lt;&lt; 2);   // bits [3:2] = 01
+
+// Write HIGH to PI1
+GPIOI-&gt;BSRR = GPIO_PIN_1;    // set bit
+
+// Write LOW to PI1
+GPIOI-&gt;BSRR = GPIO_PIN_1 &lt;&lt; 16;  // reset bit
+
+// Read PI1
+uint32_t val = GPIOI-&gt;IDR &amp; GPIO_PIN_1;</code></pre>
+
+<div class="info"><strong>Note:</strong> When using direct register access, you must enable the GPIO clock first via <code>RCC-&gt;AHB1ENR</code>.</div>
+
+<h2 id="led">5. Onboard LED (LD1)</h2>
+<p>The onboard user LED LD1 is connected to <strong>PI1</strong> (mapped to board pin <strong>D13</strong>).</p>
+<pre><code>__HAL_RCC_GPIOI_CLK_ENABLE();
+// Configure PI1 as output
+GPIOI-&gt;MODER |= (1 &lt;&lt; 2);
+
+while (1) {
+    GPIOI-&gt;BSRR = (1 &lt;&lt; 1);    // LED ON
+    HAL_Delay(500);
+    GPIOI-&gt;BSRR = (1 &lt;&lt; 17);   // LED OFF (bit 16+1)
+    HAL_Delay(500);
+}</code></pre>
+
+<h2 id="buttons">6. Onboard User (B1) &amp; Reset (B2) Buttons</h2>
+<p>The STM32F746G-DISCO has two tactile switches directly on the bottom edge of the board, both fully interactive in ArduSim:</p>
+<ul>
+  <li><strong>User Button (B1 - Blue):</strong> Connected to <strong>PI11</strong> (active HIGH). Click and hold directly on canvas to trigger. You can read it via BSP, direct register access, or Arduino <code>digitalRead(USER_BTN)</code>.</li>
+  <li><strong>Reset Button (B2 - Red):</strong> Connected to <strong>NRST</strong>. Clicking B2 tactilely presses the button and reboots the board and restarts the simulation.</li>
+</ul>
+
+<h3>Reading B1 via BSP</h3>
+<pre><code>BSP_PB_Init(BUTTON_KEY, BUTTON_MODE_GPIO);
+
+if (BSP_PB_GetState(BUTTON_KEY)) {
+    // User button B1 is currently pressed
+    GPIOI-&gt;BSRR = (1 &lt;&lt; 1); // LD1 ON
+} else {
+    GPIOI-&gt;BSRR = (1 &lt;&lt; 17); // LD1 OFF
+}</code></pre>
+
+<h3>Reading B1 via Direct Register / HAL</h3>
+<pre><code>// PI11 is on GPIO Port I, Pin 11
+RCC-&gt;AHB1ENR |= RCC_AHB1ENR_GPIOIEN;
+
+if (GPIOI-&gt;IDR &amp; (1 &lt;&lt; 11)) {
+    // B1 pressed (HIGH)
+}</code></pre>
+
+<h2 id="adc">7. ADC (Analog-to-Digital Converter)</h2>
+<p>6 analog input pins: A0 (PA0), A1 (PA4), A2 (PA5), A3 (PA6), A4 (PA7), A5 (PC4).</p>
+<pre><code>// Read analog value from A0 (PA0)
+ADC_HandleTypeDef hadc1;
+hadc1.Instance = ADC1;
+HAL_ADC_Start(&amp;hadc1);
+HAL_ADC_PollForConversion(&amp;hadc1, 100);
+uint32_t raw = HAL_ADC_GetValue(&amp;hadc1);
+float voltage = raw * 3.3f / 4095.0f;  // 12-bit ADC, 3.3V ref</code></pre>
+
+<h2 id="uart">8. UART Serial Communication</h2>
+<pre><code>// USART1: TX=PA9, RX=PA10
+UART_HandleTypeDef huart1;
+huart1.Instance = USART1;
+huart1.Init.BaudRate = 115200;
+huart1.Init.WordLength = UART_WORDLENGTH_8B;
+huart1.Init.StopBits = UART_STOPBITS_1;
+huart1.Init.Parity = UART_PARITY_NONE;
+HAL_UART_Init(&amp;huart1);
+
+char msg[] = "Hello STM32!\r\n";
+HAL_UART_Transmit(&amp;huart1, (uint8_t*)msg, sizeof(msg)-1, 100);
+
+uint8_t rx;
+HAL_UART_Receive(&amp;huart1, &amp;rx, 1, 100);</code></pre>
+
+<h2 id="timers">9. Timers &amp; Hardware Interrupts</h2>
+<p>The board features 14 hardware timers (TIM1&ndash;TIM14). ArduSim supports both register-level timer control and STM32Cube HAL periodic timer interrupts.</p>
+
+<h3>Periodic Timer Interrupt Example (TIM2)</h3>
+<pre><code>TIM_HandleTypeDef htim2;
+
+int main(void) {
+  HAL_Init();
+
+  htim2.Instance = TIM2;
+  htim2.Init.Prescaler = 10799;  // 108 MHz / 10800 = 10 kHz
+  htim2.Init.Period = 4999;     // 5000 / 10 kHz = 500 ms
+  HAL_TIM_Base_Start_IT(&amp;htim2);
+
+  while (1) {
+    HAL_Delay(50);
+  }
+}
+
+// Automatically fires every 500 ms when TIM2 counter updates
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
+  if (htim-&gt;Instance == TIM2) {
+    HAL_GPIO_TogglePin(GPIOI, GPIO_PIN_1); // Toggle onboard green LED LD1
+  }
+}</code></pre>
+
+<h2 id="spi">10. SPI</h2>
+<pre><code>SPI_HandleTypeDef hspi1;
+hspi1.Instance = SPI1;
+hspi1.Init.Mode = SPI_MODE_MASTER;
+hspi1.Init.CLKPolarity = SPI_POLARITY_HIGH;
+hspi1.Init.CLKPhase = SPI_PHASE_2EDGE;
+HAL_SPI_Init(&amp;hspi1);
+
+uint8_t tx[] = {0x01, 0x02, 0x03};
+HAL_SPI_Transmit(&amp;hspi1, tx, 3, 100);
+
+uint8_t rx[3];
+HAL_SPI_Receive(&amp;hspi1, rx, 3, 100);</code></pre>
+
+<h2 id="i2c">11. I2C</h2>
+<pre><code>I2C_HandleTypeDef hi2c1;
+hi2c1.Instance = I2C1;
+hi2c1.Init.ClockSpeed = 100000;
+hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
+HAL_I2C_Init(&amp;hi2c1);
+
+uint8_t data;
+HAL_I2C_Mem_Read(&amp;hi2c1, 0x68 &lt;&lt; 1, 0x75, I2C_MEMADD_SIZE_8BIT, &amp;data, 1, 100);</code></pre>
+
+<h2 id="registers">12. Register Reference</h2>
+
+<h3>GPIO Registers (per port, base + offset)</h3>
+<table>
+<tr><th>Register</th><th>Offset</th><th>Description</th></tr>
+<tr><td>MODER</td><td>0x00</td><td>Mode: 00=Input, 01=Output, 10=AF, 11=Analog (2 bits/pin)</td></tr>
+<tr><td>OTYPER</td><td>0x04</td><td>Output type: 0=Push-pull, 1=Open-drain</td></tr>
+<tr><td>OSPEEDR</td><td>0x08</td><td>Speed: 00=Low, 01=Med, 10=High, 11=Very High</td></tr>
+<tr><td>PUPDR</td><td>0x0C</td><td>Pull-up/down: 00=None, 01=Pull-up, 10=Pull-down</td></tr>
+<tr><td>IDR</td><td>0x10</td><td>Input data (read pin state)</td></tr>
+<tr><td>ODR</td><td>0x14</td><td>Output data</td></tr>
+<tr><td>BSRR</td><td>0x18</td><td>Bit set (low 16) / reset (high 16)</td></tr>
+<tr><td>AFRL</td><td>0x20</td><td>Alternate function low (pins 0&ndash;7)</td></tr>
+<tr><td>AFRH</td><td>0x24</td><td>Alternate function high (pins 8&ndash;15)</td></tr>
+</table>
+
+<h3>GPIO Port Base Addresses</h3>
+<table>
+<tr><th>Port</th><th>Base</th><th>Port</th><th>Base</th></tr>
+<tr><td>GPIOA</td><td>0x40020000</td><td>GPIOG</td><td>0x40021800</td></tr>
+<tr><td>GPIOB</td><td>0x40020400</td><td>GPIOH</td><td>0x40021C00</td></tr>
+<tr><td>GPIOC</td><td>0x40020800</td><td>GPIOI</td><td>0x40022000</td></tr>
+<tr><td>GPIOD</td><td>0x40020C00</td><td>GPIOJ</td><td>0x40022400</td></tr>
+<tr><td>GPIOE</td><td>0x40021000</td><td>GPIOK</td><td>0x40022800</td></tr>
+<tr><td>GPIOF</td><td>0x40021400</td><td></td><td></td></tr>
+</table>
+
+<h3>RCC Clock Enable</h3>
+<pre><code>RCC-&gt;AHB1ENR |= RCC_AHB1ENR_GPIOAEN;  // Enable GPIOA clock
+// Bit 0=A, 1=B, 2=C, 3=D, 4=E, 5=F, 6=G, 7=H, 8=I, 9=J, 10=K</code></pre>
+
+<h3>USART Registers</h3>
+<table>
+<tr><th>Register</th><th>Offset</th><th>Description</th></tr>
+<tr><td>SR</td><td>0x00</td><td>Status register (TXE, TC, RXNE)</td></tr>
+<tr><td>DR</td><td>0x04</td><td>Data register (transmit/receive)</td></tr>
+<tr><td>BRR</td><td>0x08</td><td>Baud rate divider</td></tr>
+<tr><td>CR1</td><td>0x0C</td><td>Control 1 (UE, TE, RE, RXNEIE)</td></tr>
+</table>
+
+<h3>ADC Registers</h3>
+<table>
+<tr><th>Register</th><th>Offset</th><th>Description</th></tr>
+<tr><td>SR</td><td>0x00</td><td>Status (EOC = end of conversion)</td></tr>
+<tr><td>CR1</td><td>0x04</td><td>Control 1</td></tr>
+<tr><td>CR2</td><td>0x08</td><td>Control 2 (ADON to enable)</td></tr>
+<tr><td>SQR3</td><td>0x34</td><td>Regular sequence ch1 (channel select)</td></tr>
+<tr><td>DR</td><td>0x4C</td><td>Data register (12-bit result)</td></tr>
+</table>
+
+<h2 id="pins">13. Pin Map</h2>
+<table>
+<tr><th>Board Pin</th><th>STM32 Pin</th><th>Type</th><th>Alternate</th></tr>
+<tr><td>A0</td><td>PA0</td><td>Analog</td><td>ADC1_IN0</td></tr>
+<tr><td>A1</td><td>PA4</td><td>Analog</td><td>ADC1_IN4</td></tr>
+<tr><td>A2</td><td>PA5</td><td>Analog</td><td>ADC1_IN5</td></tr>
+<tr><td>A3</td><td>PA6</td><td>Analog</td><td>ADC1_IN6</td></tr>
+<tr><td>A4</td><td>PA7</td><td>Analog</td><td>ADC1_IN7</td></tr>
+<tr><td>A5</td><td>PC4</td><td>Analog</td><td>ADC1_IN14</td></tr>
+<tr><td>D0</td><td>PC7</td><td>Signal</td><td></td></tr>
+<tr><td>D1</td><td>PC6</td><td>Signal</td><td></td></tr>
+<tr><td>D2</td><td>PG6</td><td>Digital</td><td></td></tr>
+<tr><td>D3</td><td>PD12</td><td>PWM</td><td>TIM4_CH1 (LD3 green)</td></tr>
+<tr><td>D4</td><td>PD13</td><td>Digital</td><td>TIM4_CH2 (LD4 orange)</td></tr>
+<tr><td>D5</td><td>PD14</td><td>PWM</td><td>TIM4_CH3 (LD5 red)</td></tr>
+<tr><td>D6</td><td>PD15</td><td>PWM</td><td>TIM4_CH4 (LD6 blue)</td></tr>
+<tr><td>D7</td><td>PG11</td><td>Digital</td><td></td></tr>
+<tr><td>D8</td><td>PG12</td><td>Digital</td><td></td></tr>
+<tr><td>D9</td><td>PB8</td><td>PWM</td><td>TIM10_CH1 / I2C1_SCL</td></tr>
+<tr><td>D10</td><td>PB10</td><td>PWM</td><td>TIM2_CH3 / I2C2_SCL</td></tr>
+<tr><td>D11</td><td>PE5</td><td>PWM</td><td>TIM9_CH1</td></tr>
+<tr><td>D12</td><td>PE6</td><td>Digital</td><td></td></tr>
+<tr><td>D13</td><td>PI1</td><td>Digital</td><td>LD1 (onboard LED)</td></tr>
+<tr><td>D14</td><td>PB9</td><td>Signal</td><td>I2C1_SDA</td></tr>
+<tr><td>D15</td><td>PB8</td><td>Signal</td><td>I2C1_SCL</td></tr>
+</table>
+
+<h2 id="ethernet">14. Ethernet (10/100 Mbps RMII LAN8742A)</h2>
+<p>The STM32F746G-DISCO includes an onboard 10/100 Mbps Ethernet MAC with RMII interface to a Microchip LAN8742A PHY and a shielded RJ45 connector with built-in Link (Green) and Activity (Yellow) LEDs.</p>
+
+<h3>Simulation Features</h3>
+<ul>
+  <li><strong>Interactive RJ45 Jack:</strong> Click directly on the RJ45 jack at the top-left of the board to toggle the Ethernet cable (Plug / Unplug).</li>
+  <li><strong>Integrated Status LEDs:</strong> Green LED illuminates when link is UP (cable connected); yellow Activity LED blinks during packet transmission/reception.</li>
+  <li><strong>Configurable Network Parameters:</strong> Configure IP address, Subnet Mask, Gateway, DNS, and MAC address (STMicroelectronics OUI <code>00:80:E1:...</code>) in the Properties panel.</li>
+  <li><strong>Dual API Support:</strong> Use either Arduino-style <code>&lt;STM32Ethernet.h&gt;</code> / <code>&lt;Ethernet.h&gt;</code> or STM32Cube HAL functions (<code>HAL_ETH_Init</code>, <code>HAL_ETH_ReadPHYRegister</code>, etc.).</li>
+  <li><strong>ArduSim Web Browser &amp; Network Analyzer Integration:</strong> Interact with simulated HTTP servers live via the <strong>Web Browser</strong> tab and inspect frames/PCAP exports in the <strong>Network &amp; Packets</strong> tab.</li>
+</ul>
+
+<h3>Example 1: Arduino / STM32Ethernet Web Server</h3>
+<pre><code>#include &lt;STM32Ethernet.h&gt;
+
+byte mac[] = { 0x00, 0x80, 0xE1, 0x00, 0x00, 0x01 };
+IPAddress ip(192, 168, 1, 178);
+EthernetServer server(80);
+
+void setup() {
+  Serial.begin(115200);
+  Ethernet.begin(mac, ip);
+  server.begin();
+  Serial.print("STM32 Web Server active at http://");
+  Serial.println(Ethernet.localIP());
+}
+
+void loop() {
+  EthernetClient client = server.available();
+  if (client) {
+    while (client.connected()) {
+      if (client.available()) {
+        char c = client.read();
+        if (c == '\n') {
+          client.println("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n");
+          client.println("&lt;h1&gt;STM32F746G-DISCO Ethernet Server&lt;/h1&gt;");
+          client.println("&lt;p&gt;Cortex-M7 216MHz &bull; LAN8742A 10/100 PHY&lt;/p&gt;");
+          break;
+        }
+      }
+    }
+    client.stop();
+  }
+}</code></pre>
+
+<h3>Example 2: STM32Cube HAL Ethernet Initialization</h3>
+<pre><code>#include "stm32f7xx_hal.h"
+#include "stm32f7xx_hal_eth.h"
+
+ETH_HandleTypeDef heth;
+
+int main(void) {
+  HAL_Init();
+  __HAL_RCC_ETH_CLK_ENABLE();
+
+  heth.Instance = ETH;
+  if (HAL_ETH_Init(&amp;heth) == HAL_OK) {
+    uint32_t phyStatus = 0;
+    HAL_ETH_ReadPHYRegister(&amp;heth, PHY_BSR, &amp;phyStatus);
+    if (phyStatus &amp; PHY_LINKED_STATUS) {
+      // Cable is plugged in &amp; Link is UP
+      HAL_GPIO_WritePin(GPIOI, GPIO_PIN_1, GPIO_PIN_SET); // LD1 ON
+    }
+  }
+
+  while (1) {
+    HAL_Delay(100);
+  }
+}</code></pre>
+
+<h2 id="touchscreen">15. Capacitive Touchscreen (FT5336 / BSP_TS)</h2>
+<p>The STM32F746G-DISCO includes an integrated 4.3" 480&times;272 LCD display with a FocalTech FT5336 capacitive multi-touch controller. In ArduSim, you can click and drag directly across the LCD surface on the canvas to interact with touch controls in real time.</p>
+
+<h3>Touchscreen Initialization and State Polling</h3>
+<pre><code>#include "stm32746g_discovery_ts.h"
+
+TS_StateTypeDef TS_State;
+
+int main(void) {
+  HAL_Init();
+
+  // Initialize display and touch controller (480x272)
+  _tftPower(1);
+  _tftFillScreen(0x0000);
+  BSP_TS_Init(480, 272);
+
+  _tftPrint(20, 20, "Touch Anywhere on Screen", 0xFFFF, 0x0000, 2);
+
+  while (1) {
+    BSP_TS_GetState(&amp;TS_State);
+
+    if (TS_State.touchDetected) {
+      uint16_t x = TS_State.touchX[0];
+      uint16_t y = TS_State.touchY[0];
+
+      // Draw a small circle at the touch coordinate
+      _tftFillCircle(x / 2, y / 2, 4, 0x07E0);
+      HAL_Delay(50);
+    }
+    HAL_Delay(20);
+  }
+}</code></pre>
+
+<h2 id="microsd">16. Onboard MicroSD Storage (FATFS &amp; SD.h)</h2>
+<p>The STM32F746G-DISCO features an onboard push-push MicroSD card connector wired over high-speed SDMMC 4-bit bus. In ArduSim, the card slot is interactive:</p>
+<ul>
+  <li><strong>Insert / Eject:</strong> Toggle card presence by clicking the slot directly on canvas or selecting <em>Toggle MicroSD Card</em> from the context menu.</li>
+  <li><strong>File Upload:</strong> Upload local files directly into the simulated SD card using right-click &rarr; <em>Upload file to MicroSD</em>.</li>
+  <li><strong>Dual API Support:</strong> Supports authentic ChaN FatFs (<code>f_mount</code>, <code>f_open</code>, <code>f_write</code>, <code>f_read</code>, <code>f_close</code>) as well as Arduino <code>&lt;SD.h&gt;</code>.</li>
+</ul>
+
+<h3>Example: Writing and Reading Files via FatFs</h3>
+<pre><code>FATFS fs;
+FIL fil;
+UINT bytesWritten, bytesRead;
+
+int main(void) {
+  HAL_Init();
+
+  if (BSP_SD_Init() == MSD_OK) {
+    f_mount(&amp;fs, "", 1);
+
+    // Create or append to a log file
+    f_open(&amp;fil, "log.txt", FA_WRITE | FA_CREATE_ALWAYS);
+    f_puts("STM32F746 MicroSD log entry\n", &amp;fil);
+    f_close(&amp;fil);
+  }
+
+  while (1) {
+    HAL_Delay(100);
+  }
+}</code></pre>
+
+<h2 id="dac-exti-rtc">17. DAC, EXTI Interrupts, PWM, RTC, RNG, IWDG &amp; CRC</h2>
+<p>ArduSim simulates the STM32F746's rich analog, interrupt, and system peripherals using both STM32Cube HAL and direct register access:</p>
+<ul>
+  <li><strong>12-bit Dual DAC:</strong> <code>DAC_CHANNEL_1</code> (PA4 / A1) and <code>DAC_CHANNEL_2</code> (PA5 / A2) via <code>HAL_DAC_Start</code> / <code>HAL_DAC_SetValue</code> or <code>DAC-&gt;DHR12R1</code>, with live Oscilloscope (DSO) waveform plotting.</li>
+  <li><strong>External Interrupts (EXTI &amp; NVIC):</strong> Configure pins with <code>GPIO_MODE_IT_RISING</code> / <code>GPIO_MODE_IT_FALLING</code> / <code>GPIO_MODE_IT_RISING_FALLING</code> and implement <code>HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)</code> or <code>EXTIx_IRQHandler()</code>.</li>
+  <li><strong>Hardware PWM:</strong> <code>HAL_TIM_PWM_Init</code>, <code>HAL_TIM_PWM_ConfigChannel</code>, <code>HAL_TIM_PWM_Start</code>, and <code>__HAL_TIM_SET_COMPARE</code> on TIM4 (D3&ndash;D6), TIM10 (D9), TIM2 (D10), and TIM9 (D11&ndash;D12).</li>
+  <li><strong>I2C &amp; SPI Canvas Devices:</strong> <code>HAL_I2C_Mem_Read</code> / <code>HAL_I2C_Master_Transmit</code> / <code>HAL_I2C_IsDeviceReady</code> communicate directly with placed MPU6050, DS3231, BH1750, BME280/BMP280, VL53L0X, INA219, and SSD1306 modules.</li>
+  <li><strong>Hardware RTC, RNG, IWDG &amp; CRC:</strong> Full HAL &amp; register support for calendar time (<code>HAL_RTC_GetTime</code>), 32-bit true random numbers (<code>HAL_RNG_GenerateRandomNumber</code>), independent watchdog reset (<code>HAL_IWDG_Refresh</code>), and IEEE 802.3 CRC-32 (<code>HAL_CRC_Calculate</code>).</li>
+  <li><strong>Live Register Viewer:</strong> Open the <strong>Registers</strong> tab while running an STM32 sketch to inspect live <code>GPIO*</code>, <code>RCC</code>, <code>USART1</code>, <code>ADC1</code>, <code>DAC</code>, <code>TIM*</code>, <code>EXTI</code>, <code>RTC</code>, and <code>RNG</code> registers.</li>
+</ul>
+
+<h2 id="tips">18. Tips &amp; Gotchas</h2>
+<div class="tip"><strong>Tip:</strong> Always enable the GPIO clock before configuring pins. Use <code>__HAL_RCC_GPIOx_CLK_ENABLE()</code> or set the bit in <code>RCC-&gt;AHB1ENR</code>.</div>
+
+<div class="tip"><strong>Tip:</strong> Use <code>BSRR</code> for atomic pin writes instead of <code>ODR</code> to avoid read-modify-write race conditions.</div>
+
+<div class="tip"><strong>Tip:</strong> The simulator auto-converts your C code into async JavaScript. Use <code>HAL_Delay()</code> or <code>delay_ms()</code> for timing &mdash; bare loops won't work as expected.</div>
+
+<div class="tip"><strong>Tip:</strong> The on-board 4.3" TFT LCD and capacitive touchscreen are integrated directly into the STM32F746G-DISCO board canvas body. You can touch and draw without adding external displays.</div>
+
+<div class="tip"><strong>Tip:</strong> Use the <strong>Pin Monitor</strong> tab to inspect live pin modes and PWM/digital levels for D0&ndash;D15 and A0&ndash;A5, and click onboard <strong>B2 (NRST)</strong> on the canvas to reboot the board without stopping the simulation.</div>
+
+<div class="warn"><strong>Warning:</strong> All GPIO pins operate at 3.3V logic. The simulator clamps outputs to 3.3V max.</div>
+
+<p><a href="../index.html">&larr; Back to ArduSim</a></p>
+</body>
+</html>

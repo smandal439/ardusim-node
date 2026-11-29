@@ -1,0 +1,118 @@
+{
+  "id": "ccs811_air_quality_sensor",
+  "name": "CCS811 Digital CO2 & TVOC Gas Sensor",
+  "icon": "🫧",
+  "desc": "Read equivalent CO2 (eCO2 in ppm) and Total Volatile Organic Compounds (TVOC in ppb) over I2C using the CCS811 digital gas sensor and display readings on an I2C LCD.",
+  "tags": [
+    "sensor",
+    "gas",
+    "ccs811",
+    "co2",
+    "tvoc",
+    "i2c",
+    "arduino"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 200,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "ccs1",
+        "type": "ccs811",
+        "x": 500,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "eco2": 450,
+          "tvoc": 15
+        }
+      },
+      {
+        "id": "lcd1",
+        "type": "lcd1602_i2c",
+        "x": 200,
+        "y": 330,
+        "rotation": 0,
+        "props": {
+          "address": "0x27",
+          "line1": "",
+          "line2": ""
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": { "instId": "b1", "pinId": "3V3" },
+        "to": { "instId": "ccs1", "pinId": "VCC" },
+        "color": "#ff9800",
+        "waypoints": []
+      },
+      {
+        "id": "w2",
+        "from": { "instId": "ccs1", "pinId": "GND" },
+        "to": { "instId": "b1", "pinId": "GND1" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w3",
+        "from": { "instId": "ccs1", "pinId": "WAK" },
+        "to": { "instId": "b1", "pinId": "GND1" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w4",
+        "from": { "instId": "b1", "pinId": "A5" },
+        "to": { "instId": "ccs1", "pinId": "SCL" },
+        "color": "#0066ff",
+        "waypoints": []
+      },
+      {
+        "id": "w5",
+        "from": { "instId": "b1", "pinId": "A4" },
+        "to": { "instId": "ccs1", "pinId": "SDA" },
+        "color": "#00cc00",
+        "waypoints": []
+      },
+      {
+        "id": "w6",
+        "from": { "instId": "b1", "pinId": "5V" },
+        "to": { "instId": "lcd1", "pinId": "vcc" },
+        "color": "#cc0000",
+        "waypoints": []
+      },
+      {
+        "id": "w7",
+        "from": { "instId": "lcd1", "pinId": "gnd" },
+        "to": { "instId": "b1", "pinId": "GND3" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w8",
+        "from": { "instId": "b1", "pinId": "SDA" },
+        "to": { "instId": "lcd1", "pinId": "sda" },
+        "color": "#00cc00",
+        "waypoints": []
+      },
+      {
+        "id": "w9",
+        "from": { "instId": "b1", "pinId": "SCL" },
+        "to": { "instId": "lcd1", "pinId": "scl" },
+        "color": "#0066ff",
+        "waypoints": []
+      }
+    ]
+  },
+  "code": "/*\n * CCS811 Digital CO2 & TVOC Air Quality Sensor (I2C @ 0x5A)\n *\n * Wiring:\n *   CCS811 VCC -> 3.3V, GND -> GND, WAK -> GND, SCL -> A5, SDA -> A4\n *   LCD I2C    -> VCC -> 5V, GND -> GND, SCL -> SCL, SDA -> SDA\n */\n\n#include <Wire.h>\n#include <Adafruit_CCS811.h>\n#include <LiquidCrystal_I2C.h>\n\nAdafruit_CCS811 ccs;\nLiquidCrystal_I2C lcd(0x27, 16, 2);\n\nvoid setup() {\n  Serial.begin(115200);\n  Wire.begin();\n  lcd.init();\n  lcd.backlight();\n\n  if (!ccs.begin()) {\n    Serial.println(\"Failed to start CCS811 sensor!\");\n    lcd.print(\"CCS811 Error!\");\n    while (1);\n  }\n  Serial.println(\"CCS811 eCO2 & TVOC Gas Sensor Ready\");\n}\n\nvoid loop() {\n  if (ccs.available()) {\n    if (!ccs.readData()) {\n      int eco2 = ccs.geteCO2();\n      int tvoc = ccs.getTVOC();\n\n      Serial.print(\"eCO2: \");\n      Serial.print(eco2);\n      Serial.print(\" ppm | TVOC: \");\n      Serial.print(tvoc);\n      Serial.println(\" ppb\");\n\n      lcd.clear();\n      lcd.setCursor(0, 0);\n      lcd.print(\"CO2: \");\n      lcd.print(eco2);\n      lcd.print(\" ppm\");\n      lcd.setCursor(0, 1);\n      lcd.print(\"TVOC: \");\n      lcd.print(tvoc);\n      lcd.print(\" ppb\");\n    }\n  }\n  delay(800);\n}"
+}

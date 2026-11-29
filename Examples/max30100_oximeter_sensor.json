@@ -1,0 +1,108 @@
+{
+  "id": "max30100_oximeter_sensor",
+  "name": "MAX30100 Pulse Oximeter & OLED Display",
+  "icon": "🩸",
+  "desc": "Read Heart Rate (BPM) and Blood Oxygen (SpO2%) from the MAX30100 Pulse Oximeter using MAX30100_PulseOximeter.h with beat detection callbacks and an SSD1306 OLED display.",
+  "tags": [
+    "sensor",
+    "oximeter",
+    "max30100",
+    "spo2",
+    "heartbeat",
+    "oled",
+    "i2c",
+    "arduino"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 200,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "ox1",
+        "type": "max30100",
+        "x": 500,
+        "y": 100,
+        "rotation": 0,
+        "props": {
+          "spo2": 97,
+          "bpm": 72,
+          "finger": 1
+        }
+      },
+      {
+        "id": "oled1",
+        "type": "oled_ssd1306",
+        "x": 160,
+        "y": 330,
+        "rotation": 0
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": { "instId": "b1", "pinId": "5V" },
+        "to": { "instId": "ox1", "pinId": "VCC" },
+        "color": "#cc0000",
+        "waypoints": []
+      },
+      {
+        "id": "w2",
+        "from": { "instId": "ox1", "pinId": "GND" },
+        "to": { "instId": "b1", "pinId": "GND1" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w3",
+        "from": { "instId": "b1", "pinId": "A5" },
+        "to": { "instId": "ox1", "pinId": "SCL" },
+        "color": "#0066ff",
+        "waypoints": []
+      },
+      {
+        "id": "w4",
+        "from": { "instId": "b1", "pinId": "A4" },
+        "to": { "instId": "ox1", "pinId": "SDA" },
+        "color": "#00cc00",
+        "waypoints": []
+      },
+      {
+        "id": "w5",
+        "from": { "instId": "b1", "pinId": "5V2" },
+        "to": { "instId": "oled1", "pinId": "vcc" },
+        "color": "#cc0000",
+        "waypoints": []
+      },
+      {
+        "id": "w6",
+        "from": { "instId": "oled1", "pinId": "gnd" },
+        "to": { "instId": "b1", "pinId": "GND3" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w7",
+        "from": { "instId": "b1", "pinId": "A4" },
+        "to": { "instId": "oled1", "pinId": "sda" },
+        "color": "#00cc00",
+        "waypoints": []
+      },
+      {
+        "id": "w8",
+        "from": { "instId": "b1", "pinId": "A5" },
+        "to": { "instId": "oled1", "pinId": "scl" },
+        "color": "#0066ff",
+        "waypoints": []
+      }
+    ]
+  },
+  "code": "/*\n * MAX30100 Pulse Oximeter & SSD1306 OLED Display\n *\n * Wiring:\n *   MAX30100 VCC -> 5V, GND -> GND, SCL -> A5, SDA -> A4\n *   OLED     VCC -> 5V, GND -> GND, SCL -> A5, SDA -> A4\n */\n\n#include <Wire.h>\n#include <Adafruit_SSD1306.h>\n#include \"MAX30100_PulseOximeter.h\"\n\nAdafruit_SSD1306 display(128, 64, &Wire, -1);\nPulseOximeter pox;\n\nunsigned long lastReportMs = 0;\n\nvoid onBeatDetected() {\n  Serial.println(\"Beat!\");\n}\n\nvoid setup() {\n  Serial.begin(115200);\n  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);\n  display.clearDisplay();\n  display.setTextSize(1);\n  display.setTextColor(SSD1306_WHITE);\n  display.setCursor(0, 0);\n  display.println(\"MAX30100 Oximeter\");\n  display.display();\n\n  if (!pox.begin()) {\n    Serial.println(\"MAX30100 FAILED!\");\n    while (1);\n  }\n  pox.setIRLedCurrent(MAX30100_LED_CURR_7_6MA);\n  pox.setOnBeatDetectedCallback(onBeatDetected);\n  Serial.println(\"MAX30100 Initialized\");\n}\n\nvoid loop() {\n  pox.update();\n\n  if (millis() - lastReportMs >= 500) {\n    lastReportMs = millis();\n    float bpm = pox.getHeartRate();\n    int spo2 = pox.getSpO2();\n\n    Serial.print(\"Heart rate: \");\n    Serial.print(bpm, 1);\n    Serial.print(\" bpm / SpO2: \");\n    Serial.print(spo2);\n    Serial.println(\"%\");\n\n    display.clearDisplay();\n    display.setTextSize(1);\n    display.setCursor(0, 0);\n    display.println(\"MAX30100 Oximeter\");\n    display.setTextSize(2);\n    display.setCursor(0, 18);\n    display.print(\"SpO2:\");\n    display.print(spo2);\n    display.println(\"%\");\n    display.setCursor(0, 40);\n    display.print(\"HR:  \");\n    display.print((int)bpm);\n    display.display();\n  }\n  delay(50);\n}"
+}

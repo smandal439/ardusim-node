@@ -1,0 +1,55 @@
+{
+  "id": "arduino_ethernet_web_server",
+  "name": "Arduino Ethernet Web Server (W5500)",
+  "icon": "🌐",
+  "desc": "Arduino Uno with WIZnet W5500 SPI Ethernet Module running an HTTP Web Server. Serves a live HTML page viewable directly in ArduSim's Web Browser panel and logs client requests to the Serial Monitor.",
+  "tags": [
+    "ethernet",
+    "w5500",
+    "webserver",
+    "spi",
+    "arduino_uno",
+    "lan",
+    "tcp",
+    "intermediate"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "uno",
+        "type": "arduino_uno",
+        "x": 120,
+        "y": 140,
+        "props": {
+          "label": "Arduino Uno"
+        },
+        "rotation": 0
+      },
+      {
+        "id": "eth1",
+        "type": "w5500_module",
+        "x": 480,
+        "y": 140,
+        "props": {
+          "label": "W5500 Ethernet",
+          "ipAddress": "192.168.1.177",
+          "gateway": "192.168.1.1",
+          "subnet": "255.255.255.0",
+          "dns": "192.168.1.1",
+          "mac": "DE:AD:BE:EF:FE:ED",
+          "cableConnected": true
+        },
+        "rotation": 0
+      }
+    ],
+    "connections": [
+      { "from": "uno:5V", "to": "eth1:VCC", "color": "#ef4444" },
+      { "from": "uno:GND_1", "to": "eth1:GND", "color": "#1f2937" },
+      { "from": "uno:10", "to": "eth1:CS", "color": "#f59e0b" },
+      { "from": "uno:11", "to": "eth1:MOSI", "color": "#3b82f6" },
+      { "from": "uno:12", "to": "eth1:MISO", "color": "#10b981" },
+      { "from": "uno:13", "to": "eth1:SCK", "color": "#8b5cf6" }
+    ]
+  },
+  "code": "/*\n * Arduino Ethernet Web Server with WIZnet W5500\n *\n * Demonstrates the official <Ethernet.h> library.\n * Initializes the W5500 controller via SPI (CS pin 10),\n * listens on port 80, and serves an HTML page.\n */\n\n#include <SPI.h>\n#include <Ethernet.h>\n\n// Enter a MAC address and IP address for your controller below.\nbyte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };\nIPAddress ip(192, 168, 1, 177);\n\n// Initialize the Ethernet server library\n// with the IP address and port you want to use\n// (port 80 is default for HTTP):\nEthernetServer server(80);\n\nvoid setup() {\n  // Open serial communications and wait for port to open:\n  Serial.begin(9600);\n  while (!Serial) {\n    ; // wait for serial port to connect.\n  }\n  Serial.println(\"=== Arduino W5500 Ethernet Web Server ===\");\n\n  // You can use Ethernet.init(pin) to configure the CS pin\n  Ethernet.init(10);  // 10 for Uno/Mega ethernet module\n\n  // start the Ethernet connection and the server:\n  Ethernet.begin(mac, ip);\n\n  // Check for Ethernet hardware present\n  if (Ethernet.hardwareStatus() == EthernetNoHardware) {\n    Serial.println(\"Ethernet shield was not found. Sorry, can't run without hardware. :(\");\n    while (true) {\n      delay(1); // do nothing, no point running without Ethernet hardware\n    }\n  }\n  if (Ethernet.linkStatus() == LinkOFF) {\n    Serial.println(\"Ethernet cable is not connected.\");\n  }\n\n  // start listening for clients\n  server.begin();\n  Serial.print(\"Server is at: \");\n  Serial.println(Ethernet.localIP());\n}\n\nvoid loop() {\n  // listen for incoming clients\n  EthernetClient client = server.available();\n  if (client) {\n    Serial.println(\"new client connected\");\n    // an http request ends with a blank line\n    boolean currentLineIsBlank = true;\n    while (client.connected()) {\n      if (client.available()) {\n        char c = client.read();\n        Serial.write(c);\n        // if you've gotten to the end of the line (received a newline\n        // character) and the line is blank, the http request has ended,\n        // so you can send a reply\n        if (c == '\\n' && currentLineIsBlank) {\n          // send a standard http response header\n          client.println(\"HTTP/1.1 200 OK\");\n          client.println(\"Content-Type: text/html\");\n          client.println(\"Connection: close\");\n          client.println();\n          client.println(\"<!DOCTYPE HTML>\");\n          client.println(\"<html>\");\n          client.println(\"<head><title>ArduSim W5500 Server</title></head>\");\n          client.println(\"<body style='font-family:Arial;background:#0d1b2a;color:#e0e1dd;text-align:center;padding:40px;'>\");\n          client.println(\"<h1 style='color:#00e5ff;'>Arduino W5500 Web Server</h1>\");\n          client.println(\"<p>Successfully connected via SPI Ethernet!</p>\");\n          client.print(\"<p>Device IP: <b>\");\n          client.print(Ethernet.localIP());\n          client.println(\"</b></p>\");\n          client.println(\"<p style='color:#00ff88;'>&#10004; Link Status: Online</p>\");\n          client.println(\"</body>\");\n          client.println(\"</html>\");\n          break;\n        }\n        if (c == '\\n') {\n          // you're starting a new line\n          currentLineIsBlank = true;\n        } else if (c != '\\r') {\n          // you've gotten a character on the current line\n          currentLineIsBlank = false;\n        }\n      }\n    }\n    // give the web browser time to receive the data\n    delay(1);\n    // close the connection:\n    client.stop();\n    Serial.println(\"client disconnected\");\n  }\n}\n"
+}

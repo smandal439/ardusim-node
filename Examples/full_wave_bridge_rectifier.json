@@ -1,0 +1,233 @@
+{
+  "id": "full_wave_bridge_rectifier",
+  "name": "full wave bridge rectifier (RS804)",
+  "icon": "⚡",
+  "desc": "Full-wave bridge rectifier using the RS804 8A bridge rectifier module. Converts 50Hz AC sine wave from the Function Generator into full-wave pulsating DC voltage across the load resistor, monitored simultaneously with the DSO oscilloscope.",
+  "tags": [
+    "rectifier",
+    "bridge_rectifier",
+    "full_wave_rectifier",
+    "rs804",
+    "diode",
+    "dso",
+    "func_gen"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "comp_bridge_rs804",
+        "type": "bridge_rectifier",
+        "x": 380,
+        "y": 120,
+        "rotation": 0,
+        "props": {
+          "model": "RS804"
+        }
+      },
+      {
+        "id": "comp_load_resistor",
+        "type": "resistor",
+        "x": 510,
+        "y": 200,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω",
+          "labelOffsetX": -45,
+          "labelOffsetY": 45
+        }
+      },
+      {
+        "id": "comp_func_gen",
+        "type": "func_gen",
+        "x": -90,
+        "y": 5,
+        "rotation": 0,
+        "props": {
+          "powered": 1,
+          "ch1_en": 1,
+          "ch1_wave": "sine",
+          "ch1_pattern": "1110010",
+          "ch1_freq": 50,
+          "ch1_amp": 7,
+          "ch1_offset": 0,
+          "ch1_phase": 0,
+          "ch1_duty": 50,
+          "ch1_mod": "none",
+          "ch1_mod_freq": 10,
+          "ch1_mod_depth": 50,
+          "ch2_en": 0,
+          "ch2_wave": "square",
+          "ch2_pattern": "1110010",
+          "ch2_freq": 880,
+          "ch2_amp": 3,
+          "ch2_offset": 0,
+          "ch2_phase": 90,
+          "ch2_duty": 50,
+          "ch2_mod": "none",
+          "ch2_mod_freq": 10,
+          "ch2_mod_depth": 50,
+          "ch_sync": "off",
+          "load_imp": "highz",
+          "label": "Function Generator",
+          "labelColor": "#ffffff"
+        }
+      },
+      {
+        "id": "comp_dso_4ch",
+        "type": "dso_4ch",
+        "x": 640,
+        "y": -35,
+        "rotation": 0,
+        "props": {
+          "powered": 1,
+          "runStop": 1,
+          "singleTrigger": 0,
+          "autoSet": 0,
+          "timebase": 0.008,
+          "trig_source": "ch1",
+          "trig_level": 1.5,
+          "trig_mode": "auto",
+          "trig_slope": "rising",
+          "ch1_en": true,
+          "ch1_vdiv": 1.0,
+          "ch1_pos": -1.5,
+          "ch1_coupling": "dc",
+          "ch1_probe": 1,
+          "ch2_en": true,
+          "ch2_vdiv": 2.0,
+          "ch2_pos": 0,
+          "ch2_coupling": "dc",
+          "ch2_probe": 1,
+          "math_op": "off",
+          "dsoMode": "scope"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "wire_fg_out_to_ac1",
+        "from": {
+          "instId": "comp_func_gen",
+          "pinId": "ch1_out"
+        },
+        "to": {
+          "instId": "comp_bridge_rs804",
+          "pinId": "ac1"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_fg_gnd_to_ac2",
+        "from": {
+          "instId": "comp_func_gen",
+          "pinId": "ch1_gnd"
+        },
+        "to": {
+          "instId": "comp_bridge_rs804",
+          "pinId": "ac2"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_pos_to_r_p1",
+        "from": {
+          "instId": "comp_bridge_rs804",
+          "pinId": "pos"
+        },
+        "to": {
+          "instId": "comp_load_resistor",
+          "pinId": "p1"
+        },
+        "color": "#ef5350",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_neg_to_r_p2",
+        "from": {
+          "instId": "comp_bridge_rs804",
+          "pinId": "neg"
+        },
+        "to": {
+          "instId": "comp_load_resistor",
+          "pinId": "p2"
+        },
+        "color": "#424242",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_pos_to_dso_ch1",
+        "from": {
+          "instId": "comp_bridge_rs804",
+          "pinId": "pos"
+        },
+        "to": {
+          "instId": "comp_dso_4ch",
+          "pinId": "ch1_in"
+        },
+        "color": "#fdd835",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_ac1_to_dso_ch2",
+        "from": {
+          "instId": "comp_bridge_rs804",
+          "pinId": "ac1"
+        },
+        "to": {
+          "instId": "comp_dso_4ch",
+          "pinId": "ch2_in"
+        },
+        "color": "#00e5ff",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_neg_to_dso_gnd",
+        "from": {
+          "instId": "comp_bridge_rs804",
+          "pinId": "neg"
+        },
+        "to": {
+          "instId": "comp_dso_4ch",
+          "pinId": "gnd"
+        },
+        "color": "#424242",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ],
+    "annotations": [],
+    "plcProgram": {
+      "mode": "code",
+      "rungs": [
+        {
+          "output": "Q0_0",
+          "elements": [
+            {
+              "type": "NO",
+              "input": "I0_0"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "files": {
+    "sketch.ino": "void setup() {\n  // Bridge rectifier circuit running\n}\n\nvoid loop() {\n  // Full-wave rectified DC output across load\n}"
+  }
+}

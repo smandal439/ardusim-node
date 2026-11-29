@@ -1,0 +1,385 @@
+{
+  "id": "r_2r_ladder_dac",
+  "name": "R-2R LADDER DAC",
+  "icon": "🔧",
+  "desc": "A custom R-2R LADDER DAC circuit example.",
+  "tags": [
+    "custom",
+    "circuit",
+    "R-2R",
+    "DAC"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "comp_1795162939113_yz35o",
+        "type": "resistor",
+        "x": 175,
+        "y": 120,
+        "rotation": 0,
+        "props": {
+          "value": 2,
+          "unit": "kΩ",
+          "labelOffsetX": -35,
+          "labelOffsetY": 40,
+          "label": "2R",
+          "labelColor": "#ffffff"
+        }
+      },
+      {
+        "id": "comp_1795162941267_bi7v4",
+        "type": "resistor",
+        "x": 235,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "value": 2,
+          "unit": "kΩ",
+          "labelOffsetX": -35,
+          "labelOffsetY": 45,
+          "label": "2R",
+          "labelColor": "#ffffff"
+        }
+      },
+      {
+        "id": "comp_1795162942711_k84s2",
+        "type": "resistor",
+        "x": 365,
+        "y": 115,
+        "rotation": 0,
+        "props": {
+          "value": 2,
+          "unit": "kΩ",
+          "labelOffsetX": -40,
+          "labelOffsetY": 45,
+          "label": "2R",
+          "labelColor": "#ffffff"
+        }
+      },
+      {
+        "id": "comp_1795162944570_1uw56",
+        "type": "resistor",
+        "x": 435,
+        "y": 115,
+        "rotation": 0,
+        "props": {
+          "value": 2,
+          "unit": "kΩ",
+          "labelOffsetX": -40,
+          "labelOffsetY": 40,
+          "label": "2R",
+          "labelColor": "#ffffff"
+        }
+      },
+      {
+        "id": "comp_1795162945961_npjno",
+        "type": "resistor",
+        "x": 295,
+        "y": 0,
+        "rotation": 1,
+        "props": {
+          "value": 1,
+          "unit": "kΩ",
+          "label": "R",
+          "labelColor": "#ffffff",
+          "labelOffsetX": 0,
+          "labelOffsetY": 20
+        }
+      },
+      {
+        "id": "comp_1795162947411_n7xgc",
+        "type": "resistor",
+        "x": 415,
+        "y": 0,
+        "rotation": 1,
+        "props": {
+          "value": 1,
+          "unit": "kΩ",
+          "label": "R",
+          "labelColor": "#ffffff",
+          "labelOffsetX": 0,
+          "labelOffsetY": 15
+        }
+      },
+      {
+        "id": "comp_1795162970186_y4p7c",
+        "type": "power_gnd",
+        "x": 170,
+        "y": 235,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "comp_1795162986440_61wzl",
+        "type": "multimeter",
+        "x": 545,
+        "y": -80,
+        "rotation": 0,
+        "props": {
+          "mode": "V_DC",
+          "hold": false,
+          "rel": false,
+          "range_auto": true
+        }
+      },
+      {
+        "id": "comp_1795163050655_0k138",
+        "type": "logic_level_in",
+        "x": 235,
+        "y": 235,
+        "rotation": 3,
+        "props": {
+          "level": 0,
+          "label": "B0",
+          "labelColor": "#ffffff"
+        }
+      },
+      {
+        "id": "comp_1795163051791_g6n83",
+        "type": "logic_level_in",
+        "x": 360,
+        "y": 230,
+        "rotation": 3,
+        "props": {
+          "level": 0,
+          "label": "B1",
+          "labelColor": "#ffffff"
+        }
+      },
+      {
+        "id": "comp_1795163052727_hkbdv",
+        "type": "logic_level_in",
+        "x": 430,
+        "y": 230,
+        "rotation": 3,
+        "props": {
+          "level": 0,
+          "label": "B2",
+          "labelColor": "#ffffff"
+        }
+      },
+      {
+        "id": "comp_1795182894291_h0weo",
+        "type": "power_gnd",
+        "x": 640,
+        "y": 220,
+        "rotation": 0,
+        "props": {
+          "labelOffsetX": 35,
+          "labelOffsetY": 30
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "wire_1795163148906_gk6gm",
+        "from": {
+          "instId": "comp_1795163052727_hkbdv",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "comp_1795162944570_1uw56",
+          "pinId": "p2"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795163155943_bxpcl",
+        "from": {
+          "instId": "comp_1795163051791_g6n83",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "comp_1795162942711_k84s2",
+          "pinId": "p2"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795163161367_qb1g4",
+        "from": {
+          "instId": "comp_1795163050655_0k138",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "comp_1795162941267_bi7v4",
+          "pinId": "p2"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795163168606_uygjd",
+        "from": {
+          "instId": "comp_1795162970186_y4p7c",
+          "pinId": "gnd"
+        },
+        "to": {
+          "instId": "comp_1795162939113_yz35o",
+          "pinId": "p2"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795163192307_6cvij",
+        "from": {
+          "instId": "comp_1795162939113_yz35o",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "comp_1795162941267_bi7v4",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 185,
+            "y": 30
+          },
+          {
+            "x": 245,
+            "y": 30
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795163194462_m6xj2",
+        "from": {
+          "instId": "comp_1795162941267_bi7v4",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "comp_1795162945961_npjno",
+          "pinId": "p2"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795163234530_88f4z",
+        "from": {
+          "instId": "comp_1795162942711_k84s2",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "comp_1795162945961_npjno",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795163259933_pwj6o",
+        "from": {
+          "instId": "comp_1795162945961_npjno",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "comp_1795162947411_n7xgc",
+          "pinId": "p2"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795163261945_7ffbx",
+        "from": {
+          "instId": "comp_1795162947411_n7xgc",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "comp_1795162944570_1uw56",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795163280674_1zjm5",
+        "from": {
+          "instId": "comp_1795162986440_61wzl",
+          "pinId": "probe_red"
+        },
+        "to": {
+          "instId": "comp_1795162944570_1uw56",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 693,
+            "y": 134
+          },
+          {
+            "x": 480,
+            "y": 134
+          },
+          {
+            "x": 480,
+            "y": 91
+          },
+          {
+            "x": 445,
+            "y": 91
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795182903447_xoysp",
+        "from": {
+          "instId": "comp_1795162986440_61wzl",
+          "pinId": "probe_com"
+        },
+        "to": {
+          "instId": "comp_1795182894291_h0weo",
+          "pinId": "gnd"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ],
+    "annotations": [],
+    "plcProgram": {
+      "mode": "code",
+      "rungs": [
+        {
+          "output": "Q0_0",
+          "elements": [
+            {
+              "type": "NO",
+              "input": "I0_0"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "files": {
+    "sketch.ino": "void setup() {\n\n}\n\nvoid loop() {\n\n}"
+  }
+}

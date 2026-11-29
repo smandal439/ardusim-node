@@ -1,0 +1,199 @@
+{
+  "id": "esp32_websocket_server",
+  "name": "ESP32 WebSocket Live Dashboard",
+  "icon": "⚡",
+  "desc": "ESP32 DevKit V1 — serve a real-time WebSocket dashboard (port 81) to toggle the LED and stream live potentiometer telemetry without page reloads",
+  "tags": [
+    "esp32",
+    "wifi",
+    "websocket",
+    "websockets",
+    "webserver",
+    "iot"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "esp32_devkit_v1",
+        "x": 300,
+        "y": 60,
+        "rotation": 0,
+        "props": {
+          "label": "ESP32"
+        }
+      },
+      {
+        "id": "led1",
+        "type": "led",
+        "x": 150,
+        "y": 140,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        }
+      },
+      {
+        "id": "r1",
+        "type": "resistor",
+        "x": 155,
+        "y": 240,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        }
+      },
+      {
+        "id": "pot1",
+        "type": "potentiometer",
+        "x": 545,
+        "y": 180,
+        "rotation": 0,
+        "props": {
+          "value": 512,
+          "maxValue": 1023,
+          "resistance": 10000
+        }
+      },
+      {
+        "id": "wifi_hotspot_1",
+        "type": "wifi_module",
+        "x": 500,
+        "y": 75,
+        "rotation": 0,
+        "props": {
+          "ssid": "ArduSimNet",
+          "password": "simulator",
+          "channel": 6,
+          "ipAddress": "192.168.1.1",
+          "txPower": 20,
+          "security": "WPA2-PSK",
+          "hidden": false
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": {
+          "instId": "b1",
+          "pinId": "D13"
+        },
+        "to": {
+          "instId": "led1",
+          "pinId": "anode"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w2",
+        "from": {
+          "instId": "led1",
+          "pinId": "cathode"
+        },
+        "to": {
+          "instId": "r1",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w3",
+        "from": {
+          "instId": "r1",
+          "pinId": "p2"
+        },
+        "to": {
+          "instId": "b1",
+          "pinId": "GND1"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 165,
+            "y": 330
+          },
+          {
+            "x": 292,
+            "y": 330
+          },
+          {
+            "x": 292,
+            "y": 295
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w4",
+        "from": {
+          "instId": "b1",
+          "pinId": "3V3"
+        },
+        "to": {
+          "instId": "pot1",
+          "pinId": "vcc"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w5",
+        "from": {
+          "instId": "pot1",
+          "pinId": "wiper"
+        },
+        "to": {
+          "instId": "b1",
+          "pinId": "VP"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w6",
+        "from": {
+          "instId": "pot1",
+          "pinId": "gnd"
+        },
+        "to": {
+          "instId": "b1",
+          "pinId": "GND1"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 590,
+            "y": 365
+          },
+          {
+            "x": 295,
+            "y": 370
+          },
+          {
+            "x": 292,
+            "y": 295
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ]
+  },
+  "files": {
+    "sketch.ino": "/*\n * ESP32 WebSocket Live Dashboard\n * Serves an HTML/JS dashboard on HTTP port 80 and opens a\n * real-time WebSocket server on port 81 using <WebSocketsServer.h>.\n *\n * - Toggle the LED on GPIO13 (D13) instantaneously via WebSocket\n * - Stream live potentiometer / temperature telemetry without page reload\n * - Inspect live WebSocket frames in the Protocol Sniffer (ws)\n */\n\n#include <WiFi.h>\n#include <WebServer.h>\n#include <WebSocketsServer.h>\n\nconst char* ssid     = \"ArduSimNet\";\nconst char* password = \"simulator\";\n\nconst int ledPin    = 13; // GPIO13 -> Red LED + 220 ohm resistor\nconst int sensorPin = 36; // GPIO36 (VP) -> Potentiometer wiper\n\nWebServer server(80);\nWebSocketsServer webSocket(81);\n\nbool ledState = false;\nint lastRaw = -1;\nunsigned long lastBroadcast = 0;\n\nconst char htmlPage[] = R\"rawliteral(\n<!DOCTYPE html>\n<html>\n<head>\n  <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n  <title>ESP32 WebSocket Dashboard</title>\n  <style>\n    *{box-sizing:border-box;margin:0;padding:0;}\n    body{font-family:system-ui,Arial,sans-serif;background:#0f172a;color:#e2e8f0;padding:24px;text-align:center;}\n    h1{color:#38bdf8;font-size:22px;margin-bottom:6px;}\n    .badge{display:inline-block;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;margin-bottom:20px;background:#334155;color:#94a3b8;}\n    .badge.ok{background:#064e3b;color:#34d399;}\n    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;max-width:720px;margin:0 auto;}\n    .card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:20px;}\n    .label{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#94a3b8;margin-bottom:8px;}\n    .val{font-size:32px;font-weight:700;color:#f8fafc;margin-bottom:12px;}\n    .bar-bg{height:10px;background:#0f172a;border-radius:999px;overflow:hidden;margin-bottom:8px;}\n    .bar-fill{height:100%;width:0%;background:linear-gradient(90deg,#38bdf8,#22c55e);transition:width .15s;}\n    .btn{border:none;border-radius:8px;padding:10px 16px;font-size:14px;font-weight:600;cursor:pointer;margin:4px;color:#fff;}\n    .btn-on{background:#16a34a;}.btn-off{background:#dc2626;}.btn-tog{background:#0284c7;}\n    .log{max-width:720px;margin:16px auto 0;background:#020617;border:1px solid #1e293b;border-radius:10px;padding:12px;text-align:left;font-family:monospace;font-size:12px;color:#7dd3fc;max-height:110px;overflow-y:auto;}\n  </style>\n</head>\n<body>\n  <h1>ESP32 WebSocket Live Dashboard</h1>\n  <div id=\"status\" class=\"badge\">Connecting...</div>\n  <div class=\"grid\">\n    <div class=\"card\">\n      <div class=\"label\">LED Control (GPIO13)</div>\n      <div id=\"ledVal\" class=\"val\">OFF</div>\n      <button class=\"btn btn-on\" onclick=\"sendCmd('ON')\">LED ON</button>\n      <button class=\"btn btn-off\" onclick=\"sendCmd('OFF')\">LED OFF</button>\n      <button class=\"btn btn-tog\" onclick=\"sendCmd('TOGGLE')\">Toggle</button>\n    </div>\n    <div class=\"card\">\n      <div class=\"label\">Live Potentiometer Telemetry</div>\n      <div id=\"tempVal\" class=\"val\">-- &deg;C</div>\n      <div class=\"bar-bg\"><div id=\"bar\" class=\"bar-fill\"></div></div>\n      <div id=\"rawVal\" style=\"font-size:13px;color:#94a3b8;\">ADC: -- / 4095</div>\n    </div>\n  </div>\n  <div id=\"log\" class=\"log\"></div>\n  <script>\n    var ws = null;\n    function addLog(msg) {\n      var el = document.getElementById('log');\n      el.innerHTML = '<div>' + msg + '</div>' + el.innerHTML;\n    }\n    function sendCmd(cmd) {\n      if (ws && ws.readyState === 1) {\n        ws.send(cmd);\n        addLog('&rarr; TX: ' + cmd);\n      }\n    }\n    function connectWS() {\n      ws = new WebSocket('ws://' + (location.hostname || '192.168.1.105') + ':81/');\n      ws.onopen = function() {\n        var b = document.getElementById('status');\n        b.textContent = 'WebSocket Connected (:81)';\n        b.className = 'badge ok';\n        addLog('Connected to ESP32 WebSocket server');\n      };\n      ws.onmessage = function(evt) {\n        addLog('&larr; RX: ' + evt.data);\n        try {\n          var d = JSON.parse(evt.data);\n          var ledEl = document.getElementById('ledVal');\n          ledEl.textContent = d.led ? 'ON' : 'OFF';\n          ledEl.style.color = d.led ? '#4ade80' : '#f87171';\n          document.getElementById('tempVal').innerHTML = d.temp + ' &deg;C';\n          document.getElementById('rawVal').textContent = 'ADC: ' + d.raw + ' / 4095';\n          document.getElementById('bar').style.width = Math.round((d.raw / 4095) * 100) + '%';\n        } catch (e) {}\n      };\n      ws.onclose = function() {\n        var b = document.getElementById('status');\n        b.textContent = 'Disconnected';\n        b.className = 'badge';\n      };\n    }\n    if (document.readyState === 'complete') {\n      setTimeout(connectWS, 0);\n    } else {\n      window.addEventListener('load', connectWS);\n    }\n  </script>\n</body>\n</html>\n)rawliteral\";\n\nString buildStatusJson() {\n  int raw = analogRead(sensorPin);\n  int tempC = round(map(raw, 0, 4095, 15, 35));\n  String json = \"{\\\"led\\\":\";\n  json += (ledState ? \"true\" : \"false\");\n  json += \",\\\"raw\\\":\" + String(raw);\n  json += \",\\\"temp\\\":\" + String(tempC) + \"}\";\n  return json;\n}\n\nvoid handleRoot() {\n  server.send(200, \"text/html\", htmlPage);\n}\n\nvoid webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length) {\n  if (type == WStype_CONNECTED) {\n    Serial.print(\"[WS] Client #\");\n    Serial.print(num);\n    Serial.println(\" connected\");\n    webSocket.sendTXT(num, buildStatusJson());\n  } else if (type == WStype_DISCONNECTED) {\n    Serial.print(\"[WS] Client #\");\n    Serial.print(num);\n    Serial.println(\" disconnected\");\n  } else if (type == WStype_TEXT) {\n    String msg = String((char *)payload);\n    msg.trim();\n    Serial.print(\"[WS] Client #\");\n    Serial.print(num);\n    Serial.print(\" sent: \");\n    Serial.println(msg);\n\n    if (msg == \"ON\") {\n      ledState = true;\n    } else if (msg == \"OFF\") {\n      ledState = false;\n    } else if (msg == \"TOGGLE\") {\n      ledState = !ledState;\n    }\n    digitalWrite(ledPin, ledState ? HIGH : LOW);\n    webSocket.broadcastTXT(buildStatusJson());\n  }\n}\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(ledPin, OUTPUT);\n  digitalWrite(ledPin, LOW);\n\n  Serial.println(\"Connecting to Wi-Fi...\");\n  WiFi.begin(ssid, password);\n  delay(800);\n  Serial.print(\"IP address: \");\n  Serial.println(WiFi.localIP());\n\n  server.on(\"/\", handleRoot);\n  server.begin();\n  Serial.println(\"HTTP server started on port 80\");\n\n  webSocket.begin();\n  webSocket.onEvent(webSocketEvent);\n  Serial.println(\"WebSocket server started on port 81\");\n}\n\nvoid loop() {\n  server.handleClient();\n  webSocket.loop();\n\n  int raw = analogRead(sensorPin);\n  if (abs(raw - lastRaw) >= 20 || millis() - lastBroadcast >= 1500) {\n    lastRaw = raw;\n    lastBroadcast = millis();\n    webSocket.broadcastTXT(buildStatusJson());\n  }\n  delay(100);\n}"
+  }
+}

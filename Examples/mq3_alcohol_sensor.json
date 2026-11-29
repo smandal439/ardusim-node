@@ -1,0 +1,153 @@
+{
+  "id": "mq3_alcohol_sensor",
+  "name": "MQ-3 Alcohol Breathalyzer Sensor",
+  "icon": "🧪",
+  "desc": "Measure alcohol and ethanol vapor concentration using the MQ-3 gas sensor, displaying estimated mg/L levels on an I2C 16x2 LCD and status LEDs.",
+  "tags": [
+    "sensor",
+    "gas",
+    "mq3",
+    "alcohol",
+    "lcd",
+    "arduino"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 200,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "mq3",
+        "type": "mq3_gas",
+        "x": 500,
+        "y": 90,
+        "rotation": 0,
+        "props": {
+          "gasLevel": 120,
+          "threshold": 450
+        }
+      },
+      {
+        "id": "lcd1",
+        "type": "lcd1602_i2c",
+        "x": 190,
+        "y": 330,
+        "rotation": 0,
+        "props": {
+          "address": "0x27",
+          "line1": "",
+          "line2": ""
+        }
+      },
+      {
+        "id": "led_alert",
+        "type": "led",
+        "x": 510,
+        "y": 240,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        }
+      },
+      {
+        "id": "r1",
+        "type": "resistor",
+        "x": 510,
+        "y": 310,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": { "instId": "b1", "pinId": "5V" },
+        "to": { "instId": "mq3", "pinId": "VCC" },
+        "color": "#cc0000",
+        "waypoints": []
+      },
+      {
+        "id": "w2",
+        "from": { "instId": "mq3", "pinId": "GND" },
+        "to": { "instId": "b1", "pinId": "GND1" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w3",
+        "from": { "instId": "mq3", "pinId": "A0" },
+        "to": { "instId": "b1", "pinId": "A0" },
+        "color": "#ff4081",
+        "waypoints": []
+      },
+      {
+        "id": "w4",
+        "from": { "instId": "mq3", "pinId": "D0" },
+        "to": { "instId": "b1", "pinId": "D2" },
+        "color": "#00bcd4",
+        "waypoints": []
+      },
+      {
+        "id": "w5",
+        "from": { "instId": "b1", "pinId": "5V2" },
+        "to": { "instId": "lcd1", "pinId": "vcc" },
+        "color": "#cc0000",
+        "waypoints": []
+      },
+      {
+        "id": "w6",
+        "from": { "instId": "lcd1", "pinId": "gnd" },
+        "to": { "instId": "b1", "pinId": "GND3" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w7",
+        "from": { "instId": "b1", "pinId": "SDA" },
+        "to": { "instId": "lcd1", "pinId": "sda" },
+        "color": "#00cc00",
+        "waypoints": []
+      },
+      {
+        "id": "w8",
+        "from": { "instId": "b1", "pinId": "SCL" },
+        "to": { "instId": "lcd1", "pinId": "scl" },
+        "color": "#0066ff",
+        "waypoints": []
+      },
+      {
+        "id": "w9",
+        "from": { "instId": "b1", "pinId": "D13" },
+        "to": { "instId": "led_alert", "pinId": "anode" },
+        "color": "#ff3333",
+        "waypoints": []
+      },
+      {
+        "id": "w10",
+        "from": { "instId": "led_alert", "pinId": "cathode" },
+        "to": { "instId": "r1", "pinId": "p1" },
+        "color": "#777777",
+        "waypoints": []
+      },
+      {
+        "id": "w11",
+        "from": { "instId": "r1", "pinId": "p2" },
+        "to": { "instId": "b1", "pinId": "GND2" },
+        "color": "#333333",
+        "waypoints": []
+      }
+    ]
+  },
+  "code": "/*\n * MQ-3 Alcohol / Ethanol Vapor Sensor\n *\n * Wiring:\n *   MQ-3 VCC -> 5V, GND -> GND, A0 -> A0, D0 -> D2\n *   LCD I2C  -> SDA/SCL\n *   Alert LED -> D13 (via 220 Ohm resistor)\n */\n\n#include <Wire.h>\n#include <LiquidCrystal_I2C.h>\n\nLiquidCrystal_I2C lcd(0x27, 16, 2);\n\nconst int MQ3_PIN = A0;\nconst int MQ3_D0 = 2;\nconst int LED_PIN = 13;\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(MQ3_D0, INPUT);\n  pinMode(LED_PIN, OUTPUT);\n  lcd.init();\n  lcd.backlight();\n  lcd.setCursor(0, 0);\n  lcd.print(\"MQ-3 Breathalyzr\");\n  delay(800);\n}\n\nvoid loop() {\n  int raw = analogRead(MQ3_PIN);\n  int digitalAlert = digitalRead(MQ3_D0);\n  float mgPerL = (raw / 1023.0) * 10.0;\n\n  digitalWrite(LED_PIN, digitalAlert ? HIGH : LOW);\n\n  Serial.print(\"MQ-3 Raw: \");\n  Serial.print(raw);\n  Serial.print(\" | Ethanol: \");\n  Serial.print(mgPerL, 2);\n  Serial.print(\" mg/L | \");\n  Serial.println(digitalAlert ? \"ALCOHOL DETECTED\" : \"CLEAN AIR\");\n\n  lcd.clear();\n  lcd.setCursor(0, 0);\n  lcd.print(\"EtOH: \");\n  lcd.print(mgPerL, 2);\n  lcd.print(\" mg/L\");\n  lcd.setCursor(0, 1);\n  lcd.print(digitalAlert ? \"STATUS: ALERT!\" : \"STATUS: NORMAL\");\n\n  delay(500);\n}"
+}

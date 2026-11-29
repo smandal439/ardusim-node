@@ -1,0 +1,35 @@
+{
+  "id": "pico_micropython_blink",
+  "name": "Pico MicroPython Blink",
+  "icon": "🐍",
+  "desc": "Blink the on-board LED on GP25 using native MicroPython (machine.Pin and time.sleep).",
+  "tags": [
+    "beginner",
+    "pico",
+    "micropython",
+    "python",
+    "raspberry pi pico",
+    "pico2w",
+    "led"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "pico2w",
+        "x": 260,
+        "y": 120,
+        "width": 130,
+        "height": 280,
+        "props": {
+          "label": "Pico 2 W"
+        },
+        "runtimeState": {},
+        "selected": false,
+        "rotation": 0
+      }
+    ],
+    "wires": []
+  },
+  "code": "import time\nfrom machine import Pin\n\n# Use Pin(25, Pin.OUT) for standard Pico, or Pin('LED', Pin.OUT) for Pico W\nled = Pin(25, Pin.OUT)\n\nwhile True:\n  led.value(1)  # Turn LED on (HIGH)\n  time.sleep(0.5)  # Wait for 0.5 seconds\n  led.value(0)  # Turn LED off (LOW)\n  time.sleep(0.5)  # Wait for 0.5 seconds\n"
+}

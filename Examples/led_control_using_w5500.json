@@ -1,0 +1,340 @@
+{
+  "id": "led_control_using_w5500",
+  "name": "led control using w5500",
+  "icon": "🔧",
+  "desc": "This example demonstrates how to control an LED connected to one Arduino board using another Arduino board over Ethernet using the W5500 module. The first Arduino acts as a server, listening for commands to turn the LED on or off, while the second Arduino acts as a client, sending commands to the server.",
+  "tags": [
+    "w5500",
+    "led",
+    "ethernet",
+    "control"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "comp_1794934101859_zqhbf",
+        "type": "w5500_module",
+        "x": 555,
+        "y": 295,
+        "rotation": 0,
+        "props": {
+          "label": "W5500 Ethernet",
+          "ipAddress": "192.168.1.177",
+          "gateway": "192.168.1.1",
+          "subnet": "255.255.255.0",
+          "dns": "192.168.1.1",
+          "mac": "DE:AD:BE:EF:FE:ED",
+          "cableConnected": true,
+          "labelColor": "#ffffff"
+        }
+      },
+      {
+        "id": "comp_1794934302289_pb9wx",
+        "type": "arduino_uno",
+        "x": 270,
+        "y": 270,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "w5500_module_1794934910401_vlmm3",
+        "type": "w5500_module",
+        "x": 695,
+        "y": 295,
+        "rotation": 0,
+        "props": {
+          "label": "W5500 Ethernet",
+          "ipAddress": "192.168.1.178",
+          "gateway": "192.168.1.1",
+          "subnet": "255.255.255.0",
+          "dns": "192.168.1.1",
+          "mac": "DE:AD:BE:EF:FE:EE",
+          "cableConnected": true,
+          "labelColor": "#ffffff"
+        }
+      },
+      {
+        "id": "arduino_uno_1794934910401_qcpix",
+        "type": "arduino_uno",
+        "x": 845,
+        "y": 260,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "comp_1794935140979_5698p",
+        "type": "led",
+        "x": 270,
+        "y": 450,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red",
+          "labelOffsetX": -5,
+          "labelOffsetY": 20
+        }
+      },
+      {
+        "id": "comp_1794935159487_39lgv",
+        "type": "resistor",
+        "x": 325,
+        "y": 480,
+        "rotation": 1,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "wire_1794934494356_dylur",
+        "from": {
+          "instId": "comp_1794934302289_pb9wx",
+          "pinId": "5V"
+        },
+        "to": {
+          "instId": "comp_1794934101859_zqhbf",
+          "pinId": "VCC"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794934497239_7aw1e",
+        "from": {
+          "instId": "comp_1794934302289_pb9wx",
+          "pinId": "GND1"
+        },
+        "to": {
+          "instId": "comp_1794934101859_zqhbf",
+          "pinId": "GND"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794934522976_8ep38",
+        "from": {
+          "instId": "comp_1794934101859_zqhbf",
+          "pinId": "MOSI"
+        },
+        "to": {
+          "instId": "comp_1794934302289_pb9wx",
+          "pinId": "D11"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794934533352_mvc9t",
+        "from": {
+          "instId": "comp_1794934101859_zqhbf",
+          "pinId": "MISO"
+        },
+        "to": {
+          "instId": "comp_1794934302289_pb9wx",
+          "pinId": "D12"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794934560065_svp10",
+        "from": {
+          "instId": "comp_1794934101859_zqhbf",
+          "pinId": "SCK"
+        },
+        "to": {
+          "instId": "comp_1794934302289_pb9wx",
+          "pinId": "D13"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794934567986_0b23w",
+        "from": {
+          "instId": "comp_1794934101859_zqhbf",
+          "pinId": "CS"
+        },
+        "to": {
+          "instId": "comp_1794934302289_pb9wx",
+          "pinId": "D10"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794934910401_vii5t",
+        "from": {
+          "instId": "arduino_uno_1794934910401_qcpix",
+          "pinId": "5V"
+        },
+        "to": {
+          "instId": "w5500_module_1794934910401_vlmm3",
+          "pinId": "VCC"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794934910402_j2pjw",
+        "from": {
+          "instId": "arduino_uno_1794934910401_qcpix",
+          "pinId": "GND1"
+        },
+        "to": {
+          "instId": "w5500_module_1794934910401_vlmm3",
+          "pinId": "GND"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794934910404_6yrwz",
+        "from": {
+          "instId": "w5500_module_1794934910401_vlmm3",
+          "pinId": "MOSI"
+        },
+        "to": {
+          "instId": "arduino_uno_1794934910401_qcpix",
+          "pinId": "D11"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794934910405_5brfc",
+        "from": {
+          "instId": "w5500_module_1794934910401_vlmm3",
+          "pinId": "MISO"
+        },
+        "to": {
+          "instId": "arduino_uno_1794934910401_qcpix",
+          "pinId": "D12"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794934910407_22myr",
+        "from": {
+          "instId": "w5500_module_1794934910401_vlmm3",
+          "pinId": "SCK"
+        },
+        "to": {
+          "instId": "arduino_uno_1794934910401_qcpix",
+          "pinId": "D13"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794934910408_k5tf5",
+        "from": {
+          "instId": "w5500_module_1794934910401_vlmm3",
+          "pinId": "CS"
+        },
+        "to": {
+          "instId": "arduino_uno_1794934910401_qcpix",
+          "pinId": "D10"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794935168299_qbrdd",
+        "from": {
+          "instId": "comp_1794935159487_39lgv",
+          "pinId": "p2"
+        },
+        "to": {
+          "instId": "comp_1794935140979_5698p",
+          "pinId": "cathode"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794935175604_smrsd",
+        "from": {
+          "instId": "comp_1794934302289_pb9wx",
+          "pinId": "D7"
+        },
+        "to": {
+          "instId": "comp_1794935140979_5698p",
+          "pinId": "anode"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794935183737_d0498",
+        "from": {
+          "instId": "comp_1794935159487_39lgv",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "comp_1794934302289_pb9wx",
+          "pinId": "GND1"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ],
+    "annotations": [],
+    "plcProgram": {
+      "mode": "code",
+      "rungs": [
+        {
+          "output": "Q0_0",
+          "elements": [
+            {
+              "type": "NO",
+              "input": "I0_0"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "files": {
+    "sketch.ino": "#include <SPI.h>\n#include <Ethernet.h>\n\n// Unique MAC and Static IP for the Server\nbyte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0x01 };\nIPAddress ip(192, 168, 1, 177); // Change to match your router's subnet\n\nEthernetServer server(80); // Start server on port 80\nconst int ledPin = 7;\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(ledPin, OUTPUT);\n  digitalWrite(ledPin, LOW);\n\n  Ethernet.init(10); // CS pin 10\n  Ethernet.begin(mac, ip);\n\n  server.begin();\n  Serial.print(\"Server started at IP: \");\n  Serial.println(Ethernet.localIP());\n}\n\nvoid loop() {\n  // Check if a client has connected\n  EthernetClient client = server.available();\n\n  if (client) {\n    while (client.connected()) {\n      if (client.available()) {\n        char command = client.read();\n        Serial.print(\"Received: \");\n        Serial.println(command);\n\n        if (command == '1') {\n          digitalWrite(ledPin, HIGH);\n          Serial.println(\"LED ON\");\n        } else if (command == '0') {\n          digitalWrite(ledPin, LOW);\n          Serial.println(\"LED OFF\");\n        }\n      }\n    }\n    client.stop();\n  }\n}\n"
+  },
+  "board2Code": "#include <SPI.h>\n#include <Ethernet.h>\n\n// Unique MAC and Static IP for the Client (Must differ from Server!)\nbyte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0x02 };\nIPAddress ip(192, 168, 1, 178); \n\n// IP address of the Server Arduino\nIPAddress serverIp(192, 168, 1, 177); \n\nEthernetClient client;\n\nvoid setup() {\n  Serial.begin(9600);\n  Ethernet.init(10); // CS pin 10\n  Ethernet.begin(mac, ip);\n  delay(1000); // Give Ethernet chip time to initialize\n}\n\nvoid loop() {\n  Serial.println(\"Connecting to server...\");\n\n  if (client.connect(serverIp, 80)) {\n    Serial.println(\"Connected! Sending ON command...\");\n    client.print('1'); // Turn LED ON\n    delay(2000);\n\n    Serial.println(\"Sending OFF command...\");\n    client.print('0'); // Turn LED OFF\n    delay(2000);\n\n    client.stop(); // Disconnect\n  } else {\n    Serial.println(\"Connection failed. Check IP and cables.\");\n    delay(2000);\n  }\n}\n"
+}

@@ -1,0 +1,103 @@
+{
+  "id": "uart_communication",
+  "name": "UART communication",
+  "icon": "🔧",
+  "desc": "This example demonstrates UART communication between two Arduino boards. The first board sends a character ('1' or '0') to the second board, which then turns an LED on or off based on the received character.",
+  "tags": [
+    "custom",
+    "circuit","uart","arduino","communication"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "comp_1795186651363_qctkz",
+        "type": "arduino_uno",
+        "x": 95,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "label": "UNO 1"
+        }
+      },
+      {
+        "id": "comp_1795186653569_d24oe",
+        "type": "arduino_uno",
+        "x": 430,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "label": "UNO 2"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "wire_1795186681743_jwiu6",
+        "from": {
+          "instId": "comp_1795186653569_d24oe",
+          "pinId": "D0"
+        },
+        "to": {
+          "instId": "comp_1795186651363_qctkz",
+          "pinId": "D1"
+        },
+        "color": "#4CAF50",
+        "waypoints": [
+          {
+            "x": 676,
+            "y": 80
+          },
+          {
+            "x": 329,
+            "y": 80
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795186696067_jc001",
+        "from": {
+          "instId": "comp_1795186653569_d24oe",
+          "pinId": "D1"
+        },
+        "to": {
+          "instId": "comp_1795186651363_qctkz",
+          "pinId": "D0"
+        },
+        "color": "#FF9800",
+        "waypoints": [
+          {
+            "x": 664,
+            "y": 90
+          },
+          {
+            "x": 341,
+            "y": 90
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ],
+    "annotations": [],
+    "plcProgram": {
+      "mode": "code",
+      "rungs": [
+        {
+          "output": "Q0_0",
+          "elements": [
+            {
+              "type": "NO",
+              "input": "I0_0"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "files": {
+    "sketch.ino": "void setup() {\n  Serial.begin(115200);\n  pinMode(13, OUTPUT);\n}\n\nvoid loop() {\n  if (Serial.available() > 0) {\n    char data = Serial.read(); // Declare data here for better scope management\n    digitalWrite(13, data == '1' ? HIGH : LOW); // Use a conditional operator for concise code\n  }\n}"
+  },
+  "board2Code": "void setup() {\n  Serial.begin(115200);\n  \n\n}\n\nvoid loop() {\n  Serial.write('1');\n  delay(1000);\n  Serial.write('0');\n  delay(1000);\n\n}"
+}

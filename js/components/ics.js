@@ -1,0 +1,4848 @@
+/* ═══════════════════════════════════════════════════════════
+   components/ics.js — Digital IC component definitions
+   Real 74-series & 555 DIP pinouts (breadboard 17px pin spacing)
+   
+   Standard Horizontal DIP Pinout Rules (Notch on LEFT):
+   - Bottom row (x=0 to right): Pins 1, 2, ..., N/2
+   - Top row (x=0 to right):    Pins N, N-1, ..., (N/2)+1
+   - Pin 1 dot: Located at lower-left near Pin 1
+   - Notch: Semi-circle on left edge of IC body
+   ═══════════════════════════════════════════════════════════ */
+
+'use strict';
+
+/* ══════════════════════════════════════════════════════════
+   555 TIMER IC (NE555 / LM555) — 8-Pin DIP
+   
+   Real pinout:
+   Pin 1: GND    Pin 8: VCC
+   Pin 2: TRIG   Pin 7: DIS (Discharge)
+   Pin 3: OUT    Pin 6: THR (Threshold)
+   Pin 4: RST    Pin 5: CV  (Control Voltage)
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_555',
+  name: '555 Timer IC',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'NE555 precision timer — astable oscillator or monostable one-shot, with R/C auto-detection',
+  width: 68,
+  height: 50,
+  defaultProps: { mode: 'astable', frequency: 1000, dutyCycle: 50, pulseTime: 1 },
+  interactive: [
+    {
+      field: 'mode', label: 'Mode', type: 'select', options: [
+        { value: 'astable', label: 'Astable (free-running)' },
+        { value: 'monostable', label: 'Monostable (one-shot)' },
+      ]
+    },
+  ],
+  pins: [
+    /* Bottom row (pins 1-4, left to right) */
+    { id: 'GND', label: '1', type: PIN_TYPE.GND, x: 0, y: 50, side: 'bottom' },
+    { id: 'TRIG', label: '2', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'OUT', label: '3', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'RST', label: '4', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    /* Top row (pins 8-5, left to right) */
+    { id: 'VCC', label: '8', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'DIS', label: '7', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'THR', label: '6', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'CV', label: '5', type: PIN_TYPE.SIGNAL, x: 51, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const outHigh = inst.runtimeState && inst.runtimeState.outHigh;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Pin leads
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 1.5;
+    [0, 17, 34, 51].forEach(px => {
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    });
+
+    // DIP body
+    const grad = ctx.createLinearGradient(0, 10, 68, 40);
+    grad.addColorStop(0, '#1a1a1a');
+    grad.addColorStop(1, '#0c0c0c');
+    ctx.fillStyle = grad;
+    roundRect(ctx, -6, 10, 63, 30, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#444';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Left notch
+    ctx.beginPath();
+    ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666';
+    ctx.stroke();
+
+    // Pin 1 dot (bottom-left)
+    ctx.fillStyle = '#888';
+    ctx.beginPath();
+    ctx.arc(0, 32, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Faceplate: part number + operating mode
+    const rs = inst.runtimeState || {};
+    const isMono = (inst.props && inst.props.mode) === 'monostable';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 8px JetBrains Mono, monospace';
+    ctx.fillText('NE555', 25, 19);
+    ctx.fillStyle = isMono ? '#6fa8ff' : '#8a93a6';
+    ctx.font = 'bold 6px JetBrains Mono, monospace';
+    ctx.fillText(isMono ? 'MONO' : 'AST', 25, 27);
+
+    // Output indicator LED
+    ctx.fillStyle = outHigh ? '#33ff66' : '#334433';
+    ctx.beginPath();
+    ctx.arc(25, 33, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    if (outHigh) { ctx.shadowColor = '#33ff66'; ctx.shadowBlur = 4; }
+    ctx.beginPath();
+    ctx.arc(25, 33, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Monostable: timing cap ramping toward the 2/3·VCC threshold
+    if (isMono) {
+      const prog = Math.max(0, Math.min(1, rs.pulseProgress || 0));
+      ctx.fillStyle = '#161d16';
+      ctx.fillRect(-2, 36, 55, 3);
+      if (prog > 0) {
+        ctx.fillStyle = '#33ff66';
+        ctx.fillRect(-2, 36, 55 * prog, 3);
+      }
+    }
+
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 72, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC00 — Quad 2-Input NAND Gate (14-pin DIP)
+   
+   Real pinout:
+   Pin 1: 1A    Pin 8:  3Y
+   Pin 2: 1B    Pin 9:  3A
+   Pin 3: 1Y    Pin 10: 3B
+   Pin 4: 2A    Pin 11: 4Y
+   Pin 5: 2B    Pin 12: 4A
+   Pin 6: 2Y    Pin 13: 4B
+   Pin 7: GND   Pin 14: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc00',
+  name: '74HC00 Quad NAND',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Quad 2-input NAND gate — outputs LOW only when both inputs are HIGH',
+  width: 119,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom row (pins 1-7, left to right) */
+    { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'B1', label: '1B', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'B2', label: '2B', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+    /* Top row (pins 14-8, left to right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'B4', label: '4B', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'B3', label: '3B', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Pin leads
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 6; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+
+    // DIP body
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 114, 30, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#444';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Left notch
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+
+    // Pin 1 dot
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+
+    // Label
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 8px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC00', 51, 23);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('Quad NAND', 51, 32);
+
+    // NAND Gate symbols
+    const drawNandGate = (cx, cy) => {
+      ctx.strokeStyle = '#00979c'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - 3); ctx.lineTo(cx, cy - 3);
+      ctx.arc(cx, cy, 3, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(cx - 5, cy + 3); ctx.closePath(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx + 4, cy, 1, 0, Math.PI * 2); ctx.stroke();
+    };
+    drawNandGate(20, 25); drawNandGate(36, 25);
+    drawNandGate(66, 25); drawNandGate(82, 25);
+
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 123, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC04 — Hex Inverter / NOT Gate (14-pin DIP)
+   
+   Real pinout:
+   Pin 1: 1A    Pin 8:  4Y
+   Pin 2: 1Y    Pin 9:  4A
+   Pin 3: 2A    Pin 10: 5Y
+   Pin 4: 2Y    Pin 11: 5A
+   Pin 5: 3A    Pin 12: 6Y
+   Pin 6: 3Y    Pin 13: 6A
+   Pin 7: GND   Pin 14: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc04',
+  name: '74HC04 Hex NOT',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Hex inverter — 6 NOT gates that invert input signals',
+  width: 119,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom row (pins 1-7) */
+    { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+    /* Top row (pins 14-8) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'A6', label: '6A', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'Y6', label: '6Y', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'A5', label: '5A', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'Y5', label: '5Y', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Pin leads
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 6; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+
+    // DIP body
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 114, 30, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+
+    // Left notch
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+
+    // Pin 1 dot
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+
+    // Label
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 8px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC04', 51, 23);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('Hex NOT', 51, 32);
+
+    // NOT gate symbols
+    const drawNotGate = (cx, cy) => {
+      ctx.strokeStyle = '#00979c'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx - 4, cy - 3); ctx.lineTo(cx + 2, cy); ctx.lineTo(cx - 4, cy + 3);
+      ctx.closePath(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx + 3.5, cy, 1, 0, Math.PI * 2); ctx.stroke();
+    };
+    drawNotGate(18, 25); drawNotGate(34, 25); drawNotGate(68, 25); drawNotGate(84, 25);
+
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 123, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC08 — Quad 2-Input AND Gate (14-pin DIP)
+   
+   Real pinout:
+   Pin 1: 1A    Pin 8:  3Y
+   Pin 2: 1B    Pin 9:  3A
+   Pin 3: 1Y    Pin 10: 3B
+   Pin 4: 2A    Pin 11: 4Y
+   Pin 5: 2B    Pin 12: 4A
+   Pin 6: 2Y    Pin 13: 4B
+   Pin 7: GND   Pin 14: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc08',
+  name: '74HC08 Quad AND',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Quad 2-input AND gate — outputs HIGH only when both inputs are HIGH',
+  width: 119,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom row (pins 1-7, left to right) */
+    { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'B1', label: '1B', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'B2', label: '2B', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+    /* Top row (pins 14-8, left to right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'B4', label: '4B', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'B3', label: '3B', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Pin leads
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 6; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+
+    // DIP body
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 114, 30, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+
+    // Left notch
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+
+    // Pin 1 dot
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+
+    // Label
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 8px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC08', 51, 23);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('Quad AND', 51, 32);
+
+    // AND gate symbols
+    const drawAndGate = (cx, cy) => {
+      ctx.strokeStyle = '#00979c'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - 3); ctx.lineTo(cx, cy - 3);
+      ctx.arc(cx, cy, 3, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(cx - 5, cy + 3); ctx.closePath(); ctx.stroke();
+    };
+    drawAndGate(20, 25); drawAndGate(36, 25);
+    drawAndGate(66, 25); drawAndGate(82, 25);
+
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 123, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC32 — Quad 2-Input OR Gate (14-pin DIP)
+   
+   Real pinout:
+   Pin 1: 1A    Pin 8:  3Y
+   Pin 2: 1B    Pin 9:  3A
+   Pin 3: 1Y    Pin 10: 3B
+   Pin 4: 2A    Pin 11: 4Y
+   Pin 5: 2B    Pin 12: 4A
+   Pin 6: 2Y    Pin 13: 4B
+   Pin 7: GND   Pin 14: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc32',
+  name: '74HC32 Quad OR',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Quad 2-input OR gate — outputs HIGH when either input is HIGH',
+  width: 119,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom row (pins 1-7, left to right) */
+    { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'B1', label: '1B', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'B2', label: '2B', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+    /* Top row (pins 14-8, left to right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'B4', label: '4B', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'B3', label: '3B', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Pin leads
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 6; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+
+    // DIP body
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 114, 30, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+
+    // Left notch
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+
+    // Pin 1 dot
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+
+    // Label
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 8px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC32', 51, 23);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('Quad OR', 51, 32);
+
+    // OR gate symbols
+    const drawOrGate = (cx, cy) => {
+      ctx.strokeStyle = '#00979c'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - 3);
+      ctx.quadraticCurveTo(cx - 1, cy, cx - 5, cy + 3);
+      ctx.quadraticCurveTo(cx + 1, cy + 4, cx + 5, cy);
+      ctx.quadraticCurveTo(cx + 1, cy - 4, cx - 5, cy - 3);
+      ctx.stroke();
+    };
+    drawOrGate(20, 25); drawOrGate(36, 25);
+    drawOrGate(66, 25); drawOrGate(82, 25);
+
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 123, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC595 — 8-Bit Shift Register (16-pin DIP)
+   
+   Real pinout:
+   Pin 1: QB      Pin 9:  QH' (Serial Out / Q7S)
+   Pin 2: QC      Pin 10: SRCLR' (Shift Register Clear)
+   Pin 3: QD      Pin 11: SRCLK (Shift Clock)
+   Pin 4: QE      Pin 12: RCLK (Latch Clock)
+   Pin 5: QF      Pin 13: OE' (Output Enable)
+   Pin 6: QG      Pin 14: SER (Serial Input)
+   Pin 7: QH      Pin 15: QA
+   Pin 8: GND     Pin 16: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc595',
+  name: '74HC595 Shift Reg',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: '8-bit serial-in parallel-out shift register with output latch',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom Row (Pins 1–8, Left to Right) */
+    { id: 'QB', label: 'Q1', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' }, // Pin 1
+    { id: 'QC', label: 'Q2', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' }, // Pin 2
+    { id: 'QD', label: 'Q3', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' }, // Pin 3
+    { id: 'QE', label: 'Q4', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' }, // Pin 4
+    { id: 'QF', label: 'Q5', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' }, // Pin 5
+    { id: 'QG', label: 'Q6', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' }, // Pin 6
+    { id: 'QH', label: 'Q7', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' }, // Pin 7
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' }, // Pin 8
+
+    /* Top Row (Pins 16–9, Left to Right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },    // Pin 16
+    { id: 'QA', label: 'Q0', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },    // Pin 15
+    { id: 'SER', label: 'SER', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },    // Pin 14
+    { id: 'OE', label: '/OE', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },    // Pin 13
+    { id: 'RCLK', label: 'RCLK/Latch', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },    // Pin 12
+    { id: 'SRCLK', label: 'SRCLK', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },    // Pin 11
+    { id: 'SRCLR', label: '/RST', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },    // Pin 10
+    { id: 'QHn', label: "Q7'", type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },    // Pin 9
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const state = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Pin leads
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+
+    // DIP body
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+
+    // Left notch
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+
+    // Pin 1 dot
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+
+    // Label
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC595', 59, 21);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('8-Bit Shift Reg', 59, 28);
+
+    // Output state indicators (8 LEDs for QA-QH)
+    const bits = state.bits || 0;
+    for (let i = 0; i < 8; i++) {
+      const bitOn = (bits >> i) & 1;
+      const lx = 8 + i * 14;
+      ctx.fillStyle = bitOn ? '#33ff66' : '#334433';
+      ctx.beginPath();
+      ctx.arc(lx, 34, 2, 0, Math.PI * 2);
+      ctx.fill();
+      if (bitOn) { ctx.shadowColor = '#33ff66'; ctx.shadowBlur = 3; }
+      ctx.beginPath();
+      ctx.arc(lx, 34, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+// 
+/* ══════════════════════════════════════════════════════════
+   74HC138 — 3-to-8 Line Decoder (16-pin DIP)
+   
+   Real pinout:
+   Pin 1: A0 (Addr bit 0)    Pin 9:  Y6' (Output 6)
+   Pin 2: A1 (Addr bit 1)    Pin 10: Y5' (Output 5)
+   Pin 3: A2 (Addr bit 2)    Pin 11: Y4' (Output 4)
+   Pin 4: G2A' (Enable 2A)   Pin 12: Y3' (Output 3)
+   Pin 5: G2B' (Enable 2B)   Pin 13: Y2' (Output 2)
+   Pin 6: G1   (Enable 1)    Pin 14: Y1' (Output 1)
+   Pin 7: Y7' (Output 7)     Pin 15: Y0' (Output 0)
+   Pin 8: GND                Pin 16: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc138',
+  name: '74HC138 Decoder',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: '3-to-8 line decoder — activates one of 8 active-LOW outputs based on 3-bit address',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom row (pins 1-8, left to right) */
+    { id: 'A0', label: 'A0', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'A1', label: 'A1', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'A2', label: 'A2', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'G2A', label: 'G2A', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'G2B', label: 'G2B', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'G1', label: 'G1', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'Y7', label: 'Y7', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+    /* Top row (pins 16-9, left to right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'Y0', label: 'Y0', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'Y1', label: 'Y1', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'Y2', label: 'Y2', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'Y3', label: 'Y3', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'Y4', label: 'Y4', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'Y5', label: 'Y5', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'Y6', label: 'Y6', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const state = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Pin leads
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+
+    // DIP body
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+
+    // Left notch
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+
+    // Pin 1 dot
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+
+    // Label
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC138', 59, 21);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('3-to-8 Decoder', 59, 28);
+
+    // Active output indicator LEDs (8 LEDs)
+    const activeY = state.activeOutput;
+    for (let i = 0; i < 8; i++) {
+      const isActive = activeY === i;
+      const lx = 8 + i * 14;
+      ctx.fillStyle = isActive ? '#ff3333' : '#332222';
+      ctx.beginPath();
+      ctx.arc(lx, 34, 2, 0, Math.PI * 2);
+      ctx.fill();
+      if (isActive) { ctx.shadowColor = '#ff3333'; ctx.shadowBlur = 3; }
+      ctx.beginPath();
+      ctx.arc(lx, 34, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════════════════════════════════════════════════
+   74HC245 — Octal Bus Transceiver (Full 20-pin DIP)
+   
+   Real pinout:
+   Pin 1: DIR    Pin 11: B8
+   Pin 2: A1     Pin 12: B7
+   Pin 3: A2     Pin 13: B6
+   Pin 4: A3     Pin 14: B5
+   Pin 5: A4     Pin 15: B4
+   Pin 6: A5     Pin 16: B3
+   Pin 7: A6     Pin 17: B2
+   Pin 8: A7     Pin 18: B1
+   Pin 9: A8     Pin 19: OE'
+   Pin 10: GND   Pin 20: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc245',
+  name: '74HC245 Bus Xcvr',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Octal bus transceiver — bidirectional 8-bit data buffer with 3-state outputs',
+  width: 170,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom row (pins 1-10, left to right) */
+    { id: 'DIR', label: 'DIR', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'A1', label: 'A1', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'A2', label: 'A2', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'A3', label: 'A3', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'A4', label: 'A4', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'A5', label: 'A5', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'A6', label: 'A6', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'A7', label: 'A7', type: PIN_TYPE.DIGITAL, x: 119, y: 50, side: 'bottom' },
+    { id: 'A8', label: 'A8', type: PIN_TYPE.DIGITAL, x: 136, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 153, y: 50, side: 'bottom' },
+    /* Top row (pins 20-11, left to right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'OE', label: '/OE', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'B1', label: 'B1', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'B2', label: 'B2', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'B3', label: 'B3', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'B4', label: 'B4', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'B5', label: 'B5', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'B6', label: 'B6', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+    { id: 'B7', label: 'B7', type: PIN_TYPE.DIGITAL, x: 136, y: 0, side: 'top' },
+    { id: 'B8', label: 'B8', type: PIN_TYPE.DIGITAL, x: 153, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const state = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Pin leads
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 9; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+
+    // DIP body
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 165, 30, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+
+    // Left notch
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+
+    // Pin 1 dot
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+
+    // Label
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC245', 76, 21);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('Bus Transceiver', 76, 28);
+
+    // Direction indicator arrow
+    const dir = state.direction; // true = A to B, false = B to A
+    ctx.strokeStyle = dir ? '#33ff66' : '#ff3333';
+    ctx.lineWidth = 1.5;
+    if (dir) {
+      ctx.beginPath(); ctx.moveTo(66, 34); ctx.lineTo(86, 34);
+      ctx.lineTo(82, 31); ctx.moveTo(86, 34); ctx.lineTo(82, 37);
+      ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(86, 34); ctx.lineTo(66, 34);
+      ctx.lineTo(70, 31); ctx.moveTo(66, 34); ctx.lineTo(70, 37);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#888';
+    ctx.font = '5px sans-serif';
+    ctx.fillText('A', 60, 36);
+    ctx.fillText('B', 92, 36);
+
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 174, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC74 — Dual D-Type Flip-Flop (14-pin DIP)
+   
+   Real pinout (notch left):
+   Pin 1: 1CLR'  Pin 8:  2Q'
+   Pin 2: 1D     Pin 9:  2Q
+   Pin 3: 1CLK   Pin 10: 2PRE'
+   Pin 4: 1PRE'  Pin 11: 2CLK
+   Pin 5: 1Q     Pin 12: 2D
+   Pin 6: 1Q'    Pin 13: 2CLR'
+   Pin 7: GND    Pin 14: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc74',
+  name: '74HC74 Dual DFF',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Dual D-type flip-flop — positive-edge triggered with preset and clear',
+  width: 119,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: 'CLR1', label: '/CLR1', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'D1', label: 'D1', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'CLK1', label: 'CLK1', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'PRE1', label: '/PRE1', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'Q1', label: 'Q1', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'Q1n', label: "Q1'", type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'CLR2', label: '/CLR2', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'D2', label: 'D2', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'CLK2', label: 'CLK2', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'PRE2', label: '/PRE2', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'Q2', label: 'Q2', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'Q2n', label: "Q2'", type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 6; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 114, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 8px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC74', 51, 23);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('Dual D Flip-Flop', 51, 32);
+    // Q output indicators
+    const state = inst.runtimeState || {};
+    const drawQ = (cx, high) => {
+      ctx.fillStyle = high ? '#33ff66' : '#334433';
+      ctx.beginPath(); ctx.arc(cx, 36, 2, 0, Math.PI * 2); ctx.fill();
+      if (high) { ctx.shadowColor = '#33ff66'; ctx.shadowBlur = 3; ctx.beginPath(); ctx.arc(cx, 36, 2, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0; }
+    };
+    drawQ(68, state.Q1); drawQ(85, state.Q2);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 123, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC165 — 8-Bit Parallel-In Shift Register (16-pin DIP)
+   
+   Real pinout (notch left):
+   Pin 1: SH/LD'   Pin 9:  Q7 (QH)
+   Pin 2: CLK      Pin 10: SER
+   Pin 3: E        Pin 11: A
+   Pin 4: F        Pin 12: B
+   Pin 5: G        Pin 13: C
+   Pin 6: H        Pin 14: D
+   Pin 7: Q7'      Pin 15: CLK INH
+   Pin 8: GND      Pin 16: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc165',
+  name: '74HC165 PISO',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: '8-bit parallel-in serial-out shift register',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: 'SHLD', label: '/SHLD', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'CLK', label: 'CLK', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'E', label: 'E', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'F', label: 'F', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'G', label: 'G', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'H', label: 'H', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'Q7n', label: "Q7'", type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'CLKINH', label: 'CLKINH', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'D', label: 'D', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'C', label: 'C', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'B', label: 'B', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'A', label: 'A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'SER', label: 'SER', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'Q7', label: 'Q7', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const state = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC165', 59, 21);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('8-Bit PISO Shift Reg', 59, 28);
+    const bits = state.bits || 0;
+    for (let i = 0; i < 8; i++) {
+      const bitOn = (bits >> (7 - i)) & 1;
+      const lx = 8 + i * 14;
+      ctx.fillStyle = bitOn ? '#33ff66' : '#334433';
+      ctx.beginPath(); ctx.arc(lx, 34, 2, 0, Math.PI * 2); ctx.fill();
+      if (bitOn) { ctx.shadowColor = '#33ff66'; ctx.shadowBlur = 3; ctx.beginPath(); ctx.arc(lx, 34, 2, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0; }
+    }
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════════════════════════════════════════════════
+   74HC193 — 4-Bit Synchronous Up/Down Counter (16-pin DIP)
+   
+   Real pinout (notch left):
+   Pin 1: D1       Pin 9:  D3
+   Pin 2: Q1       Pin 10: D2
+   Pin 3: Q0       Pin 11: PL'
+   Pin 4: CPD      Pin 12: TCU (carry, active LOW)
+   Pin 5: CPU      Pin 13: TCD (borrow, active LOW)
+   Pin 6: Q2       Pin 14: MR
+   Pin 7: Q3       Pin 15: D0
+   Pin 8: GND      Pin 16: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc193',
+  name: '74HC193 Counter',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: '4-bit synchronous up/down counter with parallel load and clear',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: 'D1', label: 'D1', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'Q1', label: 'Q1', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'Q0', label: 'Q0', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'CPD', label: 'CPD', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'CPU', label: 'CPU', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'Q2', label: 'Q2', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'Q3', label: 'Q3', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'D0', label: 'D0', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'MR', label: 'MR', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'TCD', label: 'TCD', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'TCU', label: 'TCU', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'PL', label: '/PL', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'D2', label: 'D2', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'D3', label: 'D3', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const state = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC193', 59, 21);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('4-Bit Up/Down Counter', 59, 28);
+    // Show current count as hex
+    const count = state.count || 0;
+    ctx.fillStyle = '#33ff66';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.fillText(count.toString(16).toUpperCase().padStart(2, '0'), 59, 38);
+    // Q0-Q3 output indicators
+    for (let i = 0; i < 4; i++) {
+      const bitOn = (count >> i) & 1;
+      const lx = 85 + i * 14;
+      ctx.fillStyle = bitOn ? '#33ff66' : '#334433';
+      ctx.beginPath(); ctx.arc(lx, 36, 2, 0, Math.PI * 2); ctx.fill();
+    }
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════════════════════════════════════════════════
+   74HC47 — BCD-to-7-Segment Decoder/Driver (16-pin DIP)
+   
+   Real pinout (notch left):
+   Pin 1: B        Pin 9:  e
+   Pin 2: C        Pin 10: d
+   Pin 3: LT'      Pin 11: c
+   Pin 4: BI/RBO'  Pin 12: b
+   Pin 5: RBI'     Pin 13: a
+   Pin 6: D        Pin 14: g
+   Pin 7: A        Pin 15: f
+   Pin 8: GND      Pin 16: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc47',
+  name: '74HC47 BCD→7Seg',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'BCD to 7-segment decoder/driver — active-LOW outputs for common anode displays',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: 'B', label: 'B', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'C', label: 'C', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'LT', label: '/LT', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'BI', label: '/BI', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'RBI', label: '/RBI', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'D', label: 'D', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'A', label: 'A', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'f', label: 'f', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'g', label: 'g', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'a', label: 'a', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'b', label: 'b', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'c', label: 'c', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'd', label: 'd', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'e', label: 'e', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const state = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC47', 59, 21);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('BCD→7-Seg Decoder', 59, 28);
+    // Show decoded digit as hex
+    const segs = state.segments || 0x7F;
+    ctx.fillStyle = '#33ff66';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.fillText('0x' + (segs & 0xFF).toString(16).toUpperCase().padStart(2, '0'), 59, 38);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════════════════════════════════════════════════
+   74HC148 — 8-to-3 Line Priority Encoder (16-pin DIP)
+   
+   Real pinout (notch left):
+   Pin 1: I4       Pin 9:  A0
+   Pin 2: I5       Pin 10: I0
+   Pin 3: I6       Pin 11: I1
+   Pin 4: I7       Pin 12: I2
+   Pin 5: EI'      Pin 13: I3
+   Pin 6: A1       Pin 14: GS'
+   Pin 7: A2       Pin 15: EO'
+   Pin 8: GND      Pin 16: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc148',
+  name: '74HC148 Encoder',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: '8-to-3 line priority encoder — encodes highest-priority active input to 3-bit binary',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: 'I4', label: 'I4', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'I5', label: 'I5', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'I6', label: 'I6', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'I7', label: 'I7', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'EI', label: '/EI', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'A1', label: 'A1', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'A2', label: 'A2', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'EO', label: '/EO', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'GS', label: '/GS', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'I3', label: 'I3', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'I2', label: 'I2', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'I1', label: 'I1', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'I0', label: 'I0', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'A0', label: 'A0', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const state = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC148', 59, 21);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('8-to-3 Priority Encoder', 59, 28);
+    // Show encoded value
+    const code = state.code != null ? state.code : 7;
+    ctx.fillStyle = '#33ff66';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.fillText('Y=' + code, 59, 38);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════════════════════════════════════════════════
+   LM741 — General-Purpose Operational Amplifier (8-pin DIP)
+   
+   Real pinout:
+   Pin 1: OFFSET N1   Pin 5: OFFSET N2
+   Pin 2: IN- (Inverting)   Pin 6: OUT
+   Pin 3: IN+ (Non-Inverting)   Pin 7: VCC+
+   Pin 4: VCC-         Pin 8: NC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'lm741',
+  name: 'LM741 Op-Amp',
+  category: 'Digital ICs',
+  icon: '📐',
+  desc: 'LM741 general-purpose operational amplifier — differential input, single-ended output',
+  width: 68,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: 'OFF1', label: '1', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'INN', label: '2', type: PIN_TYPE.SIGNAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'INP', label: '3', type: PIN_TYPE.SIGNAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'VCCN', label: '4', type: PIN_TYPE.GND, x: 51, y: 50, side: 'bottom' },
+    { id: 'NC', label: '8', type: PIN_TYPE.DIGITAL, x: 0, y: 0, side: 'top' },
+    { id: 'VCCP', label: '7', type: PIN_TYPE.POWER, x: 17, y: 0, side: 'top' },
+    { id: 'OUT', label: '6', type: PIN_TYPE.SIGNAL, x: 34, y: 0, side: 'top' },
+    { id: 'OFF2', label: '5', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const state = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+    // Pin leads
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    [0, 17, 34, 51].forEach(px => {
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    });
+    // DIP body
+    const grad = ctx.createLinearGradient(0, 10, 68, 40);
+    grad.addColorStop(0, '#1a1a1a');
+    grad.addColorStop(1, '#0c0c0c');
+    ctx.fillStyle = grad;
+    roundRect(ctx, -6, 10, 63, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    // Left notch
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+    // Pin 1 dot
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    // Label
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 8px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('LM741', 25, 23);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('Op-Amp', 25, 32);
+    // Output level indicator
+    const vOut = state.vOut || 0;
+    const intensity = Math.min(1, Math.abs(vOut) / 5);
+    ctx.fillStyle = vOut > 0.1 ? `rgba(51,255,102,${intensity})` : vOut < -0.1 ? `rgba(255,51,51,${intensity})` : '#334433';
+    ctx.beginPath(); ctx.arc(25, 38, 2.5, 0, Math.PI * 2); ctx.fill();
+    if (Math.abs(vOut) > 0.1) { ctx.shadowColor = vOut > 0 ? '#33ff66' : '#ff3333'; ctx.shadowBlur = 4; ctx.beginPath(); ctx.arc(25, 38, 2.5, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0; }
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 72, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC02 — Quad 2-Input NOR Gate (14-pin DIP)
+
+   Real pinout (output-first layout, unlike other 74xx):
+   Pin 1: 1Y    Pin 8:  3A
+   Pin 2: 1A    Pin 9:  3B
+   Pin 3: 1B    Pin 10: 3Y
+   Pin 4: 2Y    Pin 11: 4A
+   Pin 5: 2A    Pin 12: 4B
+   Pin 6: 2B    Pin 13: 4Y
+   Pin 7: GND   Pin 14: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc02',
+  name: '74HC02 Quad NOR',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Quad 2-input NOR gate — outputs HIGH only when both inputs are LOW',
+  width: 119,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom row (pins 1-7, left to right) */
+    { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'B1', label: '1B', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'B2', label: '2B', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+    /* Top row (pins 14-8, left to right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'B4', label: '4B', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'B3', label: '3B', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 6; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 114, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 8px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC02', 51, 23);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('Quad NOR', 51, 32);
+    const drawNorGate = (cx, cy) => {
+      ctx.strokeStyle = '#00979c'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - 3);
+      ctx.quadraticCurveTo(cx - 1, cy, cx - 5, cy + 3);
+      ctx.quadraticCurveTo(cx + 1, cy + 4, cx + 5, cy);
+      ctx.quadraticCurveTo(cx + 1, cy - 4, cx - 5, cy - 3);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx + 7, cy, 1.3, 0, Math.PI * 2); ctx.stroke();
+    };
+    drawNorGate(17, 25); drawNorGate(37, 25);
+    drawNorGate(65, 25); drawNorGate(85, 25);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 123, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC86 — Quad 2-Input XOR Gate (14-pin DIP)
+
+   Real pinout:
+   Pin 1: 1A    Pin 8:  3Y
+   Pin 2: 1B    Pin 9:  3A
+   Pin 3: 1Y    Pin 10: 3B
+   Pin 4: 2A    Pin 11: 4Y
+   Pin 5: 2B    Pin 12: 4A
+   Pin 6: 2Y    Pin 13: 4B
+   Pin 7: GND   Pin 14: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc86',
+  name: '74HC86 Quad XOR',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Quad 2-input XOR gate — outputs HIGH when inputs differ',
+  width: 119,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom row (pins 1-7, left to right) */
+    { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'B1', label: '1B', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'B2', label: '2B', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+    /* Top row (pins 14-8, left to right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'B4', label: '4B', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'B3', label: '3B', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 6; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 114, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 8px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC86', 51, 23);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('Quad XOR', 51, 32);
+    const drawXorGate = (cx, cy) => {
+      ctx.strokeStyle = '#00979c'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - 3);
+      ctx.quadraticCurveTo(cx - 1, cy, cx - 5, cy + 3);
+      ctx.quadraticCurveTo(cx + 1, cy + 4, cx + 5, cy);
+      ctx.quadraticCurveTo(cx + 1, cy - 4, cx - 5, cy - 3);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 7, cy - 3);
+      ctx.quadraticCurveTo(cx - 3, cy, cx - 7, cy + 3);
+      ctx.stroke();
+    };
+    drawXorGate(20, 25); drawXorGate(38, 25);
+    drawXorGate(66, 25); drawXorGate(84, 25);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 123, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC139 — Dual 2-to-4 Line Decoder/Demultiplexer (16-pin DIP)
+
+   Real pinout:
+   Pin 1: 1E'    Pin 9:  2Y3
+   Pin 2: 1A0    Pin 10: 2Y2
+   Pin 3: 1A1    Pin 11: 2Y1
+   Pin 4: 1Y0    Pin 12: 2Y0
+   Pin 5: 1Y1    Pin 13: 2A1
+   Pin 6: 1Y2    Pin 14: 2A0
+   Pin 7: 1Y3    Pin 15: 2E'
+   Pin 8: GND    Pin 16: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc139',
+  name: '74HC139 Decoder',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Dual 2-to-4 decoder/demultiplexer — active-LOW outputs with active-LOW enables',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom row (pins 1-8, left to right) */
+    { id: 'E1', label: "1E'", type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'A0_1', label: '1A0', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'A1_1', label: '1A1', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'Y0_1', label: '1Y0', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'Y1_1', label: '1Y1', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'Y2_1', label: '1Y2', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'Y3_1', label: '1Y3', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+    /* Top row (pins 16-9, left to right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'E2', label: "2E'", type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'A0_2', label: '2A0', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'A1_2', label: '2A1', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'Y0_2', label: '2Y0', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'Y1_2', label: '2Y1', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'Y2_2', label: '2Y2', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'Y3_2', label: '2Y3', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const state = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC139', 59, 21);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('Dual 2-4 Decoder', 59, 28);
+    // Output dots (active LOW — lit means selected)
+    const ys = ['Y0_1', 'Y1_1', 'Y2_1', 'Y3_1', 'Y0_2', 'Y1_2', 'Y2_2', 'Y3_2'];
+    ys.forEach((id, i) => {
+      const lit = state[id] === 0;
+      const lx = 9 + i * 15;
+      ctx.fillStyle = lit ? '#33ff66' : '#334433';
+      ctx.beginPath(); ctx.arc(lx, 34, 2, 0, Math.PI * 2); ctx.fill();
+      if (lit) {
+        ctx.shadowColor = '#33ff66'; ctx.shadowBlur = 3;
+        ctx.beginPath(); ctx.arc(lx, 34, 2, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    });
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════════════════════════════════════════════════
+   74HC153 — Dual 4-Input Multiplexer (16-pin DIP)
+
+   Real pinout:
+   Pin 1: 1E'    Pin 9:  2Y
+   Pin 2: S1     Pin 10: 2I0
+   Pin 3: 1I3    Pin 11: 2I1
+   Pin 4: 1I2    Pin 12: 2I2
+   Pin 5: 1I1    Pin 13: 2I3
+   Pin 6: 1I0    Pin 14: S0
+   Pin 7: 1Y     Pin 15: 2E'
+   Pin 8: GND    Pin 16: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc153',
+  name: '74HC153 MUX',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Dual 4-input multiplexer — shared select lines, independent active-LOW enables',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom row (pins 1-8, left to right) */
+    { id: 'E1', label: "1E'", type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'S1', label: 'S1', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'I3_1', label: '1I3', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'I2_1', label: '1I2', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'I1_1', label: '1I1', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'I0_1', label: '1I0', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+    /* Top row (pins 16-9, left to right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'E2', label: "2E'", type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'S0', label: 'S0', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'I3_2', label: '2I3', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'I2_2', label: '2I2', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'I1_2', label: '2I1', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'I0_2', label: '2I0', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const state = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC153', 59, 21);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('Dual 4-Input MUX', 59, 28);
+    // Indicators: S1, S0, 1Y, 2Y
+    const dots = [
+      { id: 'S1', lit: !!state.S1 },
+      { id: 'S0', lit: !!state.S0 },
+      { id: 'Y1', lit: !!state.Y1 },
+      { id: 'Y2', lit: !!state.Y2 },
+    ];
+    dots.forEach((d, i) => {
+      const lx = 50 + i * 16;
+      ctx.fillStyle = d.lit ? '#33ff66' : '#334433';
+      ctx.beginPath(); ctx.arc(lx, 34, 2, 0, Math.PI * 2); ctx.fill();
+      if (d.lit) {
+        ctx.shadowColor = '#33ff66'; ctx.shadowBlur = 3;
+        ctx.beginPath(); ctx.arc(lx, 34, 2, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    });
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════════════════════════════════════════════════
+   74HC164 — 8-Bit Serial-In Parallel-Out Shift Register (14-pin DIP)
+
+   Real pinout:
+   Pin 1: DSA    Pin 8:  CP
+   Pin 2: DSB    Pin 9:  MR' (Master Reset, active LOW)
+   Pin 3: Q0     Pin 10: Q4
+   Pin 4: Q1     Pin 11: Q5
+   Pin 5: Q2     Pin 12: Q6
+   Pin 6: Q3     Pin 13: Q7
+   Pin 7: GND    Pin 14: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc164',
+  name: '74HC164 SIPO',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: '8-bit serial-in parallel-out shift register — no output latch, ANDed data inputs',
+  width: 119,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom row (pins 1-7, left to right) */
+    { id: 'DSA', label: 'DSA', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'DSB', label: 'DSB', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'Q0', label: 'Q0', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'Q1', label: 'Q1', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'Q2', label: 'Q2', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'Q3', label: 'Q3', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+    /* Top row (pins 14-8, left to right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'Q7', label: 'Q7', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'Q6', label: 'Q6', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'Q5', label: 'Q5', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'Q4', label: 'Q4', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'MR', label: "/MR", type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'CP', label: 'CP', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const state = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 6; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 114, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC164', 51, 21);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('8-Bit SIPO Shift Reg', 51, 28);
+    // Q0..Q7 bit dots (left to right)
+    for (let i = 0; i < 8; i++) {
+      const bitOn = !!state[`Q${i}`];
+      const lx = 8 + i * 14;
+      ctx.fillStyle = bitOn ? '#33ff66' : '#334433';
+      ctx.beginPath(); ctx.arc(lx, 34, 2, 0, Math.PI * 2); ctx.fill();
+      if (bitOn) {
+        ctx.shadowColor = '#33ff66'; ctx.shadowBlur = 3;
+        ctx.beginPath(); ctx.arc(lx, 34, 2, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    }
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 123, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC4017 — Johnson Decade Counter (16-pin DIP)
+
+   Real pinout:
+   Pin 1: Q5     Pin 9:  Q8
+   Pin 2: Q1     Pin 10: Q4
+   Pin 3: Q0     Pin 11: Q9
+   Pin 4: Q2     Pin 12: Q5-9 (carry, active LOW)
+   Pin 5: Q6     Pin 13: CP1 (falling-edge clock)
+   Pin 6: Q7     Pin 14: CP0 (rising-edge clock)
+   Pin 7: Q3     Pin 15: MR (Master Reset, active HIGH)
+   Pin 8: GND    Pin 16: VCC
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc4017',
+  name: '74HC4017 Decade Ctr',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Johnson decade counter — 10 decoded one-hot outputs with clock inhibit and carry',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    /* Bottom row (pins 1-8, left to right) */
+    { id: 'Q5', label: 'Q5', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'Q1', label: 'Q1', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'Q0', label: 'Q0', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'Q2', label: 'Q2', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'Q6', label: 'Q6', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'Q7', label: 'Q7', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'Q3', label: 'Q3', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+    /* Top row (pins 16-9, left to right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'MR', label: 'MR', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'CP0', label: 'CP0', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'CP1', label: 'CP1', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'Q59', label: 'Q5-9', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'Q9', label: 'Q9', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'Q4', label: 'Q4', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'Q8', label: 'Q8', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const state = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('74HC4017', 59, 21);
+    ctx.font = '5px sans-serif';
+    ctx.fillStyle = '#888';
+    ctx.fillText('Decade Counter', 59, 28);
+    // One-hot dots Q0..Q9 (left to right)
+    for (let i = 0; i < 10; i++) {
+      const bitOn = !!state[`Q${i}`];
+      const lx = 9 + i * 13;
+      ctx.fillStyle = bitOn ? '#33ff66' : '#334433';
+      ctx.beginPath(); ctx.arc(lx, 34, 2, 0, Math.PI * 2); ctx.fill();
+      if (bitOn) {
+        ctx.shadowColor = '#33ff66'; ctx.shadowBlur = 3;
+        ctx.beginPath(); ctx.arc(lx, 34, 2, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    }
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════ CLASS-BASED IC COMPONENTS ══════════════ */
+
+class IC74HC00Component extends Component {
+  getPins() {
+    return [
+      { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'B1', label: '1B', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'B2', label: '2B', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'B4', label: '4B', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'B3', label: '3B', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const gates = [['A1', 'B1', 'Y1'], ['A2', 'B2', 'Y2'], ['A3', 'B3', 'Y3'], ['A4', 'B4', 'Y4']];
+    for (const [a, b, y] of gates) {
+      const outVal = (read(a) & read(b)) ? 0 : 1;
+      this.runtimeState[y] = outVal ? 255 : 0;
+      const pn = this.getConnectedPinNum(y);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = outVal ? 255 : 0;
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC04Component extends Component {
+  getPins() {
+    return [
+      { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'A6', label: '6A', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'Y6', label: '6Y', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'A5', label: '5A', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'Y5', label: '5Y', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const gates = [['A1', 'Y1'], ['A2', 'Y2'], ['A3', 'Y3'], ['A4', 'Y4'], ['A5', 'Y5'], ['A6', 'Y6']];
+    for (const [a, y] of gates) {
+      const outVal = read(a) ? 0 : 1;
+      this.runtimeState[y] = outVal ? 255 : 0;
+      const pn = this.getConnectedPinNum(y);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = outVal ? 255 : 0;
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC08Component extends Component {
+  getPins() {
+    return [
+      { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'B1', label: '1B', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'B2', label: '2B', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'B4', label: '4B', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'B3', label: '3B', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const gates = [['A1', 'B1', 'Y1'], ['A2', 'B2', 'Y2'], ['A3', 'B3', 'Y3'], ['A4', 'B4', 'Y4']];
+    for (const [a, b, y] of gates) {
+      const outVal = read(a) & read(b);
+      this.runtimeState[y] = outVal ? 255 : 0;
+      const pn = this.getConnectedPinNum(y);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = outVal ? 255 : 0;
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC32Component extends Component {
+  getPins() {
+    return [
+      { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'B1', label: '1B', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'B2', label: '2B', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'B4', label: '4B', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'B3', label: '3B', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const gates = [['A1', 'B1', 'Y1'], ['A2', 'B2', 'Y2'], ['A3', 'B3', 'Y3'], ['A4', 'B4', 'Y4']];
+    for (const [a, b, y] of gates) {
+      const outVal = read(a) | read(b);
+      this.runtimeState[y] = outVal ? 255 : 0;
+      const pn = this.getConnectedPinNum(y);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = outVal ? 255 : 0;
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC595Component extends Component {
+  getPins() {
+    return [
+      { id: 'QB', label: 'Q1', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'QC', label: 'Q2', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'QD', label: 'Q3', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'QE', label: 'Q4', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'QF', label: 'Q5', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'QG', label: 'Q6', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'QH', label: 'Q7', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'QA', label: 'Q0', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'SER', label: 'SER', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'OE', label: '/OE', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'RCLK', label: 'RCLK/Latch', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'SRCLK', label: 'SRCLK', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'SRCLR', label: '/RST', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+      { id: 'QHn', label: "Q7'", type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const write = (id, val) => {
+      const pn = this.getConnectedPinNum(id);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = val ? 255 : 0;
+    };
+
+    if (this.runtimeState._shiftReg === undefined) this.runtimeState._shiftReg = 0;
+    if (this.runtimeState._latchReg === undefined) this.runtimeState._latchReg = 0;
+    if (this.runtimeState._lastSRCLK === undefined) this.runtimeState._lastSRCLK = 0;
+    if (this.runtimeState._lastRCLK === undefined) this.runtimeState._lastRCLK = 0;
+
+    const srclk = read('SRCLK');
+    const rclk = read('RCLK');
+    const oe = read('OE');
+    const srclr = read('SRCLR');
+
+    if (srclr === 0) {
+      this.runtimeState._shiftReg = 0;
+      this.runtimeState._lastSRCLK = srclk;
+      this.runtimeState._lastRCLK = rclk;
+      return;
+    }
+
+    if (srclk === 1 && this.runtimeState._lastSRCLK === 0) {
+      const ser = read('SER');
+      this.runtimeState._shiftReg = ((this.runtimeState._shiftReg << 1) | ser) & 0xFF;
+    }
+    this.runtimeState._lastSRCLK = srclk;
+
+    if (rclk === 1 && this.runtimeState._lastRCLK === 0) {
+      this.runtimeState._latchReg = this.runtimeState._shiftReg;
+    }
+    this.runtimeState._lastRCLK = rclk;
+
+    const outputActive = oe === 0;
+    const output = outputActive ? this.runtimeState._latchReg : 0;
+    this.runtimeState.bits = output;
+
+    ['QA', 'QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH'].forEach((pinId, i) => {
+      const bitVal = (output >> i) & 1;
+      this.runtimeState[pinId] = bitVal ? 255 : 0;
+      write(pinId, bitVal);
+    });
+
+    const q7nVal = (~this.runtimeState._shiftReg >> 7) & 1;
+    this.runtimeState.QHn = q7nVal ? 255 : 0;
+    write('QHn', q7nVal);
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC138Component extends Component {
+  getPins() {
+    return [
+      { id: 'A0', label: 'A0', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'A1', label: 'A1', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'A2', label: 'A2', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'G2A', label: 'G2A', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'G2B', label: 'G2B', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'G1', label: 'G1', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'Y7', label: 'Y7', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'Y0', label: 'Y0', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'Y1', label: 'Y1', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'Y2', label: 'Y2', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'Y3', label: 'Y3', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'Y4', label: 'Y4', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'Y5', label: 'Y5', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+      { id: 'Y6', label: 'Y6', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const write = (id, val) => {
+      const pn = this.getConnectedPinNum(id);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = val ? 255 : 0;
+    };
+    const a0 = read('A0'), a1 = read('A1'), a2 = read('A2');
+    const g1 = read('G1'), g2a = read('G2A'), g2b = read('G2B');
+    const enabled = g1 === 1 && g2a === 0 && g2b === 0;
+    const addr = (a2 << 2) | (a1 << 1) | a0;
+    for (let i = 0; i < 8; i++) {
+      const outVal = (enabled && i === addr) ? 0 : 1;
+      this.runtimeState[`Y${i}`] = outVal ? 255 : 0;
+      write(`Y${i}`, outVal);
+    }
+    this.runtimeState.activeOutput = enabled ? addr : -1;
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC245Component extends Component {
+  getPins() {
+    return [
+      { id: 'DIR', label: 'DIR', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'A1', label: 'A1', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'A2', label: 'A2', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'A3', label: 'A3', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'A4', label: 'A4', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'A5', label: 'A5', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'A6', label: 'A6', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+      { id: 'A7', label: 'A7', type: PIN_TYPE.DIGITAL, x: 119, y: 50, side: 'bottom' },
+      { id: 'A8', label: 'A8', type: PIN_TYPE.DIGITAL, x: 136, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 153, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'OE', label: '/OE', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'B1', label: 'B1', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'B2', label: 'B2', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'B3', label: 'B3', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'B4', label: 'B4', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'B5', label: 'B5', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+      { id: 'B6', label: 'B6', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+      { id: 'B7', label: 'B7', type: PIN_TYPE.DIGITAL, x: 136, y: 0, side: 'top' },
+      { id: 'B8', label: 'B8', type: PIN_TYPE.DIGITAL, x: 153, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const readVal = (id) => {
+      const pn = this.getConnectedPinNum(id);
+      return pn !== null ? (sim.pinStates[`pin_${pn}`] || 0) : 0;
+    };
+    const writeVal = (id, val) => {
+      const pn = this.getConnectedPinNum(id);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = val;
+    };
+    const dir = read('DIR');
+    const oe = read('OE');
+    this.runtimeState.direction = dir;
+    if (oe === 1) {
+      for (let i = 1; i <= 8; i++) {
+        this.runtimeState[`A${i}`] = 0;
+        this.runtimeState[`B${i}`] = 0;
+        writeVal(`A${i}`, 0);
+        writeVal(`B${i}`, 0);
+      }
+    } else if (dir === 1) {
+      for (let i = 1; i <= 8; i++) {
+        const val = readVal(`A${i}`);
+        this.runtimeState[`B${i}`] = val;
+        writeVal(`B${i}`, val);
+      }
+    } else {
+      for (let i = 1; i <= 8; i++) {
+        const val = readVal(`B${i}`);
+        this.runtimeState[`A${i}`] = val;
+        writeVal(`A${i}`, val);
+      }
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC74Component extends Component {
+  getPins() {
+    return [
+      { id: 'CLR1', label: '/CLR1', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'D1', label: 'D1', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'CLK1', label: 'CLK1', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'PRE1', label: '/PRE1', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'Q1', label: 'Q1', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'Q1n', label: "Q1'", type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'CLR2', label: '/CLR2', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'D2', label: 'D2', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'CLK2', label: 'CLK2', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'PRE2', label: '/PRE2', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'Q2', label: 'Q2', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'Q2n', label: "Q2'", type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const write = (id, val) => {
+      const pn = this.getConnectedPinNum(id);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = val ? 255 : 0;
+    };
+    if (this.runtimeState._lastCLK1 === undefined) this.runtimeState._lastCLK1 = 0;
+    if (this.runtimeState._lastCLK2 === undefined) this.runtimeState._lastCLK2 = 0;
+    if (this.runtimeState.Q1 === undefined) this.runtimeState.Q1 = 0;
+    if (this.runtimeState.Q2 === undefined) this.runtimeState.Q2 = 0;
+
+    const clr1 = read('CLR1'), pre1 = read('PRE1');
+    const clk1 = read('CLK1'), d1 = read('D1');
+    if (clr1 === 0) {
+      this.runtimeState.Q1 = 0;
+    } else if (pre1 === 0) {
+      this.runtimeState.Q1 = 1;
+    } else if (clk1 === 1 && this.runtimeState._lastCLK1 === 0) {
+      this.runtimeState.Q1 = d1;
+    }
+    this.runtimeState._lastCLK1 = clk1;
+    write('Q1', this.runtimeState.Q1);
+    this.runtimeState.Q1n = this.runtimeState.Q1 ? 0 : 1;
+    write('Q1n', this.runtimeState.Q1n);
+
+    const clr2 = read('CLR2'), pre2 = read('PRE2');
+    const clk2 = read('CLK2'), d2 = read('D2');
+    if (clr2 === 0) {
+      this.runtimeState.Q2 = 0;
+    } else if (pre2 === 0) {
+      this.runtimeState.Q2 = 1;
+    } else if (clk2 === 1 && this.runtimeState._lastCLK2 === 0) {
+      this.runtimeState.Q2 = d2;
+    }
+    this.runtimeState._lastCLK2 = clk2;
+    write('Q2', this.runtimeState.Q2);
+    this.runtimeState.Q2n = this.runtimeState.Q2 ? 0 : 1;
+    write('Q2n', this.runtimeState.Q2n);
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC165Component extends Component {
+  getPins() {
+    return [
+      { id: 'SHLD', label: '/SHLD', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'CLK', label: 'CLK', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'E', label: 'E', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'F', label: 'F', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'G', label: 'G', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'H', label: 'H', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'Q7n', label: "Q7'", type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'CLKINH', label: 'CLKINH', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'D', label: 'D', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'C', label: 'C', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'B', label: 'B', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'A', label: 'A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'SER', label: 'SER', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+      { id: 'Q7', label: 'Q7', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const write = (id, val) => {
+      const pn = this.getConnectedPinNum(id);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = val ? 255 : 0;
+    };
+    if (this.runtimeState._lastCLK165 === undefined) this.runtimeState._lastCLK165 = 0;
+    if (this.runtimeState.bits === undefined) this.runtimeState.bits = 0;
+
+    const shld = read('SHLD');
+    const clk = read('CLK');
+    const clkInh = read('CLKINH');
+
+    if (shld === 0) {
+      let val = 0;
+      const pinOrder = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+      for (let i = 0; i < 8; i++) {
+        if (read(pinOrder[i])) val |= (1 << i);
+      }
+      this.runtimeState.bits = val;
+    } else if (clk === 1 && this.runtimeState._lastCLK165 === 0 && clkInh === 0) {
+      const ser = read('SER');
+      this.runtimeState.bits = ((this.runtimeState.bits << 1) | ser) & 0xFF;
+    }
+    this.runtimeState._lastCLK165 = clk;
+    const q7 = (this.runtimeState.bits >> 7) & 1;
+    this.runtimeState.Q7 = q7;
+    this.runtimeState.Q7n = q7 ? 0 : 1;
+    write('Q7', this.runtimeState.Q7);
+    write('Q7n', this.runtimeState.Q7n);
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC193Component extends Component {
+  getPins() {
+    return [
+      { id: 'D1', label: 'D1', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'Q1', label: 'Q1', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'Q0', label: 'Q0', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'CPD', label: 'CPD', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'CPU', label: 'CPU', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'Q2', label: 'Q2', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'Q3', label: 'Q3', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'D0', label: 'D0', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'MR', label: 'MR', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'TCD', label: 'TCD', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'TCU', label: 'TCU', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'PL', label: '/PL', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'D2', label: 'D2', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+      { id: 'D3', label: 'D3', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const write = (id, val) => {
+      const pn = this.getConnectedPinNum(id);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = val ? 255 : 0;
+    };
+    if (this.runtimeState.count === undefined) this.runtimeState.count = 0;
+    if (this.runtimeState._lastCPU === undefined) this.runtimeState._lastCPU = 0;
+    if (this.runtimeState._lastCPD === undefined) this.runtimeState._lastCPD = 0;
+
+    const mr = read('MR');
+    const pl = read('PL');
+    const cpu = read('CPU');
+    const cpd = read('CPD');
+
+    if (mr) {
+      this.runtimeState.count = 0;
+    } else if (pl === 0) {
+      let val = 0;
+      if (read('D0')) val |= 1;
+      if (read('D1')) val |= 2;
+      if (read('D2')) val |= 4;
+      if (read('D3')) val |= 8;
+      this.runtimeState.count = val & 0xF;
+    } else {
+      if (cpu === 1 && this.runtimeState._lastCPU === 0) {
+        this.runtimeState.count = (this.runtimeState.count + 1) & 0xF;
+      }
+      if (cpd === 1 && this.runtimeState._lastCPD === 0) {
+        this.runtimeState.count = (this.runtimeState.count - 1) & 0xF;
+      }
+    }
+    this.runtimeState._lastCPU = cpu;
+    this.runtimeState._lastCPD = cpd;
+    const c = this.runtimeState.count;
+    this.runtimeState.Q0 = c & 1;
+    this.runtimeState.Q1 = (c >> 1) & 1;
+    this.runtimeState.Q2 = (c >> 2) & 1;
+    this.runtimeState.Q3 = (c >> 3) & 1;
+    this.runtimeState.TCU = (c === 0xF) ? 0 : 1;
+    this.runtimeState.TCD = (c === 0x0) ? 0 : 1;
+    write('Q0', this.runtimeState.Q0);
+    write('Q1', this.runtimeState.Q1);
+    write('Q2', this.runtimeState.Q2);
+    write('Q3', this.runtimeState.Q3);
+    write('TCU', this.runtimeState.TCU);
+    write('TCD', this.runtimeState.TCD);
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC47Component extends Component {
+  getPins() {
+    return [
+      { id: 'B', label: 'B', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'C', label: 'C', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'LT', label: '/LT', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'BI', label: '/BI', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'RBI', label: '/RBI', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'D', label: 'D', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'A', label: 'A', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'f', label: 'f', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'g', label: 'g', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'a', label: 'a', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'b', label: 'b', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'c', label: 'c', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'd', label: 'd', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+      { id: 'e', label: 'e', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const write = (id, val) => {
+      const pn = this.getConnectedPinNum(id);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = val ? 255 : 0;
+    };
+    let bcd = 0;
+    if (read('A')) bcd |= 1;
+    if (read('B')) bcd |= 2;
+    if (read('C')) bcd |= 4;
+    if (read('D')) bcd |= 8;
+    const segTable = [0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F,
+      0x77, 0x7C, 0x39, 0x5E, 0x79, 0x71];
+    const lt = read('LT');
+    const bi = read('BI');
+    let segments;
+    if (bi === 0) {
+      segments = 0x00;
+    } else if (lt === 0) {
+      segments = 0x7F;
+    } else {
+      segments = segTable[bcd] || 0x7F;
+    }
+    this.runtimeState.segments = segments;
+    this.runtimeState.a = (segments & 0x01) ? 0 : 1;
+    this.runtimeState.b = (segments & 0x02) ? 0 : 1;
+    this.runtimeState.c = (segments & 0x04) ? 0 : 1;
+    this.runtimeState.d = (segments & 0x08) ? 0 : 1;
+    this.runtimeState.e = (segments & 0x10) ? 0 : 1;
+    this.runtimeState.f = (segments & 0x20) ? 0 : 1;
+    this.runtimeState.g = (segments & 0x40) ? 0 : 1;
+    write('a', this.runtimeState.a);
+    write('b', this.runtimeState.b);
+    write('c', this.runtimeState.c);
+    write('d', this.runtimeState.d);
+    write('e', this.runtimeState.e);
+    write('f', this.runtimeState.f);
+    write('g', this.runtimeState.g);
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC148Component extends Component {
+  getPins() {
+    return [
+      { id: 'I4', label: 'I4', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'I5', label: 'I5', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'I6', label: 'I6', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'I7', label: 'I7', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'EI', label: '/EI', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'A1', label: 'A1', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'A2', label: 'A2', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'EO', label: '/EO', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'GS', label: '/GS', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'I3', label: 'I3', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'I2', label: 'I2', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'I1', label: 'I1', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'I0', label: 'I0', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+      { id: 'A0', label: 'A0', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const write = (id, val) => {
+      const pn = this.getConnectedPinNum(id);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = val ? 255 : 0;
+    };
+    const ei = read('EI');
+    const inputs = [0, 1, 2, 3, 4, 5, 6, 7].map(i => !read(`I${i}`));
+    let activeIdx = -1;
+    for (let i = 7; i >= 0; i--) {
+      if (inputs[i]) { activeIdx = i; break; }
+    }
+    const anyActive = activeIdx >= 0;
+    if (ei === 1) {
+      this.runtimeState.A0 = 0; this.runtimeState.A1 = 0; this.runtimeState.A2 = 0;
+      this.runtimeState.GS = 0; this.runtimeState.EO = 0;
+      write('A0', this.runtimeState.A0); write('A1', this.runtimeState.A1); write('A2', this.runtimeState.A2);
+      write('GS', this.runtimeState.GS); write('EO', this.runtimeState.EO);
+      this.runtimeState.code = null;
+    } else {
+      if (anyActive) {
+        this.runtimeState.A0 = activeIdx & 1;
+        this.runtimeState.A1 = (activeIdx >> 1) & 1;
+        this.runtimeState.A2 = (activeIdx >> 2) & 1;
+        this.runtimeState.GS = 1;
+        this.runtimeState.EO = 0;
+      } else {
+        this.runtimeState.A0 = 1; this.runtimeState.A1 = 1; this.runtimeState.A2 = 1;
+        this.runtimeState.GS = 0;
+        this.runtimeState.EO = 1;
+      }
+      write('A0', this.runtimeState.A0);
+      write('A1', this.runtimeState.A1);
+      write('A2', this.runtimeState.A2);
+      write('GS', this.runtimeState.GS);
+      write('EO', this.runtimeState.EO);
+      this.runtimeState.code = anyActive ? activeIdx : null;
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC02Component extends Component {
+  getPins() {
+    return [
+      { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'B1', label: '1B', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'B2', label: '2B', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'B4', label: '4B', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'B3', label: '3B', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const gates = [['Y1', 'A1', 'B1'], ['Y2', 'A2', 'B2'], ['Y3', 'A3', 'B3'], ['Y4', 'A4', 'B4']];
+    for (const [y, a, b] of gates) {
+      const outVal = (read(a) | read(b)) ? 0 : 1;
+      this.runtimeState[y] = outVal ? 255 : 0;
+      const pn = this.getConnectedPinNum(y);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = outVal ? 255 : 0;
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC86Component extends Component {
+  getPins() {
+    return [
+      { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'B1', label: '1B', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'B2', label: '2B', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'B4', label: '4B', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'B3', label: '3B', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const gates = [['A1', 'B1', 'Y1'], ['A2', 'B2', 'Y2'], ['A3', 'B3', 'Y3'], ['A4', 'B4', 'Y4']];
+    for (const [a, b, y] of gates) {
+      const outVal = read(a) ^ read(b);
+      this.runtimeState[y] = outVal ? 255 : 0;
+      const pn = this.getConnectedPinNum(y);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = outVal ? 255 : 0;
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC139Component extends Component {
+  getPins() {
+    return [
+      { id: 'E1', label: "1E'", type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'A0_1', label: '1A0', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'A1_1', label: '1A1', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'Y0_1', label: '1Y0', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'Y1_1', label: '1Y1', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'Y2_1', label: '1Y2', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'Y3_1', label: '1Y3', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'E2', label: "2E'", type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'A0_2', label: '2A0', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'A1_2', label: '2A1', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'Y0_2', label: '2Y0', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'Y1_2', label: '2Y1', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'Y2_2', label: '2Y2', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+      { id: 'Y3_2', label: '2Y3', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const write = (id, val) => {
+      const pn = this.getConnectedPinNum(id);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = val ? 255 : 0;
+    };
+    const units = [
+      { en: 'E1', a0: 'A0_1', a1: 'A1_1', ys: ['Y0_1', 'Y1_1', 'Y2_1', 'Y3_1'] },
+      { en: 'E2', a0: 'A0_2', a1: 'A1_2', ys: ['Y0_2', 'Y1_2', 'Y2_2', 'Y3_2'] },
+    ];
+    for (const u of units) {
+      const enabled = read(u.en) === 0;
+      const sel = (read(u.a1) << 1) | read(u.a0);
+      u.ys.forEach((y, i) => {
+        const val = enabled && i === sel ? 0 : 1; // active-LOW outputs
+        this.runtimeState[y] = val ? 255 : 0;
+        write(y, val);
+      });
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC153Component extends Component {
+  getPins() {
+    return [
+      { id: 'E1', label: "1E'", type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'S1', label: 'S1', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'I3_1', label: '1I3', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'I2_1', label: '1I2', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'I1_1', label: '1I1', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'I0_1', label: '1I0', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'E2', label: "2E'", type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'S0', label: 'S0', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'I3_2', label: '2I3', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'I2_2', label: '2I2', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'I1_2', label: '2I1', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'I0_2', label: '2I0', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+      { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const write = (id, val) => {
+      const pn = this.getConnectedPinNum(id);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = val ? 255 : 0;
+    };
+    const s0 = read('S0');
+    const s1 = read('S1');
+    const sel = (s1 << 1) | s0;
+    this.runtimeState.S0 = s0 ? 255 : 0;
+    this.runtimeState.S1 = s1 ? 255 : 0;
+    const units = [
+      { en: 'E1', ins: ['I0_1', 'I1_1', 'I2_1', 'I3_1'], y: 'Y1' },
+      { en: 'E2', ins: ['I0_2', 'I1_2', 'I2_2', 'I3_2'], y: 'Y2' },
+    ];
+    for (const u of units) {
+      const val = read(u.en) === 0 ? read(u.ins[sel]) : 0;
+      this.runtimeState[u.y] = val ? 255 : 0;
+      write(u.y, val);
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC164Component extends Component {
+  getPins() {
+    return [
+      { id: 'DSA', label: 'DSA', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'DSB', label: 'DSB', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'Q0', label: 'Q0', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'Q1', label: 'Q1', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'Q2', label: 'Q2', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'Q3', label: 'Q3', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'Q7', label: 'Q7', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'Q6', label: 'Q6', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'Q5', label: 'Q5', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'Q4', label: 'Q4', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'MR', label: '/MR', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'CP', label: 'CP', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const write = (id, val) => {
+      const pn = this.getConnectedPinNum(id);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = val ? 255 : 0;
+    };
+    if (this.runtimeState._reg === undefined) { this.runtimeState._reg = 0; this.runtimeState._lastCP = 0; }
+    const cp = read('CP');
+    const mr = read('MR');
+    if (mr === 0) {
+      this.runtimeState._reg = 0; // async master reset (active LOW)
+    } else if (cp === 1 && this.runtimeState._lastCP === 0) {
+      const d = read('DSA') & read('DSB'); // serial inputs are ANDed
+      this.runtimeState._reg = ((this.runtimeState._reg << 1) | d) & 0xFF;
+    }
+    this.runtimeState._lastCP = cp;
+    const reg = this.runtimeState._reg;
+    this.runtimeState.bits = reg;
+    for (let i = 0; i < 8; i++) {
+      const b = (reg >> i) & 1;
+      this.runtimeState[`Q${i}`] = b ? 255 : 0;
+      write(`Q${i}`, b);
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC4017Component extends Component {
+  getPins() {
+    return [
+      { id: 'Q5', label: 'Q5', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+      { id: 'Q1', label: 'Q1', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+      { id: 'Q0', label: 'Q0', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+      { id: 'Q2', label: 'Q2', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+      { id: 'Q6', label: 'Q6', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+      { id: 'Q7', label: 'Q7', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+      { id: 'Q3', label: 'Q3', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+      { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+      { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+      { id: 'MR', label: 'MR', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+      { id: 'CP0', label: 'CP0', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+      { id: 'CP1', label: 'CP1', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+      { id: 'Q59', label: 'Q5-9', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+      { id: 'Q9', label: 'Q9', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+      { id: 'Q4', label: 'Q4', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+      { id: 'Q8', label: 'Q8', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+    ];
+  }
+  update(canvas) {
+    const sim = window.ArduinoSim;
+    if (!sim || !sim.pinStates) return;
+    const read = (id) => this._readDigitalInput(id);
+    const write = (id, val) => {
+      const pn = this.getConnectedPinNum(id);
+      if (pn !== null) sim.pinStates[`pin_${pn}`] = val ? 255 : 0;
+    };
+    if (this.runtimeState._count === undefined) {
+      this.runtimeState._count = 0;
+      this.runtimeState._lastCP0 = 0;
+      this.runtimeState._lastCP1 = 0;
+    }
+    const mr = read('MR');
+    const cp0 = read('CP0');
+    const cp1 = read('CP1');
+    if (mr === 1) {
+      this.runtimeState._count = 0; // async master reset (active HIGH)
+    } else if (cp0 === 1 && this.runtimeState._lastCP0 === 0 && cp1 === 0) {
+      // LOW-to-HIGH transition at CP0 while CP1 is LOW
+      this.runtimeState._count = (this.runtimeState._count + 1) % 10;
+    } else if (cp1 === 0 && this.runtimeState._lastCP1 === 1 && cp0 === 1) {
+      // HIGH-to-LOW transition at CP1 while CP0 is HIGH
+      this.runtimeState._count = (this.runtimeState._count + 1) % 10;
+    }
+    this.runtimeState._lastCP0 = cp0;
+    this.runtimeState._lastCP1 = cp1;
+    const count = this.runtimeState._count;
+    this.runtimeState.count = count;
+    for (let i = 0; i < 10; i++) {
+      const on = count === i ? 1 : 0;
+      this.runtimeState[`Q${i}`] = on ? 255 : 0;
+      write(`Q${i}`, on);
+    }
+    // Q5-9 carry output: LOW while counter is in states 5-9
+    const carry = count < 5 ? 1 : 0;
+    this.runtimeState.Q59 = carry ? 255 : 0;
+    write('Q59', carry);
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+registerComponent('ic_74hc00', IC74HC00Component);
+registerComponent('ic_74hc04', IC74HC04Component);
+registerComponent('ic_74hc08', IC74HC08Component);
+registerComponent('ic_74hc32', IC74HC32Component);
+registerComponent('ic_74hc595', IC74HC595Component);
+registerComponent('ic_74hc138', IC74HC138Component);
+registerComponent('ic_74hc245', IC74HC245Component);
+registerComponent('ic_74hc74', IC74HC74Component);
+registerComponent('ic_74hc165', IC74HC165Component);
+registerComponent('ic_74hc193', IC74HC193Component);
+registerComponent('ic_74hc47', IC74HC47Component);
+registerComponent('ic_74hc148', IC74HC148Component);
+registerComponent('ic_74hc02', IC74HC02Component);
+registerComponent('ic_74hc86', IC74HC86Component);
+registerComponent('ic_74hc139', IC74HC139Component);
+registerComponent('ic_74hc153', IC74HC153Component);
+registerComponent('ic_74hc164', IC74HC164Component);
+registerComponent('ic_74hc4017', IC74HC4017Component);
+
+
+/* ══════════════════════════════════════════════════════════
+   LM358 — Dual Operational Amplifier (8-pin DIP)
+   Pinout:
+   1: 1OUT   8: VCC
+   2: 1IN-   7: 2OUT
+   3: 1IN+   6: 2IN-
+   4: GND    5: 2IN+
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'lm358',
+  name: 'LM358 Dual Op-Amp',
+  category: 'Analog ICs',
+  icon: '⮗',
+  desc: 'LM358 dual independent high-gain operational amplifiers in 8-pin DIP',
+  width: 68,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: '1OUT', label: '1OUT', type: PIN_TYPE.SIGNAL, x: 0, y: 50, side: 'bottom' },
+    { id: '1IN-', label: '1IN-', type: PIN_TYPE.SIGNAL, x: 17, y: 50, side: 'bottom' },
+    { id: '1IN+', label: '1IN+', type: PIN_TYPE.SIGNAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 51, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: '2OUT', label: '2OUT', type: PIN_TYPE.SIGNAL, x: 17, y: 0, side: 'top' },
+    { id: '2IN-', label: '2IN-', type: PIN_TYPE.SIGNAL, x: 34, y: 0, side: 'top' },
+    { id: '2IN+', label: '2IN+', type: PIN_TYPE.SIGNAL, x: 51, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    [0, 17, 34, 51].forEach(px => {
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    });
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 63, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2); ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc'; ctx.font = 'bold 8px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+    ctx.fillText('LM358', 25, 23);
+    ctx.font = '5px sans-serif'; ctx.fillStyle = '#888'; ctx.fillText('Dual Op-Amp', 25, 32);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 72, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   LM393 — Dual Voltage Comparator (8-pin DIP)
+   Pinout:
+   1: 1OUT   8: VCC
+   2: 1IN-   7: 2OUT
+   3: 1IN+   6: 2IN-
+   4: GND    5: 2IN+
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'lm393',
+  name: 'LM393 Dual Comparator',
+  category: 'Analog ICs',
+  icon: '⮗',
+  desc: 'LM393 dual differential voltage comparators with open-collector outputs in 8-pin DIP',
+  width: 68,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: '1OUT', label: '1OUT', type: PIN_TYPE.SIGNAL, x: 0, y: 50, side: 'bottom' },
+    { id: '1IN-', label: '1IN-', type: PIN_TYPE.SIGNAL, x: 17, y: 50, side: 'bottom' },
+    { id: '1IN+', label: '1IN+', type: PIN_TYPE.SIGNAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 51, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: '2OUT', label: '2OUT', type: PIN_TYPE.SIGNAL, x: 17, y: 0, side: 'top' },
+    { id: '2IN-', label: '2IN-', type: PIN_TYPE.SIGNAL, x: 34, y: 0, side: 'top' },
+    { id: '2IN+', label: '2IN+', type: PIN_TYPE.SIGNAL, x: 51, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    [0, 17, 34, 51].forEach(px => {
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    });
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 63, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2); ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc'; ctx.font = 'bold 8px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+    ctx.fillText('LM393', 25, 23);
+    ctx.font = '5px sans-serif'; ctx.fillStyle = '#888'; ctx.fillText('Comparator', 25, 32);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 72, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   LM324 — Quad Operational Amplifier (14-pin DIP)
+   Pinout:
+   1: 1OUT   14: 4OUT
+   2: 1IN-   13: 4IN-
+   3: 1IN+   12: 4IN+
+   4: VCC    11: GND
+   5: 2IN+   10: 3IN+
+   6: 2IN-   9:  3IN-
+   7: 2OUT   8:  3OUT
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'lm324',
+  name: 'LM324 Quad Op-Amp',
+  category: 'Analog ICs',
+  icon: '⮗',
+  desc: 'LM324 quad independent, high-gain frequency-compensated operational amplifiers in 14-pin DIP',
+  width: 119,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: '1OUT', label: '1OUT', type: PIN_TYPE.SIGNAL, x: 0, y: 50, side: 'bottom' },
+    { id: '1IN-', label: '1IN-', type: PIN_TYPE.SIGNAL, x: 17, y: 50, side: 'bottom' },
+    { id: '1IN+', label: '1IN+', type: PIN_TYPE.SIGNAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 51, y: 50, side: 'bottom' },
+    { id: '2IN+', label: '2IN+', type: PIN_TYPE.SIGNAL, x: 68, y: 50, side: 'bottom' },
+    { id: '2IN-', label: '2IN-', type: PIN_TYPE.SIGNAL, x: 85, y: 50, side: 'bottom' },
+    { id: '2OUT', label: '2OUT', type: PIN_TYPE.SIGNAL, x: 102, y: 50, side: 'bottom' },
+    { id: '4OUT', label: '4OUT', type: PIN_TYPE.SIGNAL, x: 0, y: 0, side: 'top' },
+    { id: '4IN-', label: '4IN-', type: PIN_TYPE.SIGNAL, x: 17, y: 0, side: 'top' },
+    { id: '4IN+', label: '4IN+', type: PIN_TYPE.SIGNAL, x: 34, y: 0, side: 'top' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 51, y: 0, side: 'top' },
+    { id: '3IN+', label: '3IN+', type: PIN_TYPE.SIGNAL, x: 68, y: 0, side: 'top' },
+    { id: '3IN-', label: '3IN-', type: PIN_TYPE.SIGNAL, x: 85, y: 0, side: 'top' },
+    { id: '3OUT', label: '3OUT', type: PIN_TYPE.SIGNAL, x: 102, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 6; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 114, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2); ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc'; ctx.font = 'bold 8px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+    ctx.fillText('LM324', 51, 23);
+    ctx.font = '5px sans-serif'; ctx.fillStyle = '#888'; ctx.fillText('Quad Op-Amp', 51, 32);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 123, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   CD4066 — Quad Bilateral Analog Switch (14-pin DIP)
+   Pinout:
+   1: SIG1A  14: VCC
+   2: SIG1B  13: CTL1
+   3: SIG2B  12: CTL4
+   4: SIG2A  11: SIG4A
+   5: CTL2   10: SIG4B
+   6: CTL3    9: SIG3B
+   7: GND     8: SIG3A
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'cd4066',
+  name: 'CD4066 Quad Switch',
+  category: 'Analog ICs',
+  icon: '⮗',
+  desc: 'CD4066 quad bilateral analog switch for transmission or multiplexing of analog/digital signals',
+  width: 119,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: 'SIG1A', label: '1A', type: PIN_TYPE.SIGNAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'SIG1B', label: '1B', type: PIN_TYPE.SIGNAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'SIG2B', label: '2B', type: PIN_TYPE.SIGNAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'SIG2A', label: '2A', type: PIN_TYPE.SIGNAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'CTL2', label: 'C2', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'CTL3', label: 'C3', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'CTL1', label: 'C1', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'CTL4', label: 'C4', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'SIG4A', label: '4A', type: PIN_TYPE.SIGNAL, x: 51, y: 0, side: 'top' },
+    { id: 'SIG4B', label: '4B', type: PIN_TYPE.SIGNAL, x: 68, y: 0, side: 'top' },
+    { id: 'SIG3B', label: '3B', type: PIN_TYPE.SIGNAL, x: 85, y: 0, side: 'top' },
+    { id: 'SIG3A', label: '3A', type: PIN_TYPE.SIGNAL, x: 102, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 6; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 114, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2); ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc'; ctx.font = 'bold 8px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+    ctx.fillText('CD4066', 51, 23);
+    ctx.font = '5px sans-serif'; ctx.fillStyle = '#888'; ctx.fillText('Quad Switch', 51, 32);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 123, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   DAC0808 — 8-Bit Multiplying D/A Converter (16-pin DIP)
+   Authentic National Semiconductor / TI pinout (Notch on LEFT):
+   Pin 1:  NC      Pin 16: COMP
+   Pin 2:  GND     Pin 15: VREF-
+   Pin 3:  VEE     Pin 14: VREF+
+   Pin 4:  IOUT    Pin 13: VCC
+   Pin 5:  A1(MSB) Pin 12: A8(LSB)
+   Pin 6:  A2      Pin 11: A7
+   Pin 7:  A3      Pin 10: A6
+   Pin 8:  A4      Pin 9:  A5
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_dac0808',
+  name: 'DAC0808 8-Bit DAC',
+  category: 'Analog ICs',
+  icon: '〰️',
+  desc: 'DAC0808 8-bit Digital-to-Analog Converter (DIP-16) — converts 8-bit parallel digital input (A1 MSB..A8 LSB) from 8051/MCU into proportional analog current & voltage',
+  width: 136,
+  height: 50,
+  defaultProps: {
+    vRef: 5.0,
+    rRef: 2500,
+    rLoad: 2500,
+  },
+  interactive: [
+    { field: 'vRef', label: 'Vref (V)', min: 1, max: 15, step: 0.5, unit: 'V' },
+    { field: 'rRef', label: 'Rref (Ω)', min: 500, max: 20000, step: 100, unit: 'Ω' },
+    { field: 'rLoad', label: 'Rload / Rf (Ω)', min: 500, max: 20000, step: 100, unit: 'Ω' },
+  ],
+  pins: [
+    /* Bottom row (pins 1-8, left to right) */
+    { id: 'NC', label: 'NC', type: PIN_TYPE.SIGNAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 17, y: 50, side: 'bottom' },
+    { id: 'VEE', label: 'VEE', type: PIN_TYPE.POWER, x: 34, y: 50, side: 'bottom' },
+    { id: 'IOUT', label: 'IOUT', type: PIN_TYPE.SIGNAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'A1', label: 'A1', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'A2', label: 'A2', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'A3', label: 'A3', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'A4', label: 'A4', type: PIN_TYPE.DIGITAL, x: 119, y: 50, side: 'bottom' },
+    /* Top row (pins 16-9, left to right) */
+    { id: 'COMP', label: 'COMP', type: PIN_TYPE.SIGNAL, x: 0, y: 0, side: 'top' },
+    { id: 'VREFN', label: 'VREF-', type: PIN_TYPE.SIGNAL, x: 17, y: 0, side: 'top' },
+    { id: 'VREFP', label: 'VREF+', type: PIN_TYPE.SIGNAL, x: 34, y: 0, side: 'top' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 51, y: 0, side: 'top' },
+    { id: 'A8', label: 'A8', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'A7', label: 'A7', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'A6', label: 'A6', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'A5', label: 'A5', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const rs = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Pin leads (16-pin DIP)
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+
+    // DIP-16 body
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#444';
+    ctx.lineWidth = 1;
+    roundRect(ctx, -6, 10, 131, 30, 3);
+    ctx.stroke();
+
+    // Left orientation notch
+    ctx.beginPath();
+    ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666';
+    ctx.stroke();
+
+    // Pin 1 dot
+    ctx.fillStyle = '#888';
+    ctx.beginPath();
+    ctx.arc(0, 32, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Chip title & live DAC readout
+    const code = rs.code ?? 0;
+    const vOut = rs.vOut ?? 0;
+    const hexStr = '0x' + (code & 0xFF).toString(16).toUpperCase().padStart(2, '0');
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7.5px JetBrains Mono, monospace';
+    ctx.fillText('DAC0808', 59, 20);
+
+    ctx.font = 'bold 6px JetBrains Mono, monospace';
+    ctx.fillStyle = (sim && sim.isRunning) || code > 0 ? '#00e5ff' : '#7a8494';
+    ctx.fillText(`${hexStr} · ${vOut.toFixed(2)}V`, 59, 28);
+
+    // 8-bit LED dots (A1 MSB -> A8 LSB) + analog output bar
+    for (let b = 0; b < 8; b++) {
+      const bitHigh = !!((code >> (7 - b)) & 1);
+      const lx = 10 + b * 6.5;
+      ctx.fillStyle = bitHigh ? '#33ff66' : '#243026';
+      ctx.beginPath();
+      ctx.arc(lx, 34.5, 1.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const vRef = Math.max(0.1, rs.vRef ?? Number(inst.props?.vRef ?? 5.0));
+    const frac = Math.max(0, Math.min(1, vOut / vRef));
+    ctx.fillStyle = '#11161f';
+    ctx.fillRect(66, 33, 50, 3.5);
+    if (frac > 0) {
+      ctx.fillStyle = '#00e5ff';
+      ctx.fillRect(66, 33, 50 * frac, 3.5);
+    }
+
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════════════════════════════════════════════════
+   ADC0804 — 8-Bit Microprocessor-Compatible A/D Converter (20-pin DIP)
+   Authentic National Semiconductor / TI pinout (Notch on LEFT):
+   Pin 1:  /CS     Pin 20: VCC
+   Pin 2:  /RD     Pin 19: CLKR
+   Pin 3:  /WR     Pin 18: DB0 (LSB)
+   Pin 4:  CLKIN   Pin 17: DB1
+   Pin 5:  /INTR   Pin 16: DB2
+   Pin 6:  VIN+    Pin 15: DB3
+   Pin 7:  VIN-    Pin 14: DB4
+   Pin 8:  AGND    Pin 13: DB5
+   Pin 9:  VREF/2  Pin 12: DB6
+   Pin 10: DGND    Pin 11: DB7 (MSB)
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_adc0804',
+  name: 'ADC0804 8-Bit ADC',
+  category: 'Analog ICs',
+  icon: '📊',
+  desc: 'ADC0804 8-bit parallel Analog-to-Digital Converter (DIP-20) with /CS, /RD, /WR, /INTR handshake for 8051/8085/MCU',
+  width: 170,
+  height: 50,
+  defaultProps: {
+    mode: 'auto',
+    vIn: 2.5,
+  },
+  interactive: [
+    {
+      field: 'mode', label: 'Mode', type: 'select', options: [
+        { value: 'auto', label: 'Auto (/WR handshake or free-run)' },
+        { value: 'free', label: 'Free-Running (continuous)' },
+        { value: 'handshake', label: 'Strict Handshake (/CS /WR /RD)' },
+      ]
+    },
+    { field: 'vIn', label: 'Manual Vin+ (V)', min: 0, max: 5, step: 0.05, unit: 'V' },
+  ],
+  pins: [
+    /* Bottom row (pins 1-10, left to right) */
+    { id: 'CS', label: '/CS', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'RD', label: '/RD', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'WR', label: '/WR', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'CLKIN', label: 'CLKIN', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'INTR', label: '/INTR', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'VINP', label: 'VIN+', type: PIN_TYPE.SIGNAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'VINN', label: 'VIN-', type: PIN_TYPE.SIGNAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'AGND', label: 'AGND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+    { id: 'VREF2', label: 'VREF/2', type: PIN_TYPE.SIGNAL, x: 136, y: 50, side: 'bottom' },
+    { id: 'DGND', label: 'DGND', type: PIN_TYPE.GND, x: 153, y: 50, side: 'bottom' },
+    /* Top row (pins 20-11, left to right) */
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'CLKR', label: 'CLKR', type: PIN_TYPE.SIGNAL, x: 17, y: 0, side: 'top' },
+    { id: 'DB0', label: 'DB0', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'DB1', label: 'DB1', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'DB2', label: 'DB2', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'DB3', label: 'DB3', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'DB4', label: 'DB4', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'DB5', label: 'DB5', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+    { id: 'DB6', label: 'DB6', type: PIN_TYPE.DIGITAL, x: 136, y: 0, side: 'top' },
+    { id: 'DB7', label: 'DB7', type: PIN_TYPE.DIGITAL, x: 153, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const rs = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 9; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 165, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+
+    const code = rs.code ?? 0;
+    const vIn = rs.vIn ?? 0;
+    const hexStr = '0x' + (code & 0xFF).toString(16).toUpperCase().padStart(2, '0');
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7.5px JetBrains Mono, monospace';
+    ctx.fillText('ADC0804', 76, 20);
+
+    ctx.font = 'bold 6px JetBrains Mono, monospace';
+    ctx.fillStyle = (sim && sim.isRunning) || code > 0 ? '#ffd54f' : '#7a8494';
+    ctx.fillText(`${vIn.toFixed(2)}V → ${hexStr}`, 76, 28);
+
+    // 8-bit DB7..DB0 LEDs + /INTR dot
+    for (let b = 0; b < 8; b++) {
+      const bitHigh = !!((code >> (7 - b)) & 1);
+      const lx = 34 + b * 11;
+      ctx.fillStyle = bitHigh ? '#33ff66' : '#243026';
+      ctx.beginPath();
+      ctx.arc(lx, 34.5, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const intrLow = rs.INTR === 0;
+    ctx.fillStyle = intrLow ? '#00e5ff' : '#263238';
+    ctx.beginPath();
+    ctx.arc(16, 34.5, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 174, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   MCP3008 — 8-Channel 10-Bit SPI A/D Converter (16-pin DIP)
+   Authentic Microchip pinout (Notch on LEFT):
+   Pin 1:  CH0   Pin 16: VDD
+   Pin 2:  CH1   Pin 15: VREF
+   Pin 3:  CH2   Pin 14: AGND
+   Pin 4:  CH3   Pin 13: CLK
+   Pin 5:  CH4   Pin 12: DOUT
+   Pin 6:  CH5   Pin 11: DIN
+   Pin 7:  CH6   Pin 10: /CS
+   Pin 8:  CH7   Pin 9:  DGND
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_mcp3008',
+  name: 'MCP3008 10-Bit SPI ADC',
+  category: 'Analog ICs',
+  icon: '📶',
+  desc: 'MCP3008 8-channel 10-bit SPI Analog-to-Digital Converter (DIP-16) — works with SPI.h and bit-banged CLK/DIN/DOUT/CS on Arduino, ESP32, or 8051',
+  width: 136,
+  height: 50,
+  defaultProps: {
+    vRef: 5.0,
+  },
+  interactive: [
+    { field: 'vRef', label: 'Vref (V)', min: 1.8, max: 5.5, step: 0.1, unit: 'V' },
+  ],
+  pins: [
+    /* Bottom row (pins 1-8, left to right) */
+    { id: 'CH0', label: 'CH0', type: PIN_TYPE.ANALOG, x: 0, y: 50, side: 'bottom' },
+    { id: 'CH1', label: 'CH1', type: PIN_TYPE.ANALOG, x: 17, y: 50, side: 'bottom' },
+    { id: 'CH2', label: 'CH2', type: PIN_TYPE.ANALOG, x: 34, y: 50, side: 'bottom' },
+    { id: 'CH3', label: 'CH3', type: PIN_TYPE.ANALOG, x: 51, y: 50, side: 'bottom' },
+    { id: 'CH4', label: 'CH4', type: PIN_TYPE.ANALOG, x: 68, y: 50, side: 'bottom' },
+    { id: 'CH5', label: 'CH5', type: PIN_TYPE.ANALOG, x: 85, y: 50, side: 'bottom' },
+    { id: 'CH6', label: 'CH6', type: PIN_TYPE.ANALOG, x: 102, y: 50, side: 'bottom' },
+    { id: 'CH7', label: 'CH7', type: PIN_TYPE.ANALOG, x: 119, y: 50, side: 'bottom' },
+    /* Top row (pins 16-9, left to right) */
+    { id: 'VDD', label: 'VDD', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'VREF', label: 'VREF', type: PIN_TYPE.SIGNAL, x: 17, y: 0, side: 'top' },
+    { id: 'AGND', label: 'AGND', type: PIN_TYPE.GND, x: 34, y: 0, side: 'top' },
+    { id: 'CLK', label: 'CLK', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'DOUT', label: 'DOUT', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'DIN', label: 'DIN', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'CS', label: '/CS', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'DGND', label: 'DGND', type: PIN_TYPE.GND, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const rs = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+
+    ctx.strokeStyle = '#888';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2);
+    ctx.strokeStyle = '#666'; ctx.stroke();
+
+    ctx.fillStyle = '#888';
+    ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+
+    const ch = rs.lastChannel ?? 0;
+    const val10 = rs.lastValue ?? (rs.channels ? rs.channels[ch] : 0) ?? 0;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 7.5px JetBrains Mono, monospace';
+    ctx.fillText('MCP3008', 59, 20);
+
+    ctx.font = 'bold 6px JetBrains Mono, monospace';
+    ctx.fillStyle = (sim && sim.isRunning) || val10 > 0 ? '#76ff03' : '#7a8494';
+    ctx.fillText(`CH${ch}: ${val10}`, 59, 28);
+
+    // 8 channel activity dots (CH0..CH7)
+    const chVals = rs.channels || [];
+    for (let i = 0; i < 8; i++) {
+      const lx = 10 + i * 14;
+      const active = i === ch && (sim && sim.isRunning);
+      const hasSig = (chVals[i] || 0) > 5;
+      ctx.fillStyle = active ? '#00e5ff' : (hasSig ? '#76ff03' : '#243026');
+      ctx.beginPath();
+      ctx.arc(lx, 34.5, active ? 2.1 : 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   MCP4725 — 12-Bit I2C D/A Converter Breakout Module
+   Pins: VCC, GND, SCL, SDA (left), A0, VOUT (right)
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_mcp4725',
+  name: 'MCP4725 12-Bit I2C DAC',
+  category: 'Analog ICs',
+  icon: '🎛️',
+  desc: 'MCP4725 12-bit I2C Digital-to-Analog Converter (0x60/0x61) — works with Wire.h and Adafruit_MCP4725 on Arduino, ESP32, or STM32',
+  width: 100,
+  height: 64,
+  defaultProps: {
+    dacValue: 0,
+    vRef: 5.0,
+  },
+  interactive: [
+    { field: 'dacValue', label: 'DAC Value (0–4095)', min: 0, max: 4095, step: 1, unit: '' },
+    { field: 'vRef', label: 'Vref / VCC (V)', min: 2.7, max: 5.5, step: 0.1, unit: 'V' },
+  ],
+  pins: [
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 14, side: 'left' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 0, y: 28, side: 'left' },
+    { id: 'SCL', label: 'SCL', type: PIN_TYPE.DIGITAL, x: 0, y: 42, side: 'left' },
+    { id: 'SDA', label: 'SDA', type: PIN_TYPE.DIGITAL, x: 0, y: 54, side: 'left' },
+    { id: 'A0', label: 'A0', type: PIN_TYPE.DIGITAL, x: 100, y: 20, side: 'right' },
+    { id: 'VOUT', label: 'VOUT', type: PIN_TYPE.SIGNAL, x: 100, y: 44, side: 'right' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y, width: W, height: H } = inst;
+    const rs = inst.runtimeState || {};
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Blue breakout PCB
+    const pcb = ctx.createLinearGradient(0, 0, W, H);
+    pcb.addColorStop(0, '#124e96');
+    pcb.addColorStop(1, '#092c5c');
+    ctx.fillStyle = pcb;
+    roundRect(ctx, 4, 2, W - 8, H - 4, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#1e6cc4';
+    ctx.lineWidth = 1;
+    roundRect(ctx, 4, 2, W - 8, H - 4, 4);
+    ctx.stroke();
+
+    // SOT-23-6 chip silhouette
+    ctx.fillStyle = '#181a1f';
+    roundRect(ctx, 36, 12, 28, 16, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#444';
+    ctx.strokeRect(36, 12, 28, 16);
+
+    const code = rs.code ?? Number(inst.props?.dacValue ?? 0);
+    const vOut = rs.vOut ?? 0;
+    const addr = rs.address ?? 0x60;
+    const vRef = Math.max(0.1, rs.vRef ?? Number(inst.props?.vRef ?? 5.0));
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#e6edf3';
+    ctx.font = 'bold 7.5px JetBrains Mono, monospace';
+    ctx.fillText('MCP4725', 50, 38);
+
+    ctx.font = 'bold 6px JetBrains Mono, monospace';
+    ctx.fillStyle = '#ffd54f';
+    ctx.fillText(`0x${addr.toString(16).toUpperCase()}`, 50, 22);
+
+    ctx.fillStyle = (sim && sim.isRunning) || code > 0 ? '#00e5ff' : '#9aa6b8';
+    ctx.fillText(`${code} · ${vOut.toFixed(2)}V`, 50, 48);
+
+    // Analog output bar
+    const frac = Math.max(0, Math.min(1, vOut / vRef));
+    ctx.fillStyle = '#081a33';
+    ctx.fillRect(18, 53, 64, 4);
+    if (frac > 0) {
+      ctx.fillStyle = '#00e5ff';
+      ctx.fillRect(18, 53, 64 * frac, 4);
+    }
+
+    if (inst.selected) drawSelectionRect(ctx, -2, -2, W + 4, H + 4);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC14 — Hex Inverting Schmitt Trigger (14-pin DIP)
+   Pinout:
+   1: 1A   14: VCC
+   2: 1Y   13: 6A
+   3: 2A   12: 6Y
+   4: 2Y   11: 5A
+   5: 3A   10: 5Y
+   6: 3Y    9: 4A
+   7: GND   8: 4Y
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc14',
+  name: '74HC14 Hex Schmitt NOT',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Hex inverter with Schmitt-trigger inputs for noise immunity and clean digital edges',
+  width: 119,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: 'A1', label: '1A', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'Y1', label: '1Y', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'A2', label: '2A', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'Y2', label: '2Y', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'A3', label: '3A', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'Y3', label: '3Y', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 102, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'A6', label: '6A', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'Y6', label: '6Y', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'A5', label: '5A', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'Y5', label: '5Y', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'A4', label: '4A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'Y4', label: '4Y', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 6; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 114, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2); ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc'; ctx.font = 'bold 8px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+    ctx.fillText('74HC14', 51, 23);
+    ctx.font = '5px sans-serif'; ctx.fillStyle = '#888'; ctx.fillText('Hex Schmitt NOT', 51, 32);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 123, 58);
+    ctx.restore();
+  }
+});
+
+/* ══════════════════════════════════════════════════════════
+   74HC283 — 4-Bit Binary Full Adder with Fast Carry (16-pin DIP)
+   Pinout:
+   1: S2    16: VCC
+   2: B2    15: B3
+   3: A2    14: A3
+   4: S1    13: S3
+   5: A1    12: A4
+   6: B1    11: B4
+   7: C0    10: S4
+   8: GND    9: C4
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc283',
+  name: '74HC283 4-Bit Adder',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: '4-bit binary full adder with internal look-ahead carry generation',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: 'S2', label: 'Σ2', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'B2', label: 'B2', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'A2', label: 'A2', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'S1', label: 'Σ1', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'A1', label: 'A1', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'B1', label: 'B1', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'C0', label: 'C0', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'B3', label: 'B3', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'A3', label: 'A3', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'S3', label: 'Σ3', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'A4', label: 'A4', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'B4', label: 'B4', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'S4', label: 'Σ4', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'C4', label: 'C4', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2); ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc'; ctx.font = 'bold 8px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+    ctx.fillText('74HC283', 60, 23);
+    ctx.font = '5px sans-serif'; ctx.fillStyle = '#888'; ctx.fillText('4-Bit Adder', 60, 32);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════════════════════════════════════════════════
+   74HC85 — 4-Bit Magnitude Comparator (16-pin DIP)
+   Pinout:
+   1: B3       16: VCC
+   2: I_ALT_B  15: A3
+   3: I_AEQ_B  14: B2
+   4: I_AGT_B  13: A2
+   5: QA_GT_B  12: A1
+   6: QA_EQ_B  11: B1
+   7: QA_LT_B  10: A0
+   8: GND       9: B0
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc85',
+  name: '74HC85 4-Bit Comparator',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: '4-bit magnitude comparator comparing two 4-bit words (A, B) with cascading inputs',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: 'B3', label: 'B3', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'I_ALT_B', label: 'I<', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'I_AEQ_B', label: 'I=', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'I_AGT_B', label: 'I>', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'QA_GT_B', label: 'A>B', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'QA_EQ_B', label: 'A=B', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'QA_LT_B', label: 'A<B', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'A3', label: 'A3', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'B2', label: 'B2', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'A2', label: 'A2', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'A1', label: 'A1', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'B1', label: 'B1', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'A0', label: 'A0', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'B0', label: 'B0', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2); ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc'; ctx.font = 'bold 8px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+    ctx.fillText('74HC85', 60, 23);
+    ctx.font = '5px sans-serif'; ctx.fillStyle = '#888'; ctx.fillText('4-Bit Comparator', 60, 32);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════════════════════════════════════════════════
+   74HC151 — 8-to-1 Line Data Selector/Multiplexer (16-pin DIP)
+   Pinout:
+   1: D3    16: VCC
+   2: D2    15: D4
+   3: D1    14: D5
+   4: D0    13: D6
+   5: Y     12: D7
+   6: W     11: A
+   7: G     10: B
+   8: GND    9: C
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc151',
+  name: '74HC151 8:1 MUX',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: '8-input data selector/multiplexer with complementary true (Y) and inverted (W) outputs',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: 'D3', label: 'D3', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: 'D2', label: 'D2', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: 'D1', label: 'D1', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: 'D0', label: 'D0', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'Y', label: 'Y', type: PIN_TYPE.DIGITAL, x: 68, y: 50, side: 'bottom' },
+    { id: 'W', label: 'W', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: 'G', label: 'G', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 119, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 0, y: 0, side: 'top' },
+    { id: 'D4', label: 'D4', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: 'D5', label: 'D5', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'D6', label: 'D6', type: PIN_TYPE.DIGITAL, x: 51, y: 0, side: 'top' },
+    { id: 'D7', label: 'D7', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: 'A', label: 'A', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: 'B', label: 'B', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: 'C', label: 'C', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2); ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc'; ctx.font = 'bold 8px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+    ctx.fillText('74HC151', 60, 23);
+    ctx.font = '5px sans-serif'; ctx.fillStyle = '#888'; ctx.fillText('8:1 MUX', 60, 32);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════════════════════════════════════════════════
+   74HC76 — Dual J-K Flip-Flop with Preset & Clear (16-pin DIP)
+   Pinout:
+   1: 1CLK   16: 1K
+   2: 1PRE   15: 1Q
+   3: 1CLR   14: 1Qn
+   4: 1J     13: GND
+   5: VCC    12: 2Qn
+   6: 2CLK   11: 2Q
+   7: 2PRE   10: 2K
+   8: 2CLR    9: 2J
+   ══════════════════════════════════════════════════════════ */
+defComp({
+  id: 'ic_74hc76',
+  name: '74HC76 Dual J-K FF',
+  category: 'Digital ICs',
+  icon: '⮗',
+  desc: 'Dual J-K flip-flop with individual negative-edge clocks, active-LOW preset and clear',
+  width: 136,
+  height: 50,
+  defaultProps: {},
+  pins: [
+    { id: '1CLK', label: '1CP', type: PIN_TYPE.DIGITAL, x: 0, y: 50, side: 'bottom' },
+    { id: '1PRE', label: '1SD', type: PIN_TYPE.DIGITAL, x: 17, y: 50, side: 'bottom' },
+    { id: '1CLR', label: '1RD', type: PIN_TYPE.DIGITAL, x: 34, y: 50, side: 'bottom' },
+    { id: '1J', label: '1J', type: PIN_TYPE.DIGITAL, x: 51, y: 50, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 68, y: 50, side: 'bottom' },
+    { id: '2CLK', label: '2CP', type: PIN_TYPE.DIGITAL, x: 85, y: 50, side: 'bottom' },
+    { id: '2PRE', label: '2SD', type: PIN_TYPE.DIGITAL, x: 102, y: 50, side: 'bottom' },
+    { id: '2CLR', label: '2RD', type: PIN_TYPE.DIGITAL, x: 119, y: 50, side: 'bottom' },
+    { id: '1K', label: '1K', type: PIN_TYPE.DIGITAL, x: 0, y: 0, side: 'top' },
+    { id: '1Q', label: '1Q', type: PIN_TYPE.DIGITAL, x: 17, y: 0, side: 'top' },
+    { id: '1Qn', label: '1Q̄', type: PIN_TYPE.DIGITAL, x: 34, y: 0, side: 'top' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 51, y: 0, side: 'top' },
+    { id: '2Qn', label: '2Q̄', type: PIN_TYPE.DIGITAL, x: 68, y: 0, side: 'top' },
+    { id: '2Q', label: '2Q', type: PIN_TYPE.DIGITAL, x: 85, y: 0, side: 'top' },
+    { id: '2K', label: '2K', type: PIN_TYPE.DIGITAL, x: 102, y: 0, side: 'top' },
+    { id: '2J', label: '2J', type: PIN_TYPE.DIGITAL, x: 119, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 7; i++) {
+      const px = i * 17;
+      ctx.beginPath(); ctx.moveTo(px, 40); ctx.lineTo(px, 50); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, 10); ctx.lineTo(px, 0); ctx.stroke();
+    }
+    ctx.fillStyle = '#1a1a1a';
+    roundRect(ctx, -6, 10, 131, 30, 3); ctx.fill();
+    ctx.strokeStyle = '#444'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(-6, 25, 4, -Math.PI / 2, Math.PI / 2); ctx.strokeStyle = '#666'; ctx.stroke();
+    ctx.fillStyle = '#888'; ctx.beginPath(); ctx.arc(0, 32, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ccc'; ctx.font = 'bold 8px JetBrains Mono, monospace'; ctx.textAlign = 'center';
+    ctx.fillText('74HC76', 60, 23);
+    ctx.font = '5px sans-serif'; ctx.fillStyle = '#888'; ctx.fillText('Dual J-K FF', 60, 32);
+    if (inst.selected) drawSelectionRect(ctx, -10, -4, 140, 58);
+    ctx.restore();
+  }
+});
+
+
+/* ══════════════════════════════════════════════════════════
+   COMPONENT CLASSES & SIMULATION ENGINE INTEGRATION
+   ══════════════════════════════════════════════════════════ */
+
+class LM358Component extends Component {
+  getPins() { return COMPONENT_DEFS['lm358'].pins; }
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const readV = (pid) => {
+      const pn = this.getConnectedPinNum(pid);
+      if (pn !== null) {
+        const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
+        return (val / 1023.0) * 5.0;
+      }
+      const sim = window.ArduinoSim;
+      if (sim && typeof sim.getPinVoltage === 'function') {
+        return sim.getPinVoltage(this, pid) || 0;
+      }
+      return 0;
+    };
+    const diff1 = readV('1IN+') - readV('1IN-');
+    const v1 = Math.max(0, Math.min(5.0, diff1 * 100000));
+    this.runtimeState['1OUT'] = v1;
+    const p1 = this.getConnectedPinNum('1OUT');
+    if (p1 !== null && window.ArduinoSim?.pinStates) {
+      window.ArduinoSim.pinStates['pin_' + p1] = Math.round((v1 / 5.0) * 1023);
+    }
+
+    const diff2 = readV('2IN+') - readV('2IN-');
+    const v2 = Math.max(0, Math.min(5.0, diff2 * 100000));
+    this.runtimeState['2OUT'] = v2;
+    const p2 = this.getConnectedPinNum('2OUT');
+    if (p2 !== null && window.ArduinoSim?.pinStates) {
+      window.ArduinoSim.pinStates['pin_' + p2] = Math.round((v2 / 5.0) * 1023);
+    }
+  }
+}
+
+class LM393Component extends Component {
+  getPins() { return COMPONENT_DEFS['lm393'].pins; }
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const readV = (pid) => {
+      const pn = this.getConnectedPinNum(pid);
+      if (pn !== null) {
+        const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
+        return (val / 1023.0) * 5.0;
+      }
+      const sim = window.ArduinoSim;
+      if (sim && typeof sim.getPinVoltage === 'function') {
+        return sim.getPinVoltage(this, pid) || 0;
+      }
+      return 0;
+    };
+    const out1 = readV('1IN+') > readV('1IN-') ? 255 : 0;
+    this.runtimeState['1OUT'] = out1;
+    const p1 = this.getConnectedPinNum('1OUT');
+    if (p1 !== null && window.ArduinoSim?.pinStates) {
+      window.ArduinoSim.pinStates['pin_' + p1] = out1;
+    }
+
+    const out2 = readV('2IN+') > readV('2IN-') ? 255 : 0;
+    this.runtimeState['2OUT'] = out2;
+    const p2 = this.getConnectedPinNum('2OUT');
+    if (p2 !== null && window.ArduinoSim?.pinStates) {
+      window.ArduinoSim.pinStates['pin_' + p2] = out2;
+    }
+  }
+}
+
+class LM324Component extends Component {
+  getPins() { return COMPONENT_DEFS['lm324'].pins; }
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const readV = (pid) => {
+      const pn = this.getConnectedPinNum(pid);
+      if (pn !== null) {
+        const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
+        return (val / 1023.0) * 5.0;
+      }
+      const sim = window.ArduinoSim;
+      if (sim && typeof sim.getPinVoltage === 'function') {
+        return sim.getPinVoltage(this, pid) || 0;
+      }
+      return 0;
+    };
+    const pairs = [
+      ['1IN+', '1IN-', '1OUT'],
+      ['2IN+', '2IN-', '2OUT'],
+      ['3IN+', '3IN-', '3OUT'],
+      ['4IN+', '4IN-', '4OUT']
+    ];
+    for (const [inp, inn, out] of pairs) {
+      const diff = readV(inp) - readV(inn);
+      const v = Math.max(0, Math.min(5.0, diff * 100000));
+      this.runtimeState[out] = v;
+      const pn = this.getConnectedPinNum(out);
+      if (pn !== null && window.ArduinoSim?.pinStates) {
+        window.ArduinoSim.pinStates['pin_' + pn] = Math.round((v / 5.0) * 1023);
+      }
+    }
+  }
+}
+
+class CD4066Component extends Component {
+  getPins() { return COMPONENT_DEFS['cd4066'].pins; }
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const readSig = (pid) => {
+      const pn = this.getConnectedPinNum(pid);
+      if (pn !== null) return window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
+      const sim = window.ArduinoSim;
+      if (sim && typeof sim.getPinVoltage === 'function') {
+        return Math.round((sim.getPinVoltage(this, pid) / 5.0) * 255);
+      }
+      return 0;
+    };
+    const readCtl = (pid) => {
+      const forced = this.getForcedLevel(pid);
+      if (forced !== null) return forced;
+      const pn = this.getConnectedPinNum(pid);
+      if (pn !== null) {
+        const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
+        return val > 128 ? 1 : 0;
+      }
+      const sim = window.ArduinoSim;
+      if (sim && typeof sim.getPinVoltage === 'function') {
+        return sim.getPinVoltage(this, pid) > 2.0 ? 1 : 0;
+      }
+      return 0;
+    };
+    const switches = [
+      ['CTL1', 'SIG1A', 'SIG1B'],
+      ['CTL2', 'SIG2A', 'SIG2B'],
+      ['CTL3', 'SIG3A', 'SIG3B'],
+      ['CTL4', 'SIG4A', 'SIG4B']
+    ];
+    for (const [ctl, sigA, sigB] of switches) {
+      const on = readCtl(ctl);
+      const val = on ? readSig(sigA) : 0;
+      this.runtimeState[sigB] = val;
+      const pn = this.getConnectedPinNum(sigB);
+      if (pn !== null && window.ArduinoSim?.pinStates) {
+        window.ArduinoSim.pinStates['pin_' + pn] = val;
+      }
+    }
+  }
+}
+
+class IC74HC14Component extends Component {
+  getPins() { return COMPONENT_DEFS['ic_74hc14'].pins; }
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const gates = [['A1', 'Y1'], ['A2', 'Y2'], ['A3', 'Y3'], ['A4', 'Y4'], ['A5', 'Y5'], ['A6', 'Y6']];
+    for (const [inPin, outPin] of gates) {
+      const inVal = this._readDigitalInput(inPin);
+      const outVal = inVal ? 0 : 1;
+      this.runtimeState[outPin] = outVal ? 255 : 0;
+      this.writePin(outPin, outVal ? 255 : 0);
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC283Component extends Component {
+  getPins() { return COMPONENT_DEFS['ic_74hc283'].pins; }
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const read = (id) => this._readDigitalInput(id);
+    const a = (read('A1') ? 1 : 0) | ((read('A2') ? 1 : 0) << 1) | ((read('A3') ? 1 : 0) << 2) | ((read('A4') ? 1 : 0) << 3);
+    const b = (read('B1') ? 1 : 0) | ((read('B2') ? 1 : 0) << 1) | ((read('B3') ? 1 : 0) << 2) | ((read('B4') ? 1 : 0) << 3);
+    const c0 = read('C0') ? 1 : 0;
+    const sum = a + b + c0;
+    const s1 = sum & 1;
+    const s2 = (sum >> 1) & 1;
+    const s3 = (sum >> 2) & 1;
+    const s4 = (sum >> 3) & 1;
+    const c4 = (sum >> 4) & 1;
+    this.runtimeState['S1'] = s1 ? 255 : 0; this.writePin('S1', s1 ? 255 : 0);
+    this.runtimeState['S2'] = s2 ? 255 : 0; this.writePin('S2', s2 ? 255 : 0);
+    this.runtimeState['S3'] = s3 ? 255 : 0; this.writePin('S3', s3 ? 255 : 0);
+    this.runtimeState['S4'] = s4 ? 255 : 0; this.writePin('S4', s4 ? 255 : 0);
+    this.runtimeState['C4'] = c4 ? 255 : 0; this.writePin('C4', c4 ? 255 : 0);
+    this.runtimeState.sum = sum & 0x0F;
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC85Component extends Component {
+  getPins() { return COMPONENT_DEFS['ic_74hc85'].pins; }
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const read = (id) => this._readDigitalInput(id);
+    const a = (read('A0') ? 1 : 0) | ((read('A1') ? 1 : 0) << 1) | ((read('A2') ? 1 : 0) << 2) | ((read('A3') ? 1 : 0) << 3);
+    const b = (read('B0') ? 1 : 0) | ((read('B1') ? 1 : 0) << 1) | ((read('B2') ? 1 : 0) << 2) | ((read('B3') ? 1 : 0) << 3);
+    const iG = read('I_AGT_B');
+    const iL = read('I_ALT_B');
+    const iE = read('I_AEQ_B');
+    let oG = 0, oL = 0, oE = 0;
+    if (a > b) {
+      oG = 1;
+    } else if (a < b) {
+      oL = 1;
+    } else {
+      if (iE || (!iG && !iL)) oE = 1;
+      else if (iG && !iL) oG = 1;
+      else if (iL && !iG) oL = 1;
+    }
+    this.runtimeState['QA_GT_B'] = oG ? 255 : 0; this.writePin('QA_GT_B', oG ? 255 : 0);
+    this.runtimeState['QA_EQ_B'] = oE ? 255 : 0; this.writePin('QA_EQ_B', oE ? 255 : 0);
+    this.runtimeState['QA_LT_B'] = oL ? 255 : 0; this.writePin('QA_LT_B', oL ? 255 : 0);
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC151Component extends Component {
+  getPins() { return COMPONENT_DEFS['ic_74hc151'].pins; }
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const read = (id) => this._readDigitalInput(id);
+    const g = read('G'); // active LOW strobe
+    if (g) {
+      this.runtimeState['Y'] = 0; this.writePin('Y', 0);
+      this.runtimeState['W'] = 255; this.writePin('W', 255);
+    } else {
+      const s = (read('A') ? 1 : 0) | ((read('B') ? 1 : 0) << 1) | ((read('C') ? 1 : 0) << 2);
+      const d = read('D' + s) ? 1 : 0;
+      this.runtimeState['Y'] = d ? 255 : 0; this.writePin('Y', d ? 255 : 0);
+      this.runtimeState['W'] = d ? 0 : 255; this.writePin('W', d ? 0 : 255);
+    }
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class IC74HC76Component extends Component {
+  getPins() { return COMPONENT_DEFS['ic_74hc76'].pins; }
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const rs = this.runtimeState;
+    if (rs.q1 === undefined) rs.q1 = 0;
+    if (rs.q2 === undefined) rs.q2 = 0;
+    const read = (id) => this._readDigitalInput(id);
+
+    // Channel 1
+    const pre1 = read('1PRE');
+    const clr1 = read('1CLR');
+    const clk1 = read('1CLK');
+    const prevClk1 = rs.prevClk1 ?? 1;
+    rs.prevClk1 = clk1;
+
+    if (!pre1 && clr1) rs.q1 = 1;
+    else if (pre1 && !clr1) rs.q1 = 0;
+    else if (!pre1 && !clr1) rs.q1 = 1;
+    else if (prevClk1 === 1 && clk1 === 0) { // falling edge
+      const j1 = read('1J') ? 1 : 0;
+      const k1 = read('1K') ? 1 : 0;
+      if (j1 && !k1) rs.q1 = 1;
+      else if (!j1 && k1) rs.q1 = 0;
+      else if (j1 && k1) rs.q1 = rs.q1 ? 0 : 1;
+    }
+    this.runtimeState['1Q'] = rs.q1 ? 255 : 0; this.writePin('1Q', rs.q1 ? 255 : 0);
+    this.runtimeState['1Qn'] = rs.q1 ? 0 : 255; this.writePin('1Qn', rs.q1 ? 0 : 255);
+
+    // Channel 2
+    const pre2 = read('2PRE');
+    const clr2 = read('2CLR');
+    const clk2 = read('2CLK');
+    const prevClk2 = rs.prevClk2 ?? 1;
+    rs.prevClk2 = clk2;
+
+    if (!pre2 && clr2) rs.q2 = 1;
+    else if (pre2 && !clr2) rs.q2 = 0;
+    else if (!pre2 && !clr2) rs.q2 = 1;
+    else if (prevClk2 === 1 && clk2 === 0) { // falling edge
+      const j2 = read('2J') ? 1 : 0;
+      const k2 = read('2K') ? 1 : 0;
+      if (j2 && !k2) rs.q2 = 1;
+      else if (!j2 && k2) rs.q2 = 0;
+      else if (j2 && k2) rs.q2 = rs.q2 ? 0 : 1;
+    }
+    this.runtimeState['2Q'] = rs.q2 ? 255 : 0; this.writePin('2Q', rs.q2 ? 255 : 0);
+    this.runtimeState['2Qn'] = rs.q2 ? 0 : 255; this.writePin('2Qn', rs.q2 ? 0 : 255);
+  }
+  _readDigitalInput(pinId) {
+    const forced = this.getForcedLevel(pinId);
+    if (forced !== null) return forced;
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0 ? 1 : 0;
+    }
+    return 0;
+  }
+}
+
+class ICDAC0808Component extends Component {
+  getPins() { return COMPONENT_DEFS['ic_dac0808'].pins; }
+
+  _readBit(pinId, canvas) {
+    const forcedLvl = this.getForcedLevel(pinId);
+    if (forcedLvl !== null) return forcedLvl ? 1 : 0;
+    if (canvas && typeof canvas._readDigitalInput === 'function') {
+      return canvas._readDigitalInput(this.id, pinId) ? 1 : 0;
+    }
+    const pn = this.getConnectedPinNum(pinId);
+    if (pn !== null) {
+      const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
+      return val > 128 ? 1 : 0;
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return sim.getPinVoltage(this, pinId) > 0.5 ? 1 : 0;
+    }
+    return 0;
+  }
+
+  _hasPinConnection(pinId, canvas) {
+    if (!canvas) return false;
+    if (Array.isArray(canvas.wires) && canvas.wires.some(w =>
+      (w.from?.instId === this.id && w.from?.pinId === pinId) ||
+      (w.to?.instId === this.id && w.to?.pinId === pinId))) {
+      return true;
+    }
+    return Boolean(canvas._directContacts && canvas._directContacts.has(`${this.id}:${pinId}`));
+  }
+
+  _readPinV(pinId, canvas) {
+    if (canvas && canvas.engine && typeof canvas.engine.getNetForPin === 'function') {
+      const net = canvas.engine.getNetForPin(this.id, pinId);
+      if (net) {
+        if (net.sources && net.sources.length > 0) {
+          return net.sources.reduce((best, s) => (s.voltage > best.voltage ? s : best), net.sources[0]).voltage;
+        }
+        if (net.voltage > 0) return net.voltage;
+        // Pre-solve fallback: inspect connected supply pins on the net before solve() populates net.sources
+        if (net.pins && canvas.components) {
+          let bestV = 0;
+          for (const p of net.pins.values()) {
+            const c = canvas.components.find(x => x.id === p.instId);
+            if (!c) continue;
+            if (c.type === 'power_5v') bestV = Math.max(bestV, 5.0);
+            else if (c.type === 'battery') bestV = Math.max(bestV, Number(c.runtimeState?.voltage ?? c.props?.voltage ?? 3.7));
+            else if (c.type === 'bench_power_supply') {
+              if (p.pinId === 'VCC_5V') bestV = Math.max(bestV, 5.0);
+              else if (p.pinId === 'POS') bestV = Math.max(bestV, Number(c.runtimeState?.voltageSet ?? c.props?.voltageSet ?? 12.0));
+            } else if ((p.pinId === '5V' || p.pinId === 'VCC' || p.pinId === 'VIN' || p.pinId === '5V2') &&
+                ['arduino_uno', 'arduino_nano', 'intel_8051', 'intel_8085', 'esp32_devkit_v1', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41'].includes(c.type)) {
+              bestV = Math.max(bestV, 5.0);
+            } else if (p.pinId === '3V3' || p.pinId === '3V3_1' || p.pinId === '3V3_2' || p.pinId === '3.3V') {
+              bestV = Math.max(bestV, 3.3);
+            }
+          }
+          if (bestV > 0) return bestV;
+        }
+        return net.voltage || 0;
+      }
+    }
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.getPinVoltage === 'function') {
+      return Number(sim.getPinVoltage(this, pinId)) || 0;
+    }
+    return 0;
+  }
+
+  _findSeriesResistor(pinId, canvas) {
+    if (!canvas) return null;
+    const getR = (c) => {
+      if (!c || c.type !== 'resistor') return null;
+      const val = Number(c.props?.value) || 220;
+      const mult = c.props?.unit === 'MΩ' ? 1e6 : (c.props?.unit === 'kΩ' ? 1e3 : 1);
+      return Math.max(1, val * mult);
+    };
+    const net = canvas.engine?.getNetForPin?.(this.id, pinId);
+    if (net && net.pins) {
+      for (const p of net.pins.values()) {
+        const c = canvas.components?.find(x => x.id === p.instId);
+        const r = getR(c);
+        if (r !== null) return r;
+      }
+    }
+    for (const w of (canvas.wires || [])) {
+      let otherId = null;
+      if (w.from?.instId === this.id && w.from?.pinId === pinId) otherId = w.to?.instId;
+      else if (w.to?.instId === this.id && w.to?.pinId === pinId) otherId = w.from?.instId;
+      if (!otherId) continue;
+      const c = canvas.components?.find(x => x.id === otherId);
+      const r = getR(c);
+      if (r !== null) return r;
+    }
+    return null;
+  }
+
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const rs = this.runtimeState;
+    const props = this.props || {};
+
+    // Check power supply if VCC is explicitly wired (unwired assumes 5V bench/test mode)
+    let powered = true;
+    let vccV = 5.0;
+    if (this._hasPinConnection('VCC', canvas)) {
+      vccV = this._readPinV('VCC', canvas);
+      if (vccV < 2.0) powered = false;
+    }
+
+    // Read 8-bit digital input word: A1 = MSB (bit 7) .. A8 = LSB (bit 0)
+    const bitNames = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8'];
+    let code = 0;
+    for (let i = 0; i < 8; i++) {
+      const bit = this._readBit(bitNames[i], canvas);
+      rs[bitNames[i]] = bit ? 255 : 0;
+      if (bit) code |= (1 << (7 - i));
+    }
+
+    // Reference voltage & current
+    let vRef = Math.max(0.1, Number(props.vRef ?? 5.0));
+    if (this._hasPinConnection('VREFP', canvas)) {
+      const measuredRef = this._readPinV('VREFP', canvas);
+      if (measuredRef > 0.01) {
+        vRef = measuredRef;
+        rs._lastVRef = measuredRef;
+      } else if (rs._lastVRef > 0.01) {
+        vRef = rs._lastVRef;
+      }
+    }
+    const rRef = this._findSeriesResistor('VREFP', canvas) ?? Math.max(100, Number(props.rRef ?? 2500));
+    const rLoad = Math.max(100, Number(props.rLoad ?? 2500));
+
+    const iRef = powered ? (vRef / rRef) : 0;
+    const iOut = powered ? (iRef * (code / 256)) : 0;
+    const vOut = powered ? (iOut * rLoad) : 0;
+
+    rs.powered = powered;
+    rs.code = code;
+    rs.bits = code;
+    rs.vRef = vRef;
+    rs.rRef = rRef;
+    rs.rLoad = rLoad;
+    rs.iRef_mA = iRef * 1000;
+    rs.iOut_mA = iOut * 1000;
+    rs.vOut = vOut;
+    rs.IOUT = Math.max(0, Math.min(255, Math.round((vOut / 5.0) * 255)));
+
+    // Record sub-frame DAC sample history for DSO waveform rendering
+    const sim = window.ArduinoSim;
+    if (sim && typeof sim.simTime === 'number' && Number.isFinite(sim.simTime)) {
+      const tSec = sim.simTime / 1000;
+      if (!this.inst._dacHistory) this.inst._dacHistory = [];
+      const hist = this.inst._dacHistory;
+      const last = hist.length > 0 ? hist[hist.length - 1] : null;
+      if (last && tSec < last.t) {
+        hist.length = 0;
+      }
+      const prev = hist.length > 0 ? hist[hist.length - 1] : null;
+      if (!prev || Math.abs(vOut - prev.v) > 1e-6 || (tSec - prev.t) >= 0.0005) {
+        hist.push({ t: tSec, v: vOut });
+        if (hist.length > 4096) hist.splice(0, hist.length - 4096);
+      }
+    }
+
+    // Keep Arduino analog pinStates in sync if wired directly to an analog pin
+    const outPn = this.getConnectedPinNum('IOUT');
+    if (outPn !== null && sim?.pinStates) {
+      sim.pinStates['pin_' + outPn] = Math.max(0, Math.min(1023, Math.round((vOut / 5.0) * 1023)));
+    }
+
+    // Keep ElectricalEngine IOUT net updated if update() ran post-solve
+    _icSetEngineOutputVoltage(this.id, 'IOUT', vOut, canvas);
+  }
+}
+
+/* ── Shared helpers for ADC / DAC ICs ── */
+function _icHasPinConnection(instId, pinId, canvas) {
+  if (!canvas) return false;
+  if (Array.isArray(canvas.wires) && canvas.wires.some(w =>
+    (w.from?.instId === instId && w.from?.pinId === pinId) ||
+    (w.to?.instId === instId && w.to?.pinId === pinId))) {
+    return true;
+  }
+  return Boolean(canvas._directContacts && canvas._directContacts.has(`${instId}:${pinId}`));
+}
+
+function _icReadPinVoltage(comp, pinId, canvas) {
+  if (canvas && canvas.engine && typeof canvas.engine.getNetForPin === 'function') {
+    const net = canvas.engine.getNetForPin(comp.id, pinId);
+    if (net) {
+      if (net.sources && net.sources.length > 0) {
+        return net.sources.reduce((best, s) => (s.voltage > best.voltage ? s : best), net.sources[0]).voltage;
+      }
+      if (net.voltage > 0) return net.voltage;
+      if (net.pins && canvas.components) {
+        let bestV = 0;
+        for (const p of net.pins.values()) {
+          const c = canvas.components.find(x => x.id === p.instId);
+          if (!c) continue;
+          if (c.type === 'power_5v') bestV = Math.max(bestV, 5.0);
+          else if (c.type === 'battery') bestV = Math.max(bestV, Number(c.runtimeState?.voltage ?? c.props?.voltage ?? 3.7));
+          else if (c.type === 'potentiometer' && (p.pinId === 'wiper' || p.pinId === 'p2' || p.pinId === 'out' || p.pinId === 'w')) {
+            const pv = Number(c.runtimeState?.voltage ?? (((c.runtimeState?.wiper ?? c.props?.value ?? 512) / Math.max(1, Number(c.props?.maxValue ?? 1023))) * 5.0));
+            bestV = Math.max(bestV, pv);
+          } else if (c.type === 'ic_dac0808' && p.pinId === 'IOUT') {
+            bestV = Math.max(bestV, Number(c.runtimeState?.vOut ?? 0));
+          } else if (c.type === 'ic_mcp4725' && p.pinId === 'VOUT') {
+            bestV = Math.max(bestV, Number(c.runtimeState?.vOut ?? 0));
+          } else if (c.type === 'bench_power_supply') {
+            if (p.pinId === 'VCC_5V') bestV = Math.max(bestV, 5.0);
+            else if (p.pinId === 'POS') bestV = Math.max(bestV, Number(c.runtimeState?.voltageSet ?? c.props?.voltageSet ?? 12.0));
+          } else if ((p.pinId === '5V' || p.pinId === 'VCC' || p.pinId === 'VIN' || p.pinId === '5V2') &&
+              ['arduino_uno', 'arduino_nano', 'intel_8051', 'intel_8085', 'esp32_devkit_v1', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41'].includes(c.type)) {
+            bestV = Math.max(bestV, 5.0);
+          } else if (p.pinId === '3V3' || p.pinId === '3V3_1' || p.pinId === '3V3_2' || p.pinId === '3.3V') {
+            bestV = Math.max(bestV, 3.3);
+          }
+        }
+        if (bestV > 0) return bestV;
+      }
+      return net.voltage || 0;
+    }
+  }
+  const sim = window.ArduinoSim;
+  if (sim && typeof sim.getPinVoltage === 'function') {
+    return Number(sim.getPinVoltage(comp, pinId)) || 0;
+  }
+  return 0;
+}
+
+function _icReadDigitalPin(comp, pinId, canvas) {
+  const forcedLvl = comp.getForcedLevel(pinId);
+  if (forcedLvl !== null) return forcedLvl ? 1 : 0;
+  if (canvas && typeof canvas._readDigitalInput === 'function') {
+    return canvas._readDigitalInput(comp.id, pinId) ? 1 : 0;
+  }
+  const pn = comp.getConnectedPinNum(pinId);
+  if (pn !== null) {
+    const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
+    return val > 0 ? 1 : 0;
+  }
+  const sim = window.ArduinoSim;
+  if (sim && typeof sim.getPinVoltage === 'function') {
+    return sim.getPinVoltage(comp, pinId) > 0.5 ? 1 : 0;
+  }
+  return 0;
+}
+
+function _icSetEngineOutputVoltage(instId, pinId, vOut, canvas) {
+  const net = canvas?.engine?.getNetForPin?.(instId, pinId);
+  if (!net) return;
+  net.sources = (net.sources || []).filter(s => !(s.type === 'ic_out' && s.instId === instId && s.pinId === pinId));
+  net.grounds = (net.grounds || []).filter(g => !(g.instId === instId && g.pinId === pinId));
+  if (vOut > 0) {
+    net.sources.push({
+      type: 'ic_out',
+      voltage: vOut,
+      rawVal: Math.max(0, Math.min(255, Math.round((vOut / 5.0) * 255))),
+      resistance: 0,
+      instId,
+      pinId,
+    });
+  } else {
+    net.grounds.push({ instId, pinId, resistance: 0 });
+  }
+  net.voltage = vOut;
+}
+
+function _icPushDacSample(inst, vOut) {
+  const sim = window.ArduinoSim;
+  if (!sim || typeof sim.simTime !== 'number' || !Number.isFinite(sim.simTime)) return;
+  const tSec = sim.simTime / 1000;
+  if (!inst._dacHistory) inst._dacHistory = [];
+  const hist = inst._dacHistory;
+  const last = hist.length > 0 ? hist[hist.length - 1] : null;
+  if (last && tSec < last.t) hist.length = 0;
+  const prev = hist.length > 0 ? hist[hist.length - 1] : null;
+  if (!prev || Math.abs(vOut - prev.v) > 1e-6 || (tSec - prev.t) >= 0.0005) {
+    hist.push({ t: tSec, v: vOut });
+    if (hist.length > 4096) hist.splice(0, hist.length - 4096);
+  }
+}
+
+class ICADC0804Component extends Component {
+  getPins() { return COMPONENT_DEFS['ic_adc0804'].pins; }
+
+  _sampleAnalog(canvas) {
+    const props = this.props || {};
+    let powered = true;
+    if (_icHasPinConnection(this.id, 'VCC', canvas)) {
+      if (_icReadPinVoltage(this, 'VCC', canvas) < 2.0) powered = false;
+    }
+    let vSpan = 5.0;
+    if (_icHasPinConnection(this.id, 'VREF2', canvas)) {
+      const vRef2 = _icReadPinVoltage(this, 'VREF2', canvas);
+      if (vRef2 > 0.05) vSpan = vRef2 * 2.0;
+    }
+    const vinpWired = _icHasPinConnection(this.id, 'VINP', canvas);
+    let vInP = vinpWired ? _icReadPinVoltage(this, 'VINP', canvas) : Number(props.vIn ?? 0);
+    if (!vinpWired && window.ArduinoSim && typeof window.ArduinoSim.getPinVoltage === 'function') {
+      const simV = Number(window.ArduinoSim.getPinVoltage(this, 'VINP')) || 0;
+      if (simV > 0) vInP = simV;
+    }
+    const vInN = _icHasPinConnection(this.id, 'VINN', canvas) ? _icReadPinVoltage(this, 'VINN', canvas) : 0;
+    const vDiff = Math.max(0, vInP - vInN);
+    const code = powered ? Math.max(0, Math.min(255, Math.round((vDiff / Math.max(0.1, vSpan)) * 255))) : 0;
+    return { powered, vIn: vDiff, vSpan, code };
+  }
+
+  _driveOutputs(code, intrVal, canvas) {
+    const rs = this.runtimeState;
+    const sim = window.ArduinoSim;
+    rs.code = code;
+    rs.INTR = intrVal ? 255 : 0;
+    this.writePin('INTR', intrVal ? 255 : 0);
+    const intrPn = this.getConnectedPinNum('INTR');
+    if (intrPn !== null && sim?.pinStates) sim.pinStates['pin_' + intrPn] = intrVal ? 255 : 0;
+    for (let i = 0; i < 8; i++) {
+      const bit = (code >> i) & 1;
+      const pid = 'DB' + i;
+      rs[pid] = bit ? 255 : 0;
+      this.writePin(pid, bit ? 255 : 0);
+      const pn = this.getConnectedPinNum(pid);
+      if (pn !== null && sim?.pinStates) sim.pinStates['pin_' + pn] = bit ? 255 : 0;
+    }
+  }
+
+  _onBusPin(pinId, val, canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const rs = this.runtimeState;
+    if (!rs._busLvl) rs._busLvl = { cs: 0, wr: 1, rd: 1 };
+    const v = val ? 1 : 0;
+    if (pinId === 'CS') rs._busLvl.cs = v;
+    else if (pinId === 'WR') rs._busLvl.wr = v;
+    else if (pinId === 'RD') rs._busLvl.rd = v;
+    else return;
+    this.update(canvas);
+  }
+
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const rs = this.runtimeState;
+    const props = this.props || {};
+    const { powered, vIn, vSpan, code } = this._sampleAnalog(canvas);
+    rs.powered = powered;
+    rs.vIn = vIn;
+    rs.vSpan = vSpan;
+
+    if (!powered) {
+      rs._latchedCode = 0;
+      this._driveOutputs(0, 1, canvas);
+      return;
+    }
+
+    const cs = _icHasPinConnection(this.id, 'CS', canvas) || this.getForcedLevel('CS') !== null
+      ? _icReadDigitalPin(this, 'CS', canvas) : 0;
+    const wrWired = _icHasPinConnection(this.id, 'WR', canvas) || this.getForcedLevel('WR') !== null;
+    const rdWired = _icHasPinConnection(this.id, 'RD', canvas) || this.getForcedLevel('RD') !== null;
+    const wr = wrWired ? _icReadDigitalPin(this, 'WR', canvas) : 0;
+    const rd = rdWired ? _icReadDigitalPin(this, 'RD', canvas) : 0;
+
+    const modeProp = props.mode || 'auto';
+    const isHandshake = modeProp === 'handshake' || (modeProp === 'auto' && wrWired);
+
+    if (!isHandshake) {
+      rs._latchedCode = code;
+      this._driveOutputs(code, 0, canvas);
+      return;
+    }
+
+    const prevWr = rs._prevWr ?? 1;
+    rs._prevWr = wr;
+    if (rs._latchedCode === undefined) rs._latchedCode = code;
+    if (rs._intr === undefined) rs._intr = 1;
+
+    if (cs === 0) {
+      // Sample on /WR falling or complete conversion on /WR rising edge
+      if (wr === 0) {
+        rs._pendingCode = code;
+      }
+      if (prevWr === 0 && wr === 1) {
+        rs._latchedCode = rs._pendingCode !== undefined ? rs._pendingCode : code;
+        rs._intr = 0; // Conversion complete -> /INTR goes LOW
+      }
+      if (rd === 0) {
+        rs._intr = 1; // Reading resets /INTR HIGH
+        this._driveOutputs(rs._latchedCode, 1, canvas);
+        return;
+      }
+    }
+    this._driveOutputs(rs._latchedCode, rs._intr, canvas);
+  }
+}
+
+class ICMCP3008Component extends Component {
+  getPins() { return COMPONENT_DEFS['ic_mcp3008'].pins; }
+
+  _readAllChannels(canvas) {
+    let powered = true;
+    if (_icHasPinConnection(this.id, 'VDD', canvas)) {
+      if (_icReadPinVoltage(this, 'VDD', canvas) < 2.0) powered = false;
+    }
+    let vRef = Math.max(0.1, Number(this.props?.vRef ?? 5.0));
+    if (_icHasPinConnection(this.id, 'VREF', canvas)) {
+      const vr = _icReadPinVoltage(this, 'VREF', canvas);
+      if (vr > 0.1) vRef = vr;
+    }
+    const chVolts = [];
+    const chCodes = [];
+    for (let i = 0; i < 8; i++) {
+      const pid = 'CH' + i;
+      const v = powered ? Math.max(0, _icReadPinVoltage(this, pid, canvas)) : 0;
+      chVolts.push(v);
+      chCodes.push(powered ? Math.max(0, Math.min(1023, Math.round((v / vRef) * 1023))) : 0);
+    }
+    return { powered, vRef, chVolts, chCodes };
+  }
+
+  _spiTransferByte(txByte, canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const rs = this.runtimeState;
+    const { powered, vRef, chVolts, chCodes } = this._readAllChannels(canvas);
+    rs.powered = powered;
+    rs.vRef = vRef;
+    rs.channels = chCodes;
+
+    if (!rs._spiBuf) rs._spiBuf = [];
+    const b = txByte & 0xFF;
+    if (rs._spiBuf.length === 0) {
+      if (b & 0x01) {
+        rs._spiBuf.push(b);
+      }
+      return 0x00;
+    }
+    if (rs._spiBuf.length === 1) {
+      rs._spiBuf.push(b);
+      const sgl = (b >> 7) & 1;
+      const ch = (b >> 4) & 7;
+      let val10 = 0;
+      if (powered) {
+        if (sgl) val10 = chCodes[ch];
+        else {
+          const diffV = Math.max(0, chVolts[ch] - chVolts[ch ^ 1]);
+          val10 = Math.max(0, Math.min(1023, Math.round((diffV / vRef) * 1023)));
+        }
+      }
+      rs.lastChannel = ch;
+      rs.lastValue = val10;
+      rs._spiPendingResult = val10;
+      return (val10 >> 8) & 0x03;
+    }
+    const res = rs._spiPendingResult || 0;
+    rs._spiBuf = [];
+    return res & 0xFF;
+  }
+
+  _onBusPin(pinId, val, canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const rs = this.runtimeState;
+    const v = val ? 1 : 0;
+    if (pinId === 'CS') rs._csPin = v;
+    else if (pinId === 'CLK') rs._clkPin = v;
+    else if (pinId === 'DIN') rs._dinPin = v;
+    else return;
+    this.update(canvas);
+  }
+
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const rs = this.runtimeState;
+    const { powered, vRef, chVolts, chCodes } = this._readAllChannels(canvas);
+    rs.powered = powered;
+    rs.vRef = vRef;
+    rs.channels = chCodes;
+
+    const cs = _icHasPinConnection(this.id, 'CS', canvas) || this.getForcedLevel('CS') !== null
+      ? _icReadDigitalPin(this, 'CS', canvas) : 1;
+    const clk = _icHasPinConnection(this.id, 'CLK', canvas) || this.getForcedLevel('CLK') !== null
+      ? _icReadDigitalPin(this, 'CLK', canvas) : 0;
+    const din = _icHasPinConnection(this.id, 'DIN', canvas) || this.getForcedLevel('DIN') !== null
+      ? _icReadDigitalPin(this, 'DIN', canvas) : 0;
+
+    const prevClk = rs._prevClk ?? 0;
+    rs._prevClk = clk;
+
+    if (cs === 1) {
+      rs._spiPhase = 'idle';
+      rs._spiCmdBits = 0;
+      rs._spiCmd = 0;
+      rs._spiBuf = [];
+      rs.DOUT = 0;
+      this.writePin('DOUT', 0);
+      return;
+    }
+
+    // Bit-banged SPI Mode 0,0 state machine (Start + 4 config + sample/null + 10 data clocks)
+    const writeDout = (v) => {
+      rs.DOUT = v;
+      this.writePin('DOUT', v);
+      const pn = this.getConnectedPinNum('DOUT');
+      if (pn !== null && window.ArduinoSim?.pinStates) window.ArduinoSim.pinStates['pin_' + pn] = v;
+    };
+    if (prevClk === 0 && clk === 1) {
+      if (!rs._spiPhase || rs._spiPhase === 'idle') {
+        if (din === 1) {
+          rs._spiPhase = 'cmd';
+          rs._spiCmdBits = 0;
+          rs._spiCmd = 0;
+        }
+      } else if (rs._spiPhase === 'cmd') {
+        rs._spiCmd = ((rs._spiCmd || 0) << 1) | din;
+        rs._spiCmdBits = (rs._spiCmdBits || 0) + 1;
+        if (rs._spiCmdBits >= 4) {
+          const sgl = (rs._spiCmd >> 3) & 1;
+          const ch = rs._spiCmd & 7;
+          const val10 = powered
+            ? (sgl ? chCodes[ch] : Math.max(0, Math.min(1023, Math.round((Math.max(0, chVolts[ch] - chVolts[ch ^ 1]) / vRef) * 1023))))
+            : 0;
+          rs.lastChannel = ch;
+          rs.lastValue = val10;
+          rs._spiShiftOut = val10;
+          rs._spiPhase = 'sample';
+        }
+      } else if (rs._spiPhase === 'null') {
+        rs._spiPhase = 'null_out';
+      }
+    } else if (prevClk === 1 && clk === 0) {
+      if (rs._spiPhase === 'sample') {
+        writeDout(0);
+        rs._spiPhase = 'null';
+      } else if (rs._spiPhase === 'null_out') {
+        writeDout(0);
+        rs._spiPhase = 'shift';
+        rs._spiOutBit = 9;
+      } else if (rs._spiPhase === 'shift') {
+        const bit = ((rs._spiShiftOut || 0) >> rs._spiOutBit) & 1;
+        writeDout(bit ? 255 : 0);
+        rs._spiOutBit--;
+        if (rs._spiOutBit < 0) rs._spiPhase = 'done';
+      }
+    }
+  }
+}
+
+class ICMCP4725Component extends Component {
+  getPins() { return COMPONENT_DEFS['ic_mcp4725'].pins; }
+
+  update(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const rs = this.runtimeState;
+    const props = this.props || {};
+
+    let powered = true;
+    let vRef = Math.max(0.1, Number(props.vRef ?? 5.0));
+    if (_icHasPinConnection(this.id, 'VCC', canvas)) {
+      const vccV = _icReadPinVoltage(this, 'VCC', canvas);
+      if (vccV < 2.0) powered = false;
+      else if (vccV > 0.1) vRef = vccV;
+    }
+
+    const a0High = (_icHasPinConnection(this.id, 'A0', canvas) || this.getForcedLevel('A0') !== null)
+      ? _icReadDigitalPin(this, 'A0', canvas) : 0;
+    const address = a0High ? 0x61 : 0x60;
+
+    // Prefer live I2C-written value if set, else props.dacValue
+    const rawCode = rs._i2cWritten !== undefined ? rs._i2cWritten : Number(props.dacValue ?? 0);
+    const code = Math.max(0, Math.min(4095, Math.round(Number.isFinite(rawCode) ? rawCode : 0)));
+    const vOut = powered ? (vRef * (code / 4096)) : 0;
+
+    rs.powered = powered;
+    rs.address = address;
+    rs.code = code;
+    rs.vRef = vRef;
+    rs.vOut = vOut;
+    rs.VOUT = Math.max(0, Math.min(255, Math.round((vOut / 5.0) * 255)));
+
+    _icPushDacSample(this.inst, vOut);
+    _icSetEngineOutputVoltage(this.id, 'VOUT', vOut, canvas);
+
+    const outPn = this.getConnectedPinNum('VOUT');
+    const sim = window.ArduinoSim;
+    if (outPn !== null && sim?.pinStates) {
+      sim.pinStates['pin_' + outPn] = Math.max(0, Math.min(1023, Math.round((vOut / 5.0) * 1023)));
+    }
+  }
+}
+
+registerComponent('lm358', LM358Component);
+registerComponent('lm393', LM393Component);
+registerComponent('lm324', LM324Component);
+registerComponent('cd4066', CD4066Component);
+registerComponent('ic_dac0808', ICDAC0808Component);
+registerComponent('ic_adc0804', ICADC0804Component);
+registerComponent('ic_mcp3008', ICMCP3008Component);
+registerComponent('ic_mcp4725', ICMCP4725Component);
+registerComponent('ic_74hc14', IC74HC14Component);
+registerComponent('ic_74hc283', IC74HC283Component);
+registerComponent('ic_74hc85', IC74HC85Component);
+registerComponent('ic_74hc151', IC74HC151Component);
+registerComponent('ic_74hc76', IC74HC76Component);

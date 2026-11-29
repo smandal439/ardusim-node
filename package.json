@@ -1,0 +1,44 @@
+{
+  "name": "ardusim-node",
+  "version": "2.0.0",
+  "description": "ArduSim — Arduino Online Simulator with Vite frontend + Express, WebSocket & Node.js backend",
+  "main": "server/index.mjs",
+  "scripts": {
+    "dev": "concurrently -n API,VITE -c cyan,magenta \"node --watch server/index.mjs\" \"vite\"",
+    "dev:server": "node --watch server/index.mjs",
+    "dev:client": "vite",
+    "build": "vite build",
+    "preview": "vite build && node server/index.mjs",
+    "start": "node server/index.mjs",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "update-examples": "node scripts/update-examples-list.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "keywords": [
+    "arduino",
+    "simulator",
+    "circuit",
+    "iot",
+    "vite",
+    "express",
+    "websocket"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.1.0",
+    "ws": "^8.18.2"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "eslint": "^10.10.0",
+    "globals": "^17.12.0",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.1"
+  }
+}

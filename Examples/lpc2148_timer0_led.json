@@ -1,0 +1,29 @@
+{
+  "id": "lpc2148_timer0_led",
+  "name": "LPC2148 Timer0 LED Toggle",
+  "category": "LPC2148",
+  "description": "Toggle onboard LED1 (P0.12) using Timer0 match every 500ms",
+  "desc": "Toggle onboard LED1 (P0.12) using Timer0 match every 500ms",
+  "image": "lpc2148",
+  "icon": "🔌",
+  "tags": [
+    "arm",
+    "lpc2148",
+    "timer",
+    "led"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "lpc2148",
+        "x": 200,
+        "y": 100
+      }
+    ],
+    "wires": []
+  },
+  "files": {
+    "sketch.c": "/*\n * LPC2148 SmartX Board - Timer0 LED Toggle\n * Uses Timer0 (PCLK = 15MHz) to toggle LED1 (P0.12) every 500ms.\n */\n\n#include <LPC214x.h>\n\nint main(void) {\n    IO0DIR |= (1 << 12);          // P0.12 = OUTPUT (LED1)\n    T0TCR = 0x02;                 // Reset Timer0\n    T0PR = 0;                     // Prescaler = 0 (15 MHz tick)\n    T0MR0 = 7500000;              // 500 ms at 15 MHz\n    T0MCR = 0x03;                 // Interrupt + Reset on MR0 match\n    T0TCR = 0x01;                 // Enable Timer0\n\n    int state = 0;\n    while (1) {\n        if (T0IR & 0x01) {\n            T0IR = 0x01;          // Clear MR0 interrupt flag\n            state = !state;\n            if (state) IO0SET = (1 << 12);\n            else IO0CLR = (1 << 12);\n        }\n        delay_ms(10);\n    }\n}"
+  }
+}

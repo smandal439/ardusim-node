@@ -1,0 +1,38 @@
+{
+  "id": "arduino_mcp3008_spi_adc",
+  "name": "Arduino MCP3008 SPI ADC",
+  "icon": "📶",
+  "desc": "Arduino Uno reads 10-bit analog voltages (0–1023) from an MCP3008 8-channel SPI ADC connected to two potentiometers (CH0 and CH1) over hardware SPI.",
+  "tags": [
+    "arduino",
+    "mcp3008",
+    "adc",
+    "spi",
+    "potentiometer"
+  ],
+  "circuit": {
+    "components": [
+      { "id": "uno", "type": "arduino_uno", "x": 60, "y": 120, "rotation": 0, "props": {} },
+      { "id": "adc", "type": "ic_mcp3008", "x": 470, "y": 180, "rotation": 0, "props": { "vRef": 5 } },
+      { "id": "pot0", "type": "potentiometer", "x": 450, "y": 310, "rotation": 0, "props": { "value": 512, "maxValue": 1023, "resistance": 10, "unit": "kΩ" } },
+      { "id": "pot1", "type": "potentiometer", "x": 540, "y": 310, "rotation": 0, "props": { "value": 768, "maxValue": 1023, "resistance": 10, "unit": "kΩ" } }
+    ],
+    "wires": [
+      { "id": "w_vdd", "from": { "instId": "uno", "pinId": "5V" }, "to": { "instId": "adc", "pinId": "VDD" } },
+      { "id": "w_vref", "from": { "instId": "uno", "pinId": "5V" }, "to": { "instId": "adc", "pinId": "VREF" } },
+      { "id": "w_agnd", "from": { "instId": "uno", "pinId": "GND1" }, "to": { "instId": "adc", "pinId": "AGND" } },
+      { "id": "w_dgnd", "from": { "instId": "uno", "pinId": "GND1" }, "to": { "instId": "adc", "pinId": "DGND" } },
+      { "id": "w_cs", "from": { "instId": "uno", "pinId": "D10" }, "to": { "instId": "adc", "pinId": "CS" } },
+      { "id": "w_din", "from": { "instId": "uno", "pinId": "D11" }, "to": { "instId": "adc", "pinId": "DIN" } },
+      { "id": "w_dout", "from": { "instId": "uno", "pinId": "D12" }, "to": { "instId": "adc", "pinId": "DOUT" } },
+      { "id": "w_clk", "from": { "instId": "uno", "pinId": "D13" }, "to": { "instId": "adc", "pinId": "CLK" } },
+      { "id": "w_p0_v", "from": { "instId": "uno", "pinId": "5V" }, "to": { "instId": "pot0", "pinId": "vcc" } },
+      { "id": "w_p0_g", "from": { "instId": "uno", "pinId": "GND1" }, "to": { "instId": "pot0", "pinId": "gnd" } },
+      { "id": "w_p0_w", "from": { "instId": "pot0", "pinId": "wiper" }, "to": { "instId": "adc", "pinId": "CH0" } },
+      { "id": "w_p1_v", "from": { "instId": "uno", "pinId": "5V" }, "to": { "instId": "pot1", "pinId": "vcc" } },
+      { "id": "w_p1_g", "from": { "instId": "uno", "pinId": "GND1" }, "to": { "instId": "pot1", "pinId": "gnd" } },
+      { "id": "w_p1_w", "from": { "instId": "pot1", "pinId": "wiper" }, "to": { "instId": "adc", "pinId": "CH1" } }
+    ]
+  },
+  "code": "/*\n * Arduino Uno + MCP3008 8-Channel 10-Bit SPI ADC\n *\n *   D10 -> /CS    D11 -> DIN (MOSI)\n *   D12 <- DOUT   D13 -> CLK (SCK)\n *   Potentiometer 0 -> CH0, Potentiometer 1 -> CH1\n */\n#include <SPI.h>\n\nconst int CS_PIN = 10;\n\nint readMCP3008(int channel) {\n  digitalWrite(CS_PIN, LOW);\n  SPI.transfer(0x01);                       // Start bit\n  int hi = SPI.transfer(0x80 | (channel << 4)); // Single-ended + channel\n  int lo = SPI.transfer(0x00);\n  digitalWrite(CS_PIN, HIGH);\n  return ((hi & 0x03) << 8) | lo;\n}\n\nvoid setup() {\n  Serial.begin(9600);\n  pinMode(CS_PIN, OUTPUT);\n  digitalWrite(CS_PIN, HIGH);\n  SPI.begin();\n}\n\nvoid loop() {\n  int raw0 = readMCP3008(0);\n  int raw1 = readMCP3008(1);\n  float v0 = raw0 * (5.0 / 1023.0);\n  float v1 = raw1 * (5.0 / 1023.0);\n\n  Serial.print(\"CH0=\"); Serial.print(raw0); Serial.print(\" (\"); Serial.print(v0, 2); Serial.print(\"V)  \");\n  Serial.print(\"CH1=\"); Serial.print(raw1); Serial.print(\" (\"); Serial.print(v1, 2); Serial.println(\"V)\");\n  delay(250);\n}\n"
+}

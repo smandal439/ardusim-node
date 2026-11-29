@@ -1,0 +1,27 @@
+{
+  "id": "stm32f746_uart_rx_echo",
+  "name": "STM32 USART1 Interactive Shell",
+  "icon": "💬",
+  "desc": "STM32F746G-DISCO — Read Serial Monitor commands via USART1 RXNE register & HAL_UART_Transmit",
+  "tags": [
+    "stm32",
+    "uart",
+    "serial",
+    "rx",
+    "adc"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "stm32f746_disco",
+        "x": 200,
+        "y": 80
+      }
+    ],
+    "wires": []
+  },
+  "files": {
+    "sketch.c": "#include \"stm32f7xx_hal.h\"\n#include <stdio.h>\n\nUART_HandleTypeDef huart1;\nADC_HandleTypeDef hadc1;\n\nint main(void) {\n  HAL_Init();\n  __HAL_RCC_GPIOI_CLK_ENABLE();\n  __HAL_RCC_USART1_CLK_ENABLE();\n  __HAL_RCC_ADC1_CLK_ENABLE();\n\n  GPIO_InitTypeDef led = {0};\n  led.Pin = GPIO_PIN_1;\n  led.Mode = GPIO_MODE_OUTPUT_PP;\n  HAL_GPIO_Init(GPIOI, &led);\n\n  huart1.Instance = USART1;\n  huart1.Init.BaudRate = 115200;\n  HAL_UART_Init(&huart1);\n\n  hadc1.Instance = ADC1;\n  HAL_ADC_Init(&hadc1);\n  ADC_ChannelConfTypeDef sCfg = {0};\n  sCfg.Channel = ADC_CHANNEL_TEMPSENSOR;\n  HAL_ADC_ConfigChannel(&hadc1, &sCfg);\n\n  printf(\"STM32F746 Shell Ready! Send '1' (LED ON), '0' (LED OFF), 't' (Temp)\\r\\n\");\n\n  while (1) {\n    if (USART1->SR & USART_SR_RXNE) {\n      char cmd = USART1->DR;\n      if (cmd == '1') {\n        HAL_GPIO_WritePin(GPIOI, GPIO_PIN_1, GPIO_PIN_SET);\n        printf(\"LD1 (PI1): ON\\r\\n\");\n      } else if (cmd == '0') {\n        HAL_GPIO_WritePin(GPIOI, GPIO_PIN_1, GPIO_PIN_RESET);\n        printf(\"LD1 (PI1): OFF\\r\\n\");\n      } else if (cmd == 't' || cmd == 'T') {\n        HAL_ADC_Start(&hadc1);\n        HAL_ADC_PollForConversion(&hadc1, 50);\n        uint32_t raw = HAL_ADC_GetValue(&hadc1);\n        float v = raw * 3.3f / 4095.0f;\n        printf(\"Internal Temp Sensor: raw=%d (%.2fV)\\r\\n\", raw, v);\n      }\n    }\n    HAL_Delay(20);\n  }\n}\n"
+  }
+}

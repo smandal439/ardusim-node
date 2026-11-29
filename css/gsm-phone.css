@@ -1,0 +1,687 @@
+/* ==========================================================================
+   css/gsm-phone.css — Virtual Cellular Phone & GSM Console Modal
+   Simulates a modern cellular smartphone & AT command terminal controller.
+   ========================================================================== */
+
+.gsm-phone-wrapper {
+  position: fixed;
+  right: 28px;
+  bottom: 40px;
+  width: 340px;
+  height: 600px;
+  z-index: 1050;
+  display: flex;
+  flex-direction: column;
+  background: #0d131f;
+  border-radius: 38px;
+  border: 10px solid #1a2233;
+  box-shadow: 0 25px 65px rgba(0, 0, 0, 0.85),
+              0 0 0 1px rgba(255, 255, 255, 0.12),
+              0 0 35px rgba(230, 126, 34, 0.2);
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: #f1f5f9;
+  user-select: none;
+  animation: gsmPhonePop 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+}
+
+@keyframes gsmPhonePop {
+  0% { opacity: 0; transform: scale(0.85) translateY(40px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.gsm-phone-wrapper.hidden {
+  display: none !important;
+}
+
+/* Phone Bezel Header (Speaker & Punch Hole) */
+.gsm-phone-notch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 6px;
+  padding-bottom: 3px;
+  background: #080c14;
+  position: relative;
+  cursor: grab;
+}
+
+.gsm-phone-notch-bar:active {
+  cursor: grabbing;
+}
+
+.gsm-phone-speaker {
+  width: 48px;
+  height: 4px;
+  background: #334155;
+  border-radius: 3px;
+}
+
+.gsm-phone-camera {
+  width: 7px;
+  height: 7px;
+  background: #0f172a;
+  border: 1.5px solid #1e293b;
+  border-radius: 50%;
+  position: absolute;
+  left: 28px;
+  top: 5px;
+}
+
+/* Status Bar: Time, Carrier, Signal, Tech, Battery */
+.gsm-phone-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 14px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  background: #080c14;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.gsm-phone-status-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gsm-phone-status-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gsm-tech-badge {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(230, 126, 34, 0.25);
+  color: #e67e22;
+  border: 1px solid rgba(230, 126, 34, 0.4);
+}
+
+.gsm-tech-badge.lte {
+  background: rgba(52, 152, 219, 0.25);
+  color: #3498db;
+  border-color: rgba(52, 152, 219, 0.4);
+}
+
+.gsm-tech-badge.nr {
+  background: rgba(155, 89, 182, 0.25);
+  color: #9b59b6;
+  border-color: rgba(155, 89, 182, 0.4);
+}
+
+.gsm-signal-bars {
+  letter-spacing: 1px;
+  color: #e67e22;
+  font-size: 11px;
+}
+
+/* App Header */
+.gsm-phone-app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: #111827;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.gsm-phone-app-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.gsm-phone-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gsm-phone-icon-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.gsm-phone-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #ffffff;
+}
+
+/* Device Strip */
+.gsm-phone-device-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: #0f172a;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 11px;
+}
+
+.gsm-phone-device-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.gsm-phone-device-name {
+  font-weight: 600;
+  color: #f1f5f9;
+}
+
+.gsm-phone-device-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.gsm-phone-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+}
+
+.gsm-phone-status-dot.disconnected {
+  background: #ef4444;
+  box-shadow: 0 0 6px #ef4444;
+}
+
+/* Tab Bar (Bottom) */
+.gsm-phone-tab-bar {
+  display: flex;
+  background: #080c14;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 4px 6px;
+  justify-content: space-around;
+  margin-top: auto;
+}
+
+.gsm-phone-tab-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 4px;
+  background: transparent;
+  border: none;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: color 0.15s, background 0.15s;
+  gap: 3px;
+}
+
+.gsm-phone-tab-btn span.tab-icon {
+  font-size: 16px;
+}
+
+.gsm-phone-tab-btn:hover {
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.gsm-phone-tab-btn.active {
+  color: #e67e22;
+  background: rgba(230, 126, 34, 0.1);
+}
+
+/* Content Area */
+.gsm-phone-content {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+}
+
+.gsm-tab-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  height: 100%;
+}
+
+.gsm-tab-pane.hidden {
+  display: none !important;
+}
+
+/* ── SMS TAB ── */
+.gsm-sms-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px;
+  min-height: 160px;
+  max-height: 250px;
+  background: #090e17;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.gsm-sms-empty {
+  margin: auto;
+  text-align: center;
+  color: #64748b;
+  font-size: 11px;
+  font-style: italic;
+  padding: 20px;
+}
+
+.gsm-sms-bubble {
+  max-width: 85%;
+  padding: 8px 12px;
+  border-radius: 14px;
+  font-size: 11px;
+  line-height: 1.4;
+  word-break: break-word;
+  animation: gsmBubblePop 0.15s ease-out;
+}
+
+@keyframes gsmBubblePop {
+  0% { opacity: 0; transform: translateY(8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.gsm-sms-bubble.incoming {
+  align-self: flex-start;
+  background: #1e293b;
+  color: #f1f5f9;
+  border-bottom-left-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.gsm-sms-bubble.outgoing {
+  align-self: flex-end;
+  background: #d35400;
+  color: #ffffff;
+  border-bottom-right-radius: 4px;
+}
+
+.gsm-sms-meta {
+  font-size: 9px;
+  color: rgba(255, 255, 255, 0.55);
+  margin-top: 3px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gsm-sms-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.gsm-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.gsm-input {
+  background: #1a2233;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f8fafc;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.gsm-input:focus {
+  border-color: #e67e22;
+}
+
+.gsm-textarea {
+  resize: none;
+  height: 52px;
+}
+
+.gsm-btn-primary {
+  background: #e67e22;
+  color: #ffffff;
+  border: none;
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.gsm-btn-primary:hover {
+  background: #d35400;
+}
+
+.gsm-btn-primary:disabled {
+  background: #475569;
+  cursor: not-allowed;
+}
+
+.gsm-quick-pills {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.gsm-pill-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-size: 9.5px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.gsm-pill-btn:hover {
+  background: rgba(230, 126, 34, 0.2);
+  color: #e67e22;
+  border-color: rgba(230, 126, 34, 0.4);
+}
+
+/* ── DIALER TAB ── */
+.gsm-dialer-screen {
+  background: #090e17;
+  border-radius: 12px;
+  padding: 12px;
+  text-align: center;
+  margin-bottom: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  min-height: 60px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.gsm-dialer-status {
+  font-size: 10px;
+  color: #94a3b8;
+  margin-bottom: 4px;
+}
+
+.gsm-dialer-number {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  color: #f8fafc;
+  min-height: 26px;
+}
+
+.gsm-dialpad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.gsm-dial-btn {
+  background: #1a2233;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  border-radius: 50%;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.08s;
+}
+
+.gsm-dial-btn:hover {
+  background: #243046;
+}
+
+.gsm-dial-btn:active {
+  transform: scale(0.92);
+  background: #d35400;
+}
+
+.gsm-dial-num {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.gsm-dial-sub {
+  font-size: 8px;
+  color: #94a3b8;
+  margin-top: 1px;
+  letter-spacing: 1px;
+}
+
+.gsm-call-actions {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+}
+
+.gsm-action-circle-btn {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: none;
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.1s, box-shadow 0.2s;
+}
+
+.gsm-action-circle-btn.call {
+  background: #22c55e;
+  color: #ffffff;
+  box-shadow: 0 0 15px rgba(34, 197, 94, 0.4);
+}
+
+.gsm-action-circle-btn.hangup {
+  background: #ef4444;
+  color: #ffffff;
+  box-shadow: 0 0 15px rgba(239, 68, 68, 0.4);
+}
+
+.gsm-action-circle-btn:active {
+  transform: scale(0.92);
+}
+
+/* ── AT CONSOLE TAB ── */
+.gsm-terminal-screen {
+  flex: 1;
+  background: #05080e;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 8px;
+  font-family: "JetBrains Mono", Consolas, monospace;
+  font-size: 10.5px;
+  color: #cbd5e1;
+  overflow-y: auto;
+  min-height: 200px;
+  max-height: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gsm-terminal-line {
+  line-height: 1.4;
+  word-break: break-all;
+}
+
+.gsm-term-tx {
+  color: #38bdf8;
+}
+
+.gsm-term-rx-ok {
+  color: #4ade80;
+}
+
+.gsm-term-rx-err {
+  color: #f87171;
+}
+
+.gsm-term-urc {
+  color: #fbbf24;
+}
+
+.gsm-terminal-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* ── SETTINGS TAB ── */
+.gsm-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  max-height: 380px;
+  padding-right: 2px;
+}
+
+.gsm-setting-group {
+  background: #0f172a;
+  border-radius: 10px;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gsm-setting-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e67e22;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.gsm-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.gsm-switch {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+}
+
+.gsm-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.gsm-slider-toggle {
+  position: absolute;
+  cursor: pointer;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-color: #334155;
+  transition: 0.2s;
+  border-radius: 20px;
+}
+
+.gsm-slider-toggle:before {
+  position: absolute;
+  content: "";
+  height: 14px;
+  width: 14px;
+  left: 3px;
+  bottom: 3px;
+  background-color: white;
+  transition: 0.2s;
+  border-radius: 50%;
+}
+
+.gsm-switch input:checked + .gsm-slider-toggle {
+  background-color: #22c55e;
+}
+
+.gsm-switch input:checked + .gsm-slider-toggle:before {
+  transform: translateX(16px);
+}
+
+/* Minimized Floating Pill */
+.gsm-phone-pill {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 1040;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  background: #0f172a;
+  border: 1px solid rgba(230, 126, 34, 0.4);
+  border-radius: 24px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.7),
+              0 0 15px rgba(230, 126, 34, 0.3);
+  color: #f1f5f9;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  animation: gsmPillPop 0.2s ease-out;
+  transition: transform 0.15s, border-color 0.15s;
+}
+
+@keyframes gsmPillPop {
+  0% { opacity: 0; transform: scale(0.85); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+.gsm-phone-pill:hover {
+  transform: translateY(-2px);
+  border-color: #e67e22;
+}
+
+.gsm-phone-pill.hidden {
+  display: none !important;
+}

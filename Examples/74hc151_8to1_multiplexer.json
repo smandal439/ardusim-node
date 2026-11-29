@@ -1,0 +1,419 @@
+{
+  "id": "74hc151_8to1_multiplexer",
+  "name": "74HC151 8-to-1 Multiplexer",
+  "icon": "⮗",
+  "desc": "Interactive test of the 74HC151 8-to-1 Line Data Selector / Multiplexer with true and inverted outputs.",
+  "tags": [
+    "74HC151",
+    "multiplexer",
+    "mux",
+    "digital IC",
+    "logic tags"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "ic_1795184770503_2269",
+        "type": "ic_74hc151",
+        "x": 400,
+        "y": 260,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "pwr5v_1795184770503_2270",
+        "type": "power_5v",
+        "x": 300,
+        "y": 210,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "gnd_1795184770503_2271",
+        "type": "power_gnd",
+        "x": 300,
+        "y": 330,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "in_tag_1795184770503_2274",
+        "type": "logic_level_in",
+        "x": 486,
+        "y": 335,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "in_tag_1795184770503_2276",
+        "type": "logic_level_in",
+        "x": 469,
+        "y": 160,
+        "rotation": 0,
+        "props": {
+          "level": 1
+        }
+      },
+      {
+        "id": "in_tag_1795184770503_2278",
+        "type": "logic_level_in",
+        "x": 486,
+        "y": 125,
+        "rotation": 0,
+        "props": {
+          "level": 1
+        }
+      },
+      {
+        "id": "in_tag_1795184770503_2280",
+        "type": "logic_level_in",
+        "x": 503,
+        "y": 195,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "in_tag_1795184770503_2282",
+        "type": "logic_level_in",
+        "x": 435,
+        "y": 370,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "in_tag_1795184770503_2284",
+        "type": "logic_level_in",
+        "x": 418,
+        "y": 405,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "in_tag_1795184770503_2286",
+        "type": "logic_level_in",
+        "x": 401,
+        "y": 335,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "in_tag_1795184770503_2288",
+        "type": "logic_level_in",
+        "x": 384,
+        "y": 370,
+        "rotation": 0,
+        "props": {
+          "level": 1
+        }
+      },
+      {
+        "id": "in_tag_1795184770503_2290",
+        "type": "logic_level_in",
+        "x": 401,
+        "y": 125,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "in_tag_1795184770503_2292",
+        "type": "logic_level_in",
+        "x": 418,
+        "y": 195,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "in_tag_1795184770503_2294",
+        "type": "logic_level_in",
+        "x": 435,
+        "y": 160,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "in_tag_1795184770503_2296",
+        "type": "logic_level_in",
+        "x": 452,
+        "y": 125,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "out_tag_1795184770503_2298",
+        "type": "logic_level_out",
+        "x": 452,
+        "y": 370,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "out_tag_1795184770503_2300",
+        "type": "logic_level_out",
+        "x": 469,
+        "y": 405,
+        "rotation": 0,
+        "props": {}
+      }
+    ],
+    "wires": [
+      {
+        "id": "wire_1795184770503_2272",
+        "from": {
+          "instId": "pwr5v_1795184770503_2270",
+          "pinId": "vcc"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "VCC"
+        },
+        "color": "#e74c3c",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2273",
+        "from": {
+          "instId": "gnd_1795184770503_2271",
+          "pinId": "gnd"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "GND"
+        },
+        "color": "#2c3e50",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2275",
+        "from": {
+          "instId": "in_tag_1795184770503_2274",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "G"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2277",
+        "from": {
+          "instId": "in_tag_1795184770503_2276",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "A"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2279",
+        "from": {
+          "instId": "in_tag_1795184770503_2278",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "B"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2281",
+        "from": {
+          "instId": "in_tag_1795184770503_2280",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "C"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2283",
+        "from": {
+          "instId": "in_tag_1795184770503_2282",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "D0"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2285",
+        "from": {
+          "instId": "in_tag_1795184770503_2284",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "D1"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2287",
+        "from": {
+          "instId": "in_tag_1795184770503_2286",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "D2"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2289",
+        "from": {
+          "instId": "in_tag_1795184770503_2288",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "D3"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2291",
+        "from": {
+          "instId": "in_tag_1795184770503_2290",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "D4"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2293",
+        "from": {
+          "instId": "in_tag_1795184770503_2292",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "D5"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2295",
+        "from": {
+          "instId": "in_tag_1795184770503_2294",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "D6"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2297",
+        "from": {
+          "instId": "in_tag_1795184770503_2296",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "D7"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2299",
+        "from": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "Y"
+        },
+        "to": {
+          "instId": "out_tag_1795184770503_2298",
+          "pinId": "in"
+        },
+        "color": "#2980b9",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770503_2301",
+        "from": {
+          "instId": "ic_1795184770503_2269",
+          "pinId": "W"
+        },
+        "to": {
+          "instId": "out_tag_1795184770503_2300",
+          "pinId": "in"
+        },
+        "color": "#2980b9",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ]
+  }
+}

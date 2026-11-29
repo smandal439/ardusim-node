@@ -1,0 +1,29 @@
+{
+  "id": "8085_data_exchange",
+  "name": "8085 Data Exchange",
+  "icon": "🔧",
+  "desc": "This is a simple 8085 assembly language program that loads the data 8423H and 8596H in register pair DE and HL. It then exchanges the numbers and halts the program.",
+  "tags": [
+    "8085",
+    "assembly",
+    "exchange"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "comp_1790006818923_yi4u2",
+        "type": "intel_8085",
+        "x": 185,
+        "y": 205,
+        "rotation": 0,
+        "props": {
+          "label": "8085"
+        }
+      }
+    ],
+    "wires": []
+  },
+  "files": {
+    "sketch.asm": "; Load the data 8423H and 8596H in register pair DE and HL.\n; Exchange the numbers. \n\n; CODE:\n\nLXI D,8423H\nLXI H, 8596H\nXCHG\nHLT\n\n; END OF CODE"
+  }
+}

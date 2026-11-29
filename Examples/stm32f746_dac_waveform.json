@@ -1,0 +1,67 @@
+{
+  "id": "stm32f746_dac_waveform",
+  "name": "STM32 DAC Sine Wave + DSO",
+  "icon": "📈",
+  "desc": "STM32F746G-DISCO — 12-bit DAC1 (PA4 / A1) generates a 0-3.3V sine wave plotted live on the Oscilloscope",
+  "tags": [
+    "stm32",
+    "dac",
+    "analog",
+    "dso",
+    "waveform"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "stm32f746_disco",
+        "x": 120,
+        "y": 90
+      },
+      {
+        "id": "dso1",
+        "type": "dso_4ch",
+        "x": 660,
+        "y": 90,
+        "props": {
+          "powered": 1,
+          "runStop": 1,
+          "singleTrigger": 0,
+          "autoSet": 0,
+          "timebase": 0.005,
+          "trig_source": "ch1",
+          "trig_level": 1.65,
+          "trig_mode": "auto",
+          "trig_slope": "rising",
+          "ch1_en": true,
+          "ch1_vdiv": 1,
+          "ch1_pos": -1.65,
+          "ch1_coupling": "dc",
+          "ch1_probe": 1,
+          "ch2_en": false,
+          "ch2_vdiv": 2,
+          "ch2_pos": 0,
+          "ch2_coupling": "dc",
+          "ch2_probe": 1,
+          "math_op": "off",
+          "dsoMode": "scope"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w_dac_dso",
+        "from": { "instId": "b1", "pinId": "A1" },
+        "to": { "instId": "dso1", "pinId": "ch1_in" }
+      },
+      {
+        "id": "w_gnd_dso",
+        "from": { "instId": "b1", "pinId": "GND1" },
+        "to": { "instId": "dso1", "pinId": "gnd" }
+      }
+    ]
+  },
+  "files": {
+    "sketch.c": "#include \"stm32f7xx_hal.h\"\n#include <math.h>\n\nDAC_HandleTypeDef hdac;\nfloat phase = 0.0f;\n\nint main(void) {\n  HAL_Init();\n  __HAL_RCC_DAC_CLK_ENABLE();\n\n  hdac.Instance = DAC;\n  HAL_DAC_Init(&hdac);\n  HAL_DAC_Start(&hdac, DAC_CHANNEL_1);\n\n  _tftPower(1);\n  _tftFillScreen(0x0842);\n  _tftPrint(20, 15, \"STM32F746 12-bit DAC\", 0xFFFF, 0x0842, 2);\n  _tftPrint(20, 42, \"PA4 (A1) -> DSO CH1\", 0x07E0, 0x0842, 1);\n\n  while (1) {\n    uint32_t sample = (uint32_t)round(2047.5f + 2047.5f * sin(phase));\n    HAL_DAC_SetValue(&hdac, DAC_CHANNEL_1, DAC_ALIGN_12B_R, sample);\n    phase += 0.15f;\n    if (phase > 6.283185f) phase -= 6.283185f;\n    HAL_Delay(1);\n  }\n}\n"
+  }
+}

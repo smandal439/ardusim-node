@@ -1,0 +1,29 @@
+{
+  "id": "lpc2148_uart1_echo",
+  "name": "LPC2148 UART1 Echo",
+  "category": "LPC2148",
+  "description": "Echo received characters on UART1 back to Serial Monitor",
+  "desc": "Echo received characters on UART1 back to Serial Monitor",
+  "image": "lpc2148",
+  "icon": "🔌",
+  "tags": [
+    "arm",
+    "lpc2148",
+    "uart",
+    "serial"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "lpc2148",
+        "x": 200,
+        "y": 100
+      }
+    ],
+    "wires": []
+  },
+  "files": {
+    "sketch.c": "/*\n * LPC2148 SmartX Board - UART1 Echo\n * Configures P0.4=TXD1, P0.5=RXD1 at 9600 baud (PCLK=15MHz).\n * Type in Serial Monitor to echo characters back via UART1.\n */\n\n#include <LPC214x.h>\n\nvoid uart1_init(unsigned int baud) {\n    unsigned int div = 15000000 / (16 * baud);\n    PINSEL0 = (PINSEL0 & ~((3 << 8) | (3 << 10))) | (1 << 8) | (1 << 10);\n    U1LCR = 0x83;                 // 8N1, DLAB = 1\n    U1DLL = div & 0xFF;\n    U1DLM = (div >> 8) & 0xFF;\n    U1LCR = 0x03;                 // DLAB = 0, 8N1\n    U1FCR = 0x07;                 // Enable & reset FIFOs\n}\n\nvoid uart1_tx(char c) {\n    while (!(U1LSR & 0x20));\n    U1THR = c;\n}\n\nint main(void) {\n    uart1_init(9600);\n    uart1_tx('O'); uart1_tx('K'); uart1_tx('\\r'); uart1_tx('\\n');\n    while (1) {\n        if (U1LSR & 0x01) {\n            char ch = U1RBR;\n            uart1_tx(ch);\n        }\n        delay_ms(10);\n    }\n}"
+  }
+}

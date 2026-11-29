@@ -1,0 +1,28 @@
+{
+  "id": "stm32f746_touch_gui",
+  "name": "STM32 Touchscreen GUI & User Button",
+  "icon": "📱",
+  "desc": "STM32F746G-DISCO — interactive 4.3\" capacitive touch GUI, onboard User Button (B1), hardware timer, and TFT drawing",
+  "tags": [
+    "stm32",
+    "touch",
+    "display",
+    "gui",
+    "button",
+    "timer"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "stm32f746_disco",
+        "x": 200,
+        "y": 80
+      }
+    ],
+    "wires": []
+  },
+  "files": {
+    "main.c": "#include \"stm32f7xx.h\"\n#include \"stm32746g_discovery_ts.h\"\n\nTS_StateTypeDef TS_State;\nTIM_HandleTypeDef htim2;\nint tapCount = 0;\n\nvoid SystemClock_Config(void);\n\nint main(void) {\n  HAL_Init();\n  SystemClock_Config();\n\n  // Initialize on-board green LED LD1 (PI1 / D13)\n  RCC->AHB1ENR |= RCC_AHB1ENR_GPIOIEN;\n  GPIOI->MODER |= (1 << (1 * 2));\n\n  // Initialize hardware timer TIM2 for periodic blink (500ms)\n  htim2.Instance = TIM2;\n  htim2.Init.Prescaler = 10799;\n  htim2.Init.Period = 4999;\n  HAL_TIM_Base_Start_IT(&htim2);\n\n  // Initialize 4.3\" TFT LCD & Capacitive Touchscreen (FT5336)\n  _tftPower(1);\n  _tftFillScreen(0x0842); // ST dark slate background\n\n  BSP_TS_Init(480, 272);\n  BSP_PB_Init(BUTTON_KEY, BUTTON_MODE_GPIO);\n\n  _tftPrint(15, 12, \"STM32F746G-DISCO Touch GUI\", 0xFFFF, 0x0842, 2);\n  _tftDrawLine(15, 34, 305, 34, 0x03EF);\n  _tftPrint(15, 42, \"Touch LCD or Press Blue Button (B1)\", 0x7E0, 0x0842, 1);\n\n  // Draw interactive buttons on screen\n  _tftFillRect(20, 60, 135, 45, 0x001F); // Blue button\n  _tftPrint(45, 76, \"BUTTON A\", 0xFFFF, 0x001F, 1);\n\n  _tftFillRect(165, 60, 135, 45, 0xF800); // Red button\n  _tftPrint(190, 76, \"BUTTON B\", 0xFFFF, 0xF800, 1);\n\n  _tftFillRect(20, 115, 280, 48, 0x18E3);\n  _tftPrint(28, 125, \"Status: Ready (Touch any area)\", 0xFFFF, 0x18E3, 1);\n  _tftPrint(28, 142, \"Taps: 0 | User Btn: Released\", 0xFFE0, 0x18E3, 1);\n\n  while (1) {\n    BSP_TS_GetState(&TS_State);\n    int btnState = BSP_PB_GetState(BUTTON_KEY);\n\n    if (TS_State.touchDetected) {\n      tapCount++;\n      int tx = TS_State.touchX[0];\n      int ty = TS_State.touchY[0];\n\n      _tftFillRect(20, 115, 280, 48, 0x18E3);\n      _tftPrint(28, 125, \"Touch: X=\", 0xFFFF, 0x18E3, 1);\n      _tftPrint(150, 125, \"Active\", 0x07E0, 0x18E3, 1);\n      _tftPrint(28, 142, \"Touch Detected on LCD!\", 0x07E0, 0x18E3, 1);\n      _tftFillCircle(tx / 2, ty / 2, 4, 0xFFE0);\n      HAL_Delay(80);\n    }\n\n    if (btnState) {\n      _tftFillRect(20, 115, 280, 48, 0x001F);\n      _tftPrint(28, 125, \"User Button B1 (PI11): PRESSED\", 0xFFFF, 0x001F, 1);\n      _tftPrint(28, 142, \"Onboard Tactile Switch Active\", 0x7E0, 0x001F, 1);\n      HAL_Delay(100);\n    }\n\n    HAL_Delay(20);\n  }\n}\n\nvoid SystemClock_Config(void) {}\n"
+  }
+}

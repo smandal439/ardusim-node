@@ -1,0 +1,24 @@
+{
+  "id": "lpc2148_rtc_clock",
+  "name": "LPC2148 RTC + VIC Clock",
+  "category": "LPC2148",
+  "icon": "🔌",
+  "desc": "LPC2148 SmartX Board - On-chip RTC clock with VIC Timer0 IRQ heartbeat on LED1 and Serial Monitor output",
+  "tags": [
+    "arm",
+    "lpc2148",
+    "rtc",
+    "vic",
+    "interrupt",
+    "serial"
+  ],
+  "circuit": {
+    "components": [
+      { "id": "b1", "type": "lpc2148", "x": 200, "y": 100 }
+    ],
+    "wires": []
+  },
+  "files": {
+    "sketch.c": "/*\n * LPC2148 SmartX Board - On-chip RTC + VIC Timer0 Interrupt\n * Uses VIC slot 0 for Timer0 (IRQ #4) to toggle LED1 every 500ms\n * and reads on-chip RTC SEC/MIN/HOUR registers every second.\n */\n\n#include <LPC214x.h>\n\nint ledState = 0;\n\n__irq void Timer0_ISR(void) {\n    T0IR = 0x01;\n    ledState = !ledState;\n    if (ledState) IO0SET = (1 << 12);\n    else IO0CLR = (1 << 12);\n    VICVectAddr = 0;\n}\n\nvoid uart0_tx(char c) {\n    while (!(U0LSR & 0x20));\n    U0THR = c;\n}\n\nvoid uart0_print2(int n) {\n    uart0_tx('0' + ((n / 10) % 10));\n    uart0_tx('0' + (n % 10));\n}\n\nint main(void) {\n    IO0DIR |= (1 << 12);\n    U0LCR = 0x83; U0DLL = 97; U0DLM = 0; U0LCR = 0x03;\n\n    // Initialize RTC to 12:00:00 and enable clock\n    CCR = 0x02;\n    HOUR = 12; MIN = 0; SEC = 0;\n    CCR = 0x01;\n\n    // Configure VIC Slot 0 for Timer0 (IRQ #4)\n    VICIntSelect &= ~(1 << 4);\n    VICVectAddr0 = (unsigned long)Timer0_ISR;\n    VICVectCntl0 = 0x20 | 4;\n    VICIntEnable = (1 << 4);\n\n    // Configure Timer0 for 500ms match interrupt\n    T0TCR = 0x02;\n    T0MR0 = 7500000;\n    T0MCR = 0x03;\n    T0TCR = 0x01;\n\n    while (1) {\n        uart0_print2(HOUR); uart0_tx(':');\n        uart0_print2(MIN); uart0_tx(':');\n        uart0_print2(SEC);\n        uart0_tx('\\r'); uart0_tx('\\n');\n        delay_ms(1000);\n    }\n}"
+  }
+}

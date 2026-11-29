@@ -1,0 +1,29 @@
+{
+  "id": "lpc2148_i2c_mpu6050",
+  "name": "LPC2148 I2C0 MPU6050 IMU",
+  "category": "LPC2148",
+  "icon": "🔌",
+  "desc": "LPC2148 SmartX Board - Hardware I2C0 master reads accelerometer X/Y/Z from an MPU6050 (0x68) and prints via UART0",
+  "tags": [
+    "arm",
+    "lpc2148",
+    "i2c",
+    "mpu6050",
+    "serial"
+  ],
+  "circuit": {
+    "components": [
+      { "id": "b1", "type": "lpc2148", "x": 150, "y": 100 },
+      { "id": "imu1", "type": "mpu6050", "x": 620, "y": 150 }
+    ],
+    "wires": [
+      { "id": "w1", "from": { "instId": "b1", "pinId": "VCC" }, "to": { "instId": "imu1", "pinId": "VCC" } },
+      { "id": "w2", "from": { "instId": "b1", "pinId": "GND1" }, "to": { "instId": "imu1", "pinId": "GND" } },
+      { "id": "w3", "from": { "instId": "b1", "pinId": "P0_2" }, "to": { "instId": "imu1", "pinId": "SCL" } },
+      { "id": "w4", "from": { "instId": "b1", "pinId": "P0_3" }, "to": { "instId": "imu1", "pinId": "SDA" } }
+    ]
+  },
+  "files": {
+    "sketch.c": "/*\n * LPC2148 SmartX Board - I2C0 Master + MPU6050\n * Reads ACCEL_XOUT/YOUT/ZOUT (0x3B..0x40) via I2C0 state machine.\n */\n\n#include <LPC214x.h>\n\nvoid uart0_tx(char c) {\n    while (!(U0LSR & 0x20));\n    U0THR = c;\n}\n\nvoid uart0_print(const char *s) {\n    int i = 0;\n    while (s[i]) uart0_tx(s[i++]);\n}\n\nvoid uart0_printInt(int n) {\n    char buf[12];\n    int i = 0;\n    if (n < 0) { uart0_tx('-'); n = -n; }\n    if (n == 0) { uart0_tx('0'); return; }\n    while (n > 0) { buf[i++] = '0' + (n % 10); n = (n / 10) | 0; }\n    while (i > 0) uart0_tx(buf[--i]);\n}\n\nvoid i2c0_start(void) {\n    I2C0CONCLR = 0x28;\n    I2C0CONSET = 0x60;            // I2EN + STA\n    while (!(I2C0CONSET & 0x08)); // Wait for SI\n}\n\nvoid i2c0_stop(void) {\n    I2C0CONSET = 0x10;            // STO\n    I2C0CONCLR = 0x08;            // Clear SI\n}\n\nvoid i2c0_write(unsigned char d) {\n    I2C0DAT = d;\n    I2C0CONCLR = 0x28;            // Clear STA & SI\n    while (!(I2C0CONSET & 0x08));\n}\n\nunsigned char i2c0_read(int ack) {\n    if (ack) I2C0CONSET = 0x04; else I2C0CONCLR = 0x04;\n    I2C0CONCLR = 0x08;\n    while (!(I2C0CONSET & 0x08));\n    return I2C0DAT;\n}\n\nint main(void) {\n    U0LCR = 0x83; U0DLL = 97; U0DLM = 0; U0LCR = 0x03;\n    I2C0SCLL = 75; I2C0SCLH = 75;\n    I2C0CONSET = 0x40;            // Enable I2C0\n    uart0_print(\"LPC2148 I2C0 MPU6050 Demo\\r\\n\");\n\n    while (1) {\n        i2c0_start();\n        i2c0_write(0x68 << 1);    // SLA+W\n        i2c0_write(0x3B);         // ACCEL_XOUT_H\n        i2c0_start();\n        i2c0_write((0x68 << 1) | 1); // SLA+R\n        int ax = (i2c0_read(1) << 8) | i2c0_read(1);\n        int ay = (i2c0_read(1) << 8) | i2c0_read(1);\n        int az = (i2c0_read(1) << 8) | i2c0_read(0);\n        i2c0_stop();\n        if (ax > 32767) ax -= 65536;\n        if (ay > 32767) ay -= 65536;\n        if (az > 32767) az -= 65536;\n        uart0_print(\"AX=\"); uart0_printInt(ax);\n        uart0_print(\" AY=\"); uart0_printInt(ay);\n        uart0_print(\" AZ=\"); uart0_printInt(az);\n        uart0_print(\"\\r\\n\");\n        delay_ms(500);\n    }\n}"
+  }
+}

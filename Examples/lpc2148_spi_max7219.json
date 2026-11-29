@@ -1,0 +1,30 @@
+{
+  "id": "lpc2148_spi_max7219",
+  "name": "LPC2148 SPI0 MAX7219 Matrix",
+  "category": "LPC2148",
+  "icon": "🔌",
+  "desc": "LPC2148 SmartX Board - Hardware SPI0 (SCK0/MOSI0/SSEL0) drives an 8x8 MAX7219 LED matrix",
+  "tags": [
+    "arm",
+    "lpc2148",
+    "spi",
+    "max7219",
+    "matrix"
+  ],
+  "circuit": {
+    "components": [
+      { "id": "b1", "type": "lpc2148", "x": 150, "y": 100 },
+      { "id": "m1", "type": "max7219", "x": 620, "y": 150 }
+    ],
+    "wires": [
+      { "id": "w1", "from": { "instId": "b1", "pinId": "VBUS" }, "to": { "instId": "m1", "pinId": "VCC" } },
+      { "id": "w2", "from": { "instId": "b1", "pinId": "GND1" }, "to": { "instId": "m1", "pinId": "GND" } },
+      { "id": "w3", "from": { "instId": "b1", "pinId": "P0_9" }, "to": { "instId": "m1", "pinId": "DIN" } },
+      { "id": "w4", "from": { "instId": "b1", "pinId": "P0_10" }, "to": { "instId": "m1", "pinId": "CS" } },
+      { "id": "w5", "from": { "instId": "b1", "pinId": "P0_7" }, "to": { "instId": "m1", "pinId": "CLK" } }
+    ]
+  },
+  "files": {
+    "sketch.c": "/*\n * LPC2148 SmartX Board - SPI0 MAX7219 8x8 LED Matrix\n * P0.7=SCK0 -> CLK, P0.9=MOSI0 -> DIN, P0.10=GPIO CS -> CS\n */\n\n#include <LPC214x.h>\n\nunsigned char heart[8] = {0x18, 0x3C, 0x7E, 0xFF, 0xFF, 0x7E, 0x3C, 0x18};\n\nvoid spi0_init(void) {\n    PINSEL0 |= (1 << 14) | (1 << 16) | (1 << 18); // P0.7=SCK0, P0.8=MISO0, P0.9=MOSI0\n    IO0DIR |= (1 << 10);                          // P0.10 = CS output\n    IO0SET = (1 << 10);                           // CS HIGH\n    S0SPCCR = 8;                                  // SPI clock divider\n    S0SPCR = 0x20;                                // Master mode\n}\n\nvoid spi0_write(unsigned char data) {\n    S0SPDR = data;\n    while (!(S0SPSR & 0x80));\n}\n\nvoid max7219_cmd(unsigned char reg, unsigned char val) {\n    IO0CLR = (1 << 10);\n    spi0_write(reg);\n    spi0_write(val);\n    IO0SET = (1 << 10);\n}\n\nint main(void) {\n    spi0_init();\n    max7219_cmd(0x0B, 0x07); // Scan all 8 rows\n    max7219_cmd(0x09, 0x00); // No decode\n    max7219_cmd(0x0A, 0x0F); // Max brightness\n    max7219_cmd(0x0C, 0x01); // Normal operation\n    max7219_cmd(0x0F, 0x00); // Display test off\n\n    while (1) {\n        for (int r = 0; r < 8; r++) max7219_cmd(r + 1, heart[r]);\n        delay_ms(500);\n        for (int r = 0; r < 8; r++) max7219_cmd(r + 1, 0x00);\n        delay_ms(300);\n    }\n}"
+  }
+}

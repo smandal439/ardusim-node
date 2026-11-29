@@ -1,0 +1,238 @@
+{
+  "id": "half_wave_rectifier",
+  "name": "half wave rectifier",
+  "icon": "🔧",
+  "desc": "A custom half wave rectifier circuit example.",
+  "tags": [
+    "hwr.rectifier",
+    "diode",
+    "half wave rectifier"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "comp_1794818585316_vgf1k",
+        "type": "diode_1n4007",
+        "x": 400,
+        "y": 90,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "comp_1794818638836_gnpsv",
+        "type": "resistor",
+        "x": 445,
+        "y": 225,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω",
+          "labelOffsetX": -45,
+          "labelOffsetY": 45
+        }
+      },
+      {
+        "id": "comp_1794818659114_sqaai",
+        "type": "func_gen",
+        "x": -90,
+        "y": 5,
+        "rotation": 0,
+        "props": {
+          "powered": 1,
+          "ch1_en": 1,
+          "ch1_wave": "sine",
+          "ch1_pattern": "1110010",
+          "ch1_freq": 50,
+          "ch1_amp": 7,
+          "ch1_offset": 0,
+          "ch1_phase": 0,
+          "ch1_duty": 50,
+          "ch1_mod": "none",
+          "ch1_mod_freq": 10,
+          "ch1_mod_depth": 50,
+          "ch2_en": 1,
+          "ch2_wave": "square",
+          "ch2_pattern": "1110010",
+          "ch2_freq": 880,
+          "ch2_amp": 3,
+          "ch2_offset": 0,
+          "ch2_phase": 90,
+          "ch2_duty": 50,
+          "ch2_mod": "none",
+          "ch2_mod_freq": 10,
+          "ch2_mod_depth": 50,
+          "ch_sync": "off",
+          "load_imp": "highz",
+          "label": "Function Generator",
+          "labelColor": "#ffffff"
+        }
+      },
+      {
+        "id": "comp_1794818707781_tqn68",
+        "type": "dso_4ch",
+        "x": 625,
+        "y": -35,
+        "rotation": 0,
+        "props": {
+          "powered": 1,
+          "runStop": 1,
+          "singleTrigger": 0,
+          "autoSet": 0,
+          "timebase": 0.008119690466801008,
+          "trig_source": "ch1",
+          "trig_level": 2.4999996115806753,
+          "trig_mode": "auto",
+          "trig_slope": "rising",
+          "ch1_en": true,
+          "ch1_vdiv": 1.3,
+          "ch1_pos": -1.7000000000000002,
+          "ch1_coupling": "dc",
+          "ch1_probe": 1,
+          "ch2_en": true,
+          "ch2_vdiv": 2,
+          "ch2_pos": 0,
+          "ch2_coupling": "dc",
+          "ch2_probe": 1,
+          "math_op": "off",
+          "dsoMode": "scope"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "wire_1794818728561_ezkyf",
+        "from": {
+          "instId": "comp_1794818659114_sqaai",
+          "pinId": "ch1_out"
+        },
+        "to": {
+          "instId": "comp_1794818585316_vgf1k",
+          "pinId": "anode"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794818737415_c55x2",
+        "from": {
+          "instId": "comp_1794818659114_sqaai",
+          "pinId": "ch1_gnd"
+        },
+        "to": {
+          "instId": "comp_1794818638836_gnpsv",
+          "pinId": "p2"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 20,
+            "y": 360
+          },
+          {
+            "x": 455,
+            "y": 360
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794818743647_gvien",
+        "from": {
+          "instId": "comp_1794818585316_vgf1k",
+          "pinId": "cathode"
+        },
+        "to": {
+          "instId": "comp_1794818638836_gnpsv",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794818826729_1c0im",
+        "from": {
+          "instId": "comp_1794818638836_gnpsv",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "comp_1794818707781_tqn68",
+          "pinId": "ch1_in"
+        },
+        "color": "#fdd835",
+        "waypoints": [
+          {
+            "x": 455,
+            "y": 201
+          },
+          {
+            "x": 615,
+            "y": 201
+          },
+          {
+            "x": 615,
+            "y": 289
+          },
+          {
+            "x": 675,
+            "y": 289
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794818948920_z01iw",
+        "from": {
+          "instId": "comp_1794818707781_tqn68",
+          "pinId": "ch2_in"
+        },
+        "to": {
+          "instId": "comp_1794818659114_sqaai",
+          "pinId": "ch1_out"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1794819017817_d8r2r",
+        "from": {
+          "instId": "comp_1794818659114_sqaai",
+          "pinId": "ch1_gnd"
+        },
+        "to": {
+          "instId": "comp_1794818707781_tqn68",
+          "pinId": "gnd"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ],
+    "annotations": [],
+    "plcProgram": {
+      "mode": "code",
+      "rungs": [
+        {
+          "output": "Q0_0",
+          "elements": [
+            {
+              "type": "NO",
+              "input": "I0_0"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "files": {
+    "sketch.ino": "void setup() {\n\n}\n\nvoid loop() {\n\n}"
+  }
+}

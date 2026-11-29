@@ -1,0 +1,82 @@
+{
+  "id": "lpc2148_dac_sine",
+  "name": "DAC Sine Wave",
+  "category": "LPC2148",
+  "description": "Generate a 0-3.3V sine wave on the DAC output pin (P0.25/AOUT) and display it on the DSO",
+  "desc": "Generate a 0-3.3V sine wave on the DAC output pin (P0.25/AOUT) and display it on the DSO",
+  "image": "lpc2148",
+  "icon": "🔌",
+  "tags": [
+    "arm",
+    "lpc2148",
+    "dac",
+    "analog",
+    "dso"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "lpc2148",
+        "x": 120,
+        "y": 100
+      },
+      {
+        "id": "dso1",
+        "type": "dso_4ch",
+        "x": 620,
+        "y": 100,
+        "props": {
+          "powered": 1,
+          "runStop": 1,
+          "singleTrigger": 0,
+          "autoSet": 0,
+          "timebase": 0.005,
+          "trig_source": "ch1",
+          "trig_level": 1.65,
+          "trig_mode": "auto",
+          "trig_slope": "rising",
+          "ch1_en": true,
+          "ch1_vdiv": 1,
+          "ch1_pos": -1.65,
+          "ch1_coupling": "dc",
+          "ch1_probe": 1,
+          "ch2_en": false,
+          "ch2_vdiv": 2,
+          "ch2_pos": 0,
+          "ch2_coupling": "dc",
+          "ch2_probe": 1,
+          "math_op": "off",
+          "dsoMode": "scope"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w_dac_dso",
+        "from": {
+          "instId": "b1",
+          "pinId": "P0_25"
+        },
+        "to": {
+          "instId": "dso1",
+          "pinId": "ch1_in"
+        }
+      },
+      {
+        "id": "w_gnd_dso",
+        "from": {
+          "instId": "b1",
+          "pinId": "GND1"
+        },
+        "to": {
+          "instId": "dso1",
+          "pinId": "gnd"
+        }
+      }
+    ]
+  },
+  "files": {
+    "sketch.c": "/*\n * LPC2148 SmartX Board - DAC Sine Wave\n * Generates a 0V - 3.3V sine wave on P0.25 (AOUT) using the 10-bit DAC.\n * Displayed on the Digital Storage Oscilloscope (DSO CH1).\n */\n\n#include <LPC214x.h>\n#include <math.h>\n\nint main(void) {\n    PINSEL1 = (PINSEL1 & ~(3 << 18)) | (2 << 18); // Select AOUT (DAC) on P0.25\n    float phase = 0.0;\n    while (1) {\n        int val = round(512 + 511 * sin(phase));\n        DACR = (val & 0x3FF) << 6;                // Write 10-bit DAC value (0..1023)\n        phase += 0.15;\n        if (phase > 6.283185) phase -= 6.283185;\n        delay_ms(1);\n    }\n}"
+  }
+}

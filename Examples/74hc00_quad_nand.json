@@ -1,0 +1,219 @@
+{
+  "id": "74hc00_quad_nand",
+  "name": "74HC00 Quad NAND Gate",
+  "icon": "⮗",
+  "desc": "Interactive test of the 74HC00 Quad 2-Input NAND gate using Logic Input Tags and Output Tags.",
+  "tags": [
+    "74HC00",
+    "NAND",
+    "digital IC",
+    "logic gate",
+    "logic tags"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "ic_1795184770377_2001",
+        "type": "ic_74hc00",
+        "x": 400,
+        "y": 260,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "pwr5v_1795184770377_2002",
+        "type": "power_5v",
+        "x": 300,
+        "y": 210,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "gnd_1795184770377_2003",
+        "type": "power_gnd",
+        "x": 300,
+        "y": 330,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "in_tag_1795184770378_2006",
+        "type": "logic_level_in",
+        "x": 384,
+        "y": 335,
+        "rotation": 0,
+        "props": {
+          "level": 1
+        }
+      },
+      {
+        "id": "in_tag_1795184770378_2008",
+        "type": "logic_level_in",
+        "x": 401,
+        "y": 370,
+        "rotation": 0,
+        "props": {
+          "level": 1
+        }
+      },
+      {
+        "id": "in_tag_1795184770378_2010",
+        "type": "logic_level_in",
+        "x": 435,
+        "y": 405,
+        "rotation": 0,
+        "props": {
+          "level": 1
+        }
+      },
+      {
+        "id": "in_tag_1795184770378_2012",
+        "type": "logic_level_in",
+        "x": 452,
+        "y": 335,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "out_tag_1795184770379_2014",
+        "type": "logic_level_out",
+        "x": 418,
+        "y": 370,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "out_tag_1795184770379_2016",
+        "type": "logic_level_out",
+        "x": 469,
+        "y": 405,
+        "rotation": 0,
+        "props": {}
+      }
+    ],
+    "wires": [
+      {
+        "id": "wire_1795184770377_2004",
+        "from": {
+          "instId": "pwr5v_1795184770377_2002",
+          "pinId": "vcc"
+        },
+        "to": {
+          "instId": "ic_1795184770377_2001",
+          "pinId": "VCC"
+        },
+        "color": "#e74c3c",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770377_2005",
+        "from": {
+          "instId": "gnd_1795184770377_2003",
+          "pinId": "gnd"
+        },
+        "to": {
+          "instId": "ic_1795184770377_2001",
+          "pinId": "GND"
+        },
+        "color": "#2c3e50",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770378_2007",
+        "from": {
+          "instId": "in_tag_1795184770378_2006",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770377_2001",
+          "pinId": "A1"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770378_2009",
+        "from": {
+          "instId": "in_tag_1795184770378_2008",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770377_2001",
+          "pinId": "B1"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770378_2011",
+        "from": {
+          "instId": "in_tag_1795184770378_2010",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770377_2001",
+          "pinId": "A2"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770378_2013",
+        "from": {
+          "instId": "in_tag_1795184770378_2012",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770377_2001",
+          "pinId": "B2"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770379_2015",
+        "from": {
+          "instId": "ic_1795184770377_2001",
+          "pinId": "Y1"
+        },
+        "to": {
+          "instId": "out_tag_1795184770379_2014",
+          "pinId": "in"
+        },
+        "color": "#2980b9",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770379_2017",
+        "from": {
+          "instId": "ic_1795184770377_2001",
+          "pinId": "Y2"
+        },
+        "to": {
+          "instId": "out_tag_1795184770379_2016",
+          "pinId": "in"
+        },
+        "color": "#2980b9",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ]
+  }
+}

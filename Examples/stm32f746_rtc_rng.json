@@ -1,0 +1,27 @@
+{
+  "id": "stm32f746_rtc_rng",
+  "name": "STM32 Hardware RTC & RNG",
+  "icon": "⏱️",
+  "desc": "STM32F746G-DISCO — Hardware RTC calendar clock and True Random Number Generator (RNG) with CRC-32",
+  "tags": [
+    "stm32",
+    "rtc",
+    "rng",
+    "crc",
+    "display"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "stm32f746_disco",
+        "x": 200,
+        "y": 80
+      }
+    ],
+    "wires": []
+  },
+  "files": {
+    "sketch.c": "#include \"stm32f7xx_hal.h\"\n#include <stdio.h>\n\nRTC_HandleTypeDef hrtc;\nRNG_HandleTypeDef hrng;\nCRC_HandleTypeDef hcrc;\nRTC_TimeTypeDef sTime = {0};\nRTC_DateTypeDef sDate = {0};\nuint32_t randVal = 0;\n\nint main(void) {\n  HAL_Init();\n  __HAL_RCC_RTC_ENABLE();\n  __HAL_RCC_RNG_CLK_ENABLE();\n  __HAL_RCC_CRC_CLK_ENABLE();\n\n  hrtc.Instance = RTC;\n  HAL_RTC_Init(&hrtc);\n  sTime.Hours = 12; sTime.Minutes = 30; sTime.Seconds = 0;\n  HAL_RTC_SetTime(&hrtc, &sTime, RTC_FORMAT_BIN);\n  sDate.Year = 26; sDate.Month = 11; sDate.Date = 27;\n  HAL_RTC_SetDate(&hrtc, &sDate, RTC_FORMAT_BIN);\n\n  hrng.Instance = RNG;\n  HAL_RNG_Init(&hrng);\n  hcrc.Instance = CRC;\n  HAL_CRC_Init(&hcrc);\n\n  _tftPower(1);\n  _tftFillScreen(0x0842);\n  _tftPrint(20, 15, \"STM32F746 RTC + RNG\", 0xFFFF, 0x0842, 2);\n\n  while (1) {\n    HAL_RTC_GetTime(&hrtc, &sTime, RTC_FORMAT_BIN);\n    HAL_RTC_GetDate(&hrtc, &sDate, RTC_FORMAT_BIN);\n    HAL_RNG_GenerateRandomNumber(&hrng, &randVal);\n\n    uint32_t dataBuf[2] = { randVal, sTime.Seconds };\n    uint32_t crc = HAL_CRC_Calculate(&hcrc, dataBuf, 2);\n\n    char line[64];\n    snprintf(line, sizeof(line), \"Time: %02d:%02d:%02d  \", sTime.Hours, sTime.Minutes, sTime.Seconds);\n    _tftPrint(20, 60, line, 0x07E0, 0x0842, 2);\n    snprintf(line, sizeof(line), \"RNG: 0x%08X\", randVal);\n    _tftPrint(20, 100, line, 0xFFE0, 0x0842, 2);\n    snprintf(line, sizeof(line), \"CRC: 0x%08X\", crc);\n    _tftPrint(20, 135, line, 0xFFFF, 0x0842, 1);\n\n    printf(\"%02d:%02d:%02d | RNG=0x%08X | CRC=0x%08X\\r\\n\", sTime.Hours, sTime.Minutes, sTime.Seconds, randVal, crc);\n    HAL_Delay(1000);\n  }\n}\n"
+  }
+}

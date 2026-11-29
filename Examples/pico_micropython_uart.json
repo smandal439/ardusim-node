@@ -1,0 +1,52 @@
+{
+  "id": "pico_micropython_uart",
+  "name": "Pico MicroPython UART Serial Communication",
+  "icon": "🔄",
+  "desc": "Bidirectional serial UART communication on Raspberry Pi Pico using MicroPython (machine.UART and machine.Pin) with hardware loopback and Serial Monitor integration.",
+  "tags": [
+    "intermediate",
+    "serial",
+    "uart",
+    "pico",
+    "micropython",
+    "python",
+    "communication",
+    "raspberry pi pico",
+    "pico2w"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "pico2w",
+        "x": 260,
+        "y": 100,
+        "width": 130,
+        "height": 280,
+        "props": {
+          "label": "Pico 2 W"
+        },
+        "runtimeState": {},
+        "selected": false,
+        "rotation": 0
+      }
+    ],
+    "wires": [
+      {
+        "from": {
+          "instId": "b1",
+          "pinId": "GP0"
+        },
+        "to": {
+          "instId": "b1",
+          "pinId": "GP1"
+        },
+        "color": "#00e676"
+      }
+    ]
+  },
+  "files": {
+    "main.py": "import time\nfrom machine import UART, Pin\n\n# Initialize UART0 at 9600 baud (TX=GP0, RX=GP1)\n# With GP0 wired to GP1 on canvas, transmitted data is looped back!\nuart = UART(0, baudrate=9600, tx=Pin(0), rx=Pin(1))\n\nprint(\"=== Raspberry Pi Pico MicroPython UART Communication ===\")\nprint(\"UART0 initialized at 9600 baud on TX=GP0, RX=GP1.\")\nprint(\"Transmitting messages and listening for serial echo...\\n\")\n\n# Send initial greeting over UART\nuart.write(\"Hello from Pico UART!\\n\")\n\nmsg_count = 0\n\nwhile True:\n    # Check if any characters have arrived in the RX buffer\n    if uart.any():\n        line = uart.readline()\n        if line:\n            text = line.decode('utf-8').strip()\n            print(f\"[UART RX] Received: {text}\")\n            # Echo back once (ignore if already an echo to avoid infinite loopback)\n            if not text.startswith(\"Echo ->\"):\n                uart.write(f\"Echo -> {text}\\n\")\n\n    msg_count += 1\n    if msg_count % 6 == 0:\n        heartbeat = f\"Pico Heartbeat #{msg_count // 6}\\n\"\n        print(f\"[UART TX] Sending: {heartbeat.strip()}\")\n        uart.write(heartbeat)\n\n    time.sleep(0.5)\n"
+  },
+  "code": "import time\nfrom machine import UART, Pin\n\n# Initialize UART0 at 9600 baud (TX=GP0, RX=GP1)\n# With GP0 wired to GP1 on canvas, transmitted data is looped back!\nuart = UART(0, baudrate=9600, tx=Pin(0), rx=Pin(1))\n\nprint(\"=== Raspberry Pi Pico MicroPython UART Communication ===\")\nprint(\"UART0 initialized at 9600 baud on TX=GP0, RX=GP1.\")\nprint(\"Transmitting messages and listening for serial echo...\\n\")\n\n# Send initial greeting over UART\nuart.write(\"Hello from Pico UART!\\n\")\n\nmsg_count = 0\n\nwhile True:\n    # Check if any characters have arrived in the RX buffer\n    if uart.any():\n        line = uart.readline()\n        if line:\n            text = line.decode('utf-8').strip()\n            print(f\"[UART RX] Received: {text}\")\n            # Echo back once (ignore if already an echo to avoid infinite loopback)\n            if not text.startswith(\"Echo ->\"):\n                uart.write(f\"Echo -> {text}\\n\")\n\n    msg_count += 1\n    if msg_count % 6 == 0:\n        heartbeat = f\"Pico Heartbeat #{msg_count // 6}\\n\"\n        print(f\"[UART TX] Sending: {heartbeat.strip()}\")\n        uart.write(heartbeat)\n\n    time.sleep(0.5)\n"
+}

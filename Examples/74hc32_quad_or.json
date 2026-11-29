@@ -1,0 +1,219 @@
+{
+  "id": "74hc32_quad_or",
+  "name": "74HC32 Quad OR Gate",
+  "icon": "⮗",
+  "desc": "Interactive test of the 74HC32 Quad 2-Input OR gate using Logic Input and Output Tags.",
+  "tags": [
+    "74HC32",
+    "OR",
+    "digital IC",
+    "logic gate",
+    "logic tags"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "ic_1795184770466_2086",
+        "type": "ic_74hc32",
+        "x": 400,
+        "y": 260,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "pwr5v_1795184770466_2087",
+        "type": "power_5v",
+        "x": 300,
+        "y": 210,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "gnd_1795184770466_2088",
+        "type": "power_gnd",
+        "x": 300,
+        "y": 330,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "in_tag_1795184770466_2091",
+        "type": "logic_level_in",
+        "x": 384,
+        "y": 335,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "in_tag_1795184770466_2093",
+        "type": "logic_level_in",
+        "x": 401,
+        "y": 370,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "in_tag_1795184770466_2095",
+        "type": "logic_level_in",
+        "x": 435,
+        "y": 405,
+        "rotation": 0,
+        "props": {
+          "level": 1
+        }
+      },
+      {
+        "id": "in_tag_1795184770466_2097",
+        "type": "logic_level_in",
+        "x": 452,
+        "y": 335,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "out_tag_1795184770466_2099",
+        "type": "logic_level_out",
+        "x": 418,
+        "y": 370,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "out_tag_1795184770466_2101",
+        "type": "logic_level_out",
+        "x": 469,
+        "y": 405,
+        "rotation": 0,
+        "props": {}
+      }
+    ],
+    "wires": [
+      {
+        "id": "wire_1795184770466_2089",
+        "from": {
+          "instId": "pwr5v_1795184770466_2087",
+          "pinId": "vcc"
+        },
+        "to": {
+          "instId": "ic_1795184770466_2086",
+          "pinId": "VCC"
+        },
+        "color": "#e74c3c",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770466_2090",
+        "from": {
+          "instId": "gnd_1795184770466_2088",
+          "pinId": "gnd"
+        },
+        "to": {
+          "instId": "ic_1795184770466_2086",
+          "pinId": "GND"
+        },
+        "color": "#2c3e50",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770466_2092",
+        "from": {
+          "instId": "in_tag_1795184770466_2091",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770466_2086",
+          "pinId": "A1"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770466_2094",
+        "from": {
+          "instId": "in_tag_1795184770466_2093",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770466_2086",
+          "pinId": "B1"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770466_2096",
+        "from": {
+          "instId": "in_tag_1795184770466_2095",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770466_2086",
+          "pinId": "A2"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770466_2098",
+        "from": {
+          "instId": "in_tag_1795184770466_2097",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770466_2086",
+          "pinId": "B2"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770466_2100",
+        "from": {
+          "instId": "ic_1795184770466_2086",
+          "pinId": "Y1"
+        },
+        "to": {
+          "instId": "out_tag_1795184770466_2099",
+          "pinId": "in"
+        },
+        "color": "#2980b9",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770466_2102",
+        "from": {
+          "instId": "ic_1795184770466_2086",
+          "pinId": "Y2"
+        },
+        "to": {
+          "instId": "out_tag_1795184770466_2101",
+          "pinId": "in"
+        },
+        "color": "#2980b9",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ]
+  }
+}

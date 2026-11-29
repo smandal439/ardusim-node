@@ -1,0 +1,107 @@
+{
+  "id": "pulse_heartbeat_sensor",
+  "name": "Heartbeat / Pulse Sensor (PPG BPM)",
+  "icon": "💓",
+  "desc": "Read a real-time optical PPG heartbeat waveform from the Pulse Sensor on A0, detect R-peak beats, blink an LED in sync with the pulse, and compute live BPM.",
+  "tags": [
+    "sensor",
+    "heartbeat",
+    "pulse",
+    "bpm",
+    "ppg",
+    "biometric",
+    "arduino"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 200,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "ps1",
+        "type": "pulse_sensor",
+        "x": 490,
+        "y": 100,
+        "rotation": 0,
+        "props": {
+          "bpm": 72,
+          "finger": 1
+        }
+      },
+      {
+        "id": "led1",
+        "type": "led",
+        "x": 510,
+        "y": 240,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        }
+      },
+      {
+        "id": "r1",
+        "type": "resistor",
+        "x": 510,
+        "y": 310,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": { "instId": "b1", "pinId": "5V" },
+        "to": { "instId": "ps1", "pinId": "VCC" },
+        "color": "#cc0000",
+        "waypoints": []
+      },
+      {
+        "id": "w2",
+        "from": { "instId": "ps1", "pinId": "GND" },
+        "to": { "instId": "b1", "pinId": "GND1" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w3",
+        "from": { "instId": "ps1", "pinId": "SIG" },
+        "to": { "instId": "b1", "pinId": "A0" },
+        "color": "#ff4081",
+        "waypoints": []
+      },
+      {
+        "id": "w4",
+        "from": { "instId": "b1", "pinId": "D13" },
+        "to": { "instId": "led1", "pinId": "anode" },
+        "color": "#ff3333",
+        "waypoints": []
+      },
+      {
+        "id": "w5",
+        "from": { "instId": "led1", "pinId": "cathode" },
+        "to": { "instId": "r1", "pinId": "p1" },
+        "color": "#777777",
+        "waypoints": []
+      },
+      {
+        "id": "w6",
+        "from": { "instId": "r1", "pinId": "p2" },
+        "to": { "instId": "b1", "pinId": "GND2" },
+        "color": "#333333",
+        "waypoints": []
+      }
+    ]
+  },
+  "code": "/*\n * Heartbeat / Pulse Sensor (PPG Beat Detector & BPM Monitor)\n *\n * Wiring:\n *   Pulse Sensor VCC -> 5V, GND -> GND, SIG -> A0\n *   Pulse LED        -> D13 (via 220 Ohm resistor)\n *\n * Adjust the BPM slider or toggle Finger on the Pulse Sensor module.\n */\n\nconst int PULSE_PIN = A0;\nconst int LED_PIN = 13;\nconst int THRESHOLD = 620;\n\nbool pulseActive = false;\nunsigned long lastBeatMs = 0;\nint currentBpm = 0;\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(LED_PIN, OUTPUT);\n  Serial.println(\"Pulse Sensor Heartbeat Monitor Started\");\n}\n\nvoid loop() {\n  int signal = analogRead(PULSE_PIN);\n  unsigned long now = millis();\n\n  if (signal > THRESHOLD && !pulseActive) {\n    pulseActive = true;\n    digitalWrite(LED_PIN, HIGH);\n    if (lastBeatMs > 0) {\n      unsigned long ibi = now - lastBeatMs;\n      if (ibi > 250 && ibi < 2000) {\n        currentBpm = 60000 / ibi;\n        Serial.print(\"Beat! BPM: \");\n        Serial.print(currentBpm);\n        Serial.print(\" | Signal: \");\n        Serial.println(signal);\n      }\n    }\n    lastBeatMs = now;\n  } else if (signal <= THRESHOLD - 40 && pulseActive) {\n    pulseActive = false;\n    digitalWrite(LED_PIN, LOW);\n  }\n\n  delay(20);\n}"
+}

@@ -1,0 +1,220 @@
+{
+  "id": "cd4066_quad_bilateral_switch",
+  "name": "CD4066 Quad Bilateral Switch",
+  "icon": "⮗",
+  "desc": "Interactive test of the CD4066 Quad Bilateral Transmission Switch with digital control inputs.",
+  "tags": [
+    "CD4066",
+    "4066",
+    "switch",
+    "bilateral switch",
+    "transmission gate",
+    "logic tags"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "ic_1795184770527_2521",
+        "type": "cd4066",
+        "x": 400,
+        "y": 260,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "pwr5v_1795184770527_2522",
+        "type": "power_5v",
+        "x": 300,
+        "y": 210,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "gnd_1795184770527_2523",
+        "type": "power_gnd",
+        "x": 300,
+        "y": 330,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "in_tag_1795184770527_2526",
+        "type": "logic_level_in",
+        "x": 401,
+        "y": 195,
+        "rotation": 0,
+        "props": {
+          "level": 1
+        }
+      },
+      {
+        "id": "in_tag_1795184770527_2528",
+        "type": "logic_level_in",
+        "x": 384,
+        "y": 370,
+        "rotation": 0,
+        "props": {
+          "level": 1
+        }
+      },
+      {
+        "id": "in_tag_1795184770527_2530",
+        "type": "logic_level_in",
+        "x": 452,
+        "y": 405,
+        "rotation": 0,
+        "props": {
+          "level": 0
+        }
+      },
+      {
+        "id": "in_tag_1795184770527_2532",
+        "type": "logic_level_in",
+        "x": 435,
+        "y": 335,
+        "rotation": 0,
+        "props": {
+          "level": 1
+        }
+      },
+      {
+        "id": "out_tag_1795184770527_2534",
+        "type": "logic_level_out",
+        "x": 401,
+        "y": 370,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "out_tag_1795184770527_2536",
+        "type": "logic_level_out",
+        "x": 418,
+        "y": 405,
+        "rotation": 0,
+        "props": {}
+      }
+    ],
+    "wires": [
+      {
+        "id": "wire_1795184770527_2524",
+        "from": {
+          "instId": "pwr5v_1795184770527_2522",
+          "pinId": "vcc"
+        },
+        "to": {
+          "instId": "ic_1795184770527_2521",
+          "pinId": "VCC"
+        },
+        "color": "#e74c3c",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770527_2525",
+        "from": {
+          "instId": "gnd_1795184770527_2523",
+          "pinId": "gnd"
+        },
+        "to": {
+          "instId": "ic_1795184770527_2521",
+          "pinId": "GND"
+        },
+        "color": "#2c3e50",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770527_2527",
+        "from": {
+          "instId": "in_tag_1795184770527_2526",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770527_2521",
+          "pinId": "CTL1"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770527_2529",
+        "from": {
+          "instId": "in_tag_1795184770527_2528",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770527_2521",
+          "pinId": "SIG1A"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770527_2531",
+        "from": {
+          "instId": "in_tag_1795184770527_2530",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770527_2521",
+          "pinId": "CTL2"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770527_2533",
+        "from": {
+          "instId": "in_tag_1795184770527_2532",
+          "pinId": "out"
+        },
+        "to": {
+          "instId": "ic_1795184770527_2521",
+          "pinId": "SIG2A"
+        },
+        "color": "#27ae60",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770527_2535",
+        "from": {
+          "instId": "ic_1795184770527_2521",
+          "pinId": "SIG1B"
+        },
+        "to": {
+          "instId": "out_tag_1795184770527_2534",
+          "pinId": "in"
+        },
+        "color": "#2980b9",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1795184770527_2537",
+        "from": {
+          "instId": "ic_1795184770527_2521",
+          "pinId": "SIG2B"
+        },
+        "to": {
+          "instId": "out_tag_1795184770527_2536",
+          "pinId": "in"
+        },
+        "color": "#2980b9",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "id": "8051_adc0804_voltmeter",
+  "name": "8051 ADC0804 Voltmeter",
+  "icon": "📊",
+  "desc": "Intel 8051 interfaces with an ADC0804 8-bit parallel ADC using /WR, /RD, and /INTR handshaking to digitize a potentiometer voltage (0–5V) and display the 8-bit binary value on an 8-LED array.",
+  "tags": [
+    "8051",
+    "adc0804",
+    "adc",
+    "parallel",
+    "assembly"
+  ],
+  "circuit": {
+    "components": [
+      { "id": "u_8051", "type": "intel_8051", "x": 60, "y": 110, "rotation": 0, "props": { "label": "8051" } },
+      { "id": "u_adc", "type": "ic_adc0804", "x": 510, "y": 170, "rotation": 0, "props": { "mode": "auto", "vIn": 2.5 } },
+      { "id": "pot1", "type": "potentiometer", "x": 540, "y": 310, "rotation": 0, "props": { "value": 512, "maxValue": 1023, "resistance": 10, "unit": "kΩ" } },
+      { "id": "leds", "type": "multi_led_array", "x": 740, "y": 180, "rotation": 0, "props": { "label": "ADC OUT" } }
+    ],
+    "wires": [
+      { "id": "w_vcc_adc", "from": { "instId": "u_8051", "pinId": "VCC" }, "to": { "instId": "u_adc", "pinId": "VCC" } },
+      { "id": "w_agnd", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "u_adc", "pinId": "AGND" } },
+      { "id": "w_dgnd", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "u_adc", "pinId": "DGND" } },
+      { "id": "w_vinn", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "u_adc", "pinId": "VINN" } },
+      { "id": "w_cs", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "u_adc", "pinId": "CS" } },
+      { "id": "w_pot_v", "from": { "instId": "u_8051", "pinId": "VCC" }, "to": { "instId": "pot1", "pinId": "vcc" } },
+      { "id": "w_pot_g", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "pot1", "pinId": "gnd" } },
+      { "id": "w_pot_w", "from": { "instId": "pot1", "pinId": "wiper" }, "to": { "instId": "u_adc", "pinId": "VINP" } },
+      { "id": "w_wr", "from": { "instId": "u_8051", "pinId": "P3.6" }, "to": { "instId": "u_adc", "pinId": "WR" } },
+      { "id": "w_rd", "from": { "instId": "u_8051", "pinId": "P3.7" }, "to": { "instId": "u_adc", "pinId": "RD" } },
+      { "id": "w_intr", "from": { "instId": "u_adc", "pinId": "INTR" }, "to": { "instId": "u_8051", "pinId": "P3.2" } },
+      { "id": "w_db0", "from": { "instId": "u_adc", "pinId": "DB0" }, "to": { "instId": "u_8051", "pinId": "P1.0" } },
+      { "id": "w_db1", "from": { "instId": "u_adc", "pinId": "DB1" }, "to": { "instId": "u_8051", "pinId": "P1.1" } },
+      { "id": "w_db2", "from": { "instId": "u_adc", "pinId": "DB2" }, "to": { "instId": "u_8051", "pinId": "P1.2" } },
+      { "id": "w_db3", "from": { "instId": "u_adc", "pinId": "DB3" }, "to": { "instId": "u_8051", "pinId": "P1.3" } },
+      { "id": "w_db4", "from": { "instId": "u_adc", "pinId": "DB4" }, "to": { "instId": "u_8051", "pinId": "P1.4" } },
+      { "id": "w_db5", "from": { "instId": "u_adc", "pinId": "DB5" }, "to": { "instId": "u_8051", "pinId": "P1.5" } },
+      { "id": "w_db6", "from": { "instId": "u_adc", "pinId": "DB6" }, "to": { "instId": "u_8051", "pinId": "P1.6" } },
+      { "id": "w_db7", "from": { "instId": "u_adc", "pinId": "DB7" }, "to": { "instId": "u_8051", "pinId": "P1.7" } },
+      { "id": "w_l1", "from": { "instId": "u_8051", "pinId": "P2.0" }, "to": { "instId": "leds", "pinId": "l1" } },
+      { "id": "w_l2", "from": { "instId": "u_8051", "pinId": "P2.1" }, "to": { "instId": "leds", "pinId": "l2" } },
+      { "id": "w_l3", "from": { "instId": "u_8051", "pinId": "P2.2" }, "to": { "instId": "leds", "pinId": "l3" } },
+      { "id": "w_l4", "from": { "instId": "u_8051", "pinId": "P2.3" }, "to": { "instId": "leds", "pinId": "l4" } },
+      { "id": "w_l5", "from": { "instId": "u_8051", "pinId": "P2.4" }, "to": { "instId": "leds", "pinId": "l5" } },
+      { "id": "w_l6", "from": { "instId": "u_8051", "pinId": "P2.5" }, "to": { "instId": "leds", "pinId": "l6" } },
+      { "id": "w_l7", "from": { "instId": "u_8051", "pinId": "P2.6" }, "to": { "instId": "leds", "pinId": "l7" } },
+      { "id": "w_l8", "from": { "instId": "u_8051", "pinId": "P2.7" }, "to": { "instId": "leds", "pinId": "l8" } },
+      { "id": "w_lgnd", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "leds", "pinId": "gnd" } }
+    ]
+  },
+  "files": {
+    "sketch.asm": "; ---------------------------------------------------------------\n; Intel 8051 + ADC0804 8-bit Analog-to-Digital Converter\n;\n;   ADC0804 DB0-DB7 -> 8051 P1.0-P1.7\n;   ADC0804 /WR     <- 8051 P3.6\n;   ADC0804 /RD     <- 8051 P3.7\n;   ADC0804 /INTR   -> 8051 P3.2\n;   8051 P2.0-P2.7  -> 8-LED Array\n; ---------------------------------------------------------------\n\n        ORG 0000H\n        MOV P1, #0FFH     ; Configure Port 1 as input\n        SETB P3.2         ; /INTR input\n        SETB P3.6         ; /WR idle HIGH\n        SETB P3.7         ; /RD idle HIGH\n\nLOOP:   CLR P3.6          ; Pulse /WR LOW -> HIGH to start conversion\n        SETB P3.6\nWAIT:   JB P3.2, WAIT     ; Wait until /INTR goes LOW (EOC)\n        CLR P3.7          ; Assert /RD LOW to read DB0..DB7\n        MOV A, P1         ; Read 8-bit digitized sample\n        MOV P2, A         ; Output binary reading to LED array\n        SETB P3.7         ; Release /RD HIGH\n        ACALL DELAY\n        SJMP LOOP\n\nDELAY:  MOV R2, #40H\nDLY1:   DJNZ R2, DLY1\n        RET\n\n        END\n"
+  }
+}

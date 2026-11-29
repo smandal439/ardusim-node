@@ -1,0 +1,41 @@
+{
+  "id": "teensy41_sd_datalogger",
+  "name": "Teensy 4.1 Onboard MicroSD Datalogger",
+  "icon": "💾",
+  "desc": "High-speed sensor datalogger demonstrating the onboard MicroSD card socket on the Teensy 4.1 using SD.begin(BUILTIN_SDCARD).",
+  "tags": ["storage", "sd", "teensy", "teensy41", "analog", "intermediate"],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "teensy41",
+        "x": 240,
+        "y": 80,
+        "width": 140,
+        "height": 350,
+        "props": { "label": "Teensy 4.1", "cardInserted": 1 },
+        "runtimeState": { "uploadedFiles": {} },
+        "selected": false,
+        "rotation": 0
+      },
+      {
+        "id": "pot1",
+        "type": "potentiometer",
+        "x": 70,
+        "y": 140,
+        "width": 40,
+        "height": 60,
+        "props": { "value": 650, "maxValue": 1023, "label": "Sensor" },
+        "runtimeState": { "value": 650 },
+        "selected": false,
+        "rotation": 0
+      }
+    ],
+    "wires": [
+      { "id": "w1", "from": { "instId": "b1", "pinId": "3V3_1" }, "to": { "instId": "pot1", "pinId": "p1" }, "color": "#ff3333", "waypoints": [] },
+      { "id": "w2", "from": { "instId": "pot1", "pinId": "p3" }, "to": { "instId": "b1", "pinId": "GND1" }, "color": "#111111", "waypoints": [] },
+      { "id": "w3", "from": { "instId": "pot1", "pinId": "p2" }, "to": { "instId": "b1", "pinId": "14" }, "color": "#00e5ff", "waypoints": [] }
+    ]
+  },
+  "code": "/*\n * Teensy 4.1 — Onboard MicroSD Datalogger\n * PJRC Teensy 4.1 (ARM Cortex-M7 @ 600 MHz)\n * Demonstrates high-speed logging using SD.begin(BUILTIN_SDCARD)\n */\n\n#include <SD.h>\n#include <SPI.h>\n\nconst int sensorPin = 14; // A0 on Teensy 4.1\nconst int ledPin = 13;    // Built-in amber LED\n\nvoid setup() {\n  pinMode(ledPin, OUTPUT);\n  Serial.begin(115200);\n  delay(200);\n\n  Serial.println(\"==========================================\");\n  Serial.println(\"Teensy 4.1 Onboard MicroSD Datalogger\");\n  Serial.println(\"==========================================\");\n\n  // Initialize onboard MicroSD card using standard BUILTIN_SDCARD constant\n  Serial.print(\"Initializing onboard MicroSD card... \");\n  if (!SD.begin(BUILTIN_SDCARD)) {\n    Serial.println(\"FAILED!\");\n    Serial.println(\"Card not present or initialization error.\");\n    return;\n  }\n  Serial.println(\"Card initialized successfully!\");\n\n  // Open datalog.txt for writing\n  File dataFile = SD.open(\"datalog.txt\", FILE_WRITE);\n  if (dataFile) {\n    dataFile.println(\"timestamp_ms,sensor_raw,voltage_v\");\n    Serial.println(\"Logging 5 sensor readings to datalog.txt...\");\n\n    for (int i = 1; i <= 5; i++) {\n      digitalWrite(ledPin, HIGH);\n      int raw = analogRead(sensorPin);\n      float voltage = (raw * 3.3) / 1023.0;\n      unsigned long ms = millis();\n\n      // Log to file\n      dataFile.print(ms);\n      dataFile.print(\",\");\n      dataFile.print(raw);\n      dataFile.print(\",\");\n      dataFile.println(voltage, 2);\n\n      Serial.print(\"  [Sample \");\n      Serial.print(i);\n      Serial.print(\"] ADC: \");\n      Serial.print(raw);\n      Serial.print(\" | Voltage: \");\n      Serial.print(voltage, 2);\n      Serial.println(\" V\");\n\n      digitalWrite(ledPin, LOW);\n      delay(100);\n    }\n    dataFile.close();\n    Serial.println(\"Datalogging complete. File closed.\");\n  } else {\n    Serial.println(\"Error opening datalog.txt for writing.\");\n  }\n\n  // Read back data from the file\n  Serial.println(\"\\n--- Reading datalog.txt from MicroSD ---\");\n  File readFile = SD.open(\"datalog.txt\", FILE_READ);\n  if (readFile) {\n    while (readFile.available()) {\n      Serial.write(readFile.read());\n    }\n    readFile.close();\n    Serial.println(\"--- End of File ---\");\n  } else {\n    Serial.println(\"Error opening datalog.txt for reading.\");\n  }\n}\n\nvoid loop() {\n  // Blink slowly to indicate system idle\n  digitalWrite(ledPin, HIGH);\n  delay(1000);\n  digitalWrite(ledPin, LOW);\n  delay(1000);\n}"
+}

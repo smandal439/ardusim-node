@@ -1,0 +1,25 @@
+{
+  "id": "teensy41_benchmark",
+  "name": "Teensy 4.1 600MHz Benchmark",
+  "icon": "⚡",
+  "desc": "High-performance computational benchmark and telemetry demonstrating the 600MHz ARM Cortex-M7 PJRC Teensy 4.1.",
+  "tags": ["intermediate", "serial", "teensy", "teensy41"],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "teensy41",
+        "x": 260,
+        "y": 80,
+        "width": 140,
+        "height": 350,
+        "props": { "label": "Teensy 4.1" },
+        "runtimeState": {},
+        "selected": false,
+        "rotation": 0
+      }
+    ],
+    "wires": []
+  },
+  "code": "/*\n * Teensy 4.1 — 600 MHz Cortex-M7 Benchmark & Status\n * Demonstrates PJRC Teensy 4.1 high-speed computation and serial telemetry\n */\n\nvoid setup() {\n  pinMode(LED_BUILTIN, OUTPUT);\n  Serial.begin(115200);\n  delay(300);\n\n  Serial.println(\"=================================================\");\n  Serial.println(\"           PJRC TEENSY 4.1 BENCHMARK             \");\n  Serial.println(\" Processor : NXP i.MX RT1062 ARM Cortex-M7      \");\n  Serial.println(\" Clock     : 600 MHz                            \");\n  Serial.println(\" RAM       : 1024 KB                            \");\n  Serial.println(\" Flash     : 8 MB                               \");\n  Serial.println(\" Logic     : 3.3V (NOT 5V tolerant)             \");\n  Serial.println(\"=================================================\");\n}\n\nunsigned long iteration = 0;\n\nvoid loop() {\n  iteration++;\n  digitalWrite(LED_BUILTIN, HIGH);\n\n  // Run computational benchmark\n  float sum = 0.0;\n  for (int i = 0; i < 500; i++) {\n    sum += sin(i * 0.02) * cos(i * 0.02);\n  }\n\n  digitalWrite(LED_BUILTIN, LOW);\n\n  Serial.print(\"[Teensy 4.1 #\");\n  Serial.print(iteration);\n  Serial.print(\"] Checksum: \");\n  Serial.print(sum, 4);\n  Serial.print(\" | Core Clock: 600 MHz | Status: OK\");\n  Serial.println();\n\n  delay(500);\n}"
+}

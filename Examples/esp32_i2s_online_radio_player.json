@@ -1,0 +1,284 @@
+{
+  "id": "esp32_i2s_online_radio_player",
+  "name": "ESP32 I2S Online Radio Player",
+  "icon": "📻",
+  "desc": "ESP32 I2S Online Radio Player streaming Indian radio stations (Radio Mirchi, BIG FM, BollyFM, Bollywood Gaane Purane, Hits of Bollywood) with MAX98357A I2S DAC and IR Remote control.",
+  "tags": [
+    "I2S",
+    "MUSIC",
+    "ESP32",
+    "RADIO",
+    "SPEAKER",
+    "esp32",
+    "audio",
+    "MAX98357A",
+    "speaker",
+    "streaming",
+    "IR",
+    "remote",
+    "infrared",
+    "indian radio",
+    "bollywood"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "esp",
+        "type": "esp32_devkit_v1",
+        "x": 350,
+        "y": 50,
+        "rotation": 0,
+        "props": {
+          "label": "ESP32"
+        }
+      },
+      {
+        "id": "amp",
+        "type": "max98357a",
+        "x": 600,
+        "y": 160,
+        "rotation": 0,
+        "props": {
+          "label": "MAX98357A",
+          "gain": "12dB",
+          "channel_mode": "stereo_mix"
+        }
+      },
+      {
+        "id": "spk",
+        "type": "speaker_4ohm",
+        "x": 595,
+        "y": 20,
+        "rotation": 0,
+        "props": {
+          "label": "SPEAKER",
+          "impedance": 4,
+          "power_rating": 3
+        }
+      },
+      {
+        "id": "irrecv1",
+        "type": "ir_receiver",
+        "x": 235,
+        "y": 210,
+        "rotation": 0,
+        "props": {
+          "code": 25,
+          "decoding": false,
+          "label": "TSOP4838"
+        }
+      },
+      {
+        "id": "irremote1",
+        "type": "ir_remote",
+        "x": 720,
+        "y": 60,
+        "rotation": 0,
+        "props": {
+          "lastButton": "",
+          "code": 25,
+          "label": "IR Remote"
+        }
+      },
+      {
+        "id": "wifi_hotspot_1",
+        "type": "wifi_module",
+        "x": 230,
+        "y": 80,
+        "rotation": 0,
+        "props": {
+          "ssid": "YOUR_WIFI_SSID",
+          "password": "YOUR_WIFI_PASS",
+          "channel": 6,
+          "ipAddress": "192.168.1.1",
+          "txPower": 20,
+          "security": "WPA2-PSK",
+          "hidden": false
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w_bclk",
+        "from": {
+          "instId": "esp",
+          "pinId": "D26"
+        },
+        "to": {
+          "instId": "amp",
+          "pinId": "bclk"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_lrc",
+        "from": {
+          "instId": "esp",
+          "pinId": "D25"
+        },
+        "to": {
+          "instId": "amp",
+          "pinId": "lrc"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_din",
+        "from": {
+          "instId": "esp",
+          "pinId": "D22"
+        },
+        "to": {
+          "instId": "amp",
+          "pinId": "din"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_5v",
+        "from": {
+          "instId": "esp",
+          "pinId": "VIN"
+        },
+        "to": {
+          "instId": "amp",
+          "pinId": "vin"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_gnd",
+        "from": {
+          "instId": "esp",
+          "pinId": "GND2"
+        },
+        "to": {
+          "instId": "amp",
+          "pinId": "gnd"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_sd",
+        "from": {
+          "instId": "amp",
+          "pinId": "sd"
+        },
+        "to": {
+          "instId": "amp",
+          "pinId": "gnd"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_out_p",
+        "from": {
+          "instId": "amp",
+          "pinId": "out_p"
+        },
+        "to": {
+          "instId": "spk",
+          "pinId": "pos"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_out_n",
+        "from": {
+          "instId": "amp",
+          "pinId": "out_n"
+        },
+        "to": {
+          "instId": "spk",
+          "pinId": "neg"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_ir_vcc",
+        "from": {
+          "instId": "esp",
+          "pinId": "5V"
+        },
+        "to": {
+          "instId": "irrecv1",
+          "pinId": "VCC"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_ir_gnd",
+        "from": {
+          "instId": "esp",
+          "pinId": "GND1"
+        },
+        "to": {
+          "instId": "irrecv1",
+          "pinId": "GND"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_ir_out",
+        "from": {
+          "instId": "irrecv1",
+          "pinId": "OUT"
+        },
+        "to": {
+          "instId": "esp",
+          "pinId": "D5"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ],
+    "annotations": [],
+    "plcProgram": {
+      "mode": "code",
+      "rungs": [
+        {
+          "output": "Q0_0",
+          "elements": [
+            {
+              "type": "NO",
+              "input": "I0_0"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "code": "/*\n * ESP32 I2S Online Radio Player - Indian Radio Stations\n *\n * Streams live Indian online radio stations over Wi-Fi and outputs\n * high-quality digital audio via the MAX98357A I2S DAC amplifier to a speaker.\n *\n * Controls:\n *   IR Remote:\n *     PLAY  (0x43)      = Play / Pause\n *     NEXT  (0x40) / CH+= Next station\n *     PREV  (0x44) / CH-= Previous station\n *     +     (0x15)      = Volume Up\n *     -     (0x07)      = Volume Down\n *     EQ    (0x09)      = Toggle EQ mode\n *     1 - 5 (0x0C, 0x18, 0x5E, 0x08, 0x1C) = Direct Station Presets\n *\n *   Push Buttons (Optional GPIO inputs with internal pull-up):\n *     D2 = Play / Pause\n *     D3 = Next station\n *     D4 = Previous station\n *\n * Hardware Wiring:\n *   ESP32 -> MAX98357A I2S DAC:\n *     D26 -> BCLK (Bit Clock)\n *     D25 -> LRC  (Word Select / Left-Right Clock)\n *     D22 -> DIN  (Data In)\n *     VIN -> VIN  (5V Power)\n *     GND -> GND\n *\n *   ESP32 -> TSOP4838 IR Receiver:\n *     D5  -> OUT  (IR Data Output)\n *     5V  -> VCC\n *     GND -> GND\n *\n *   MAX98357A -> 4-8 Ohm Speaker:\n *     OUT+ -> Speaker (+)\n *     OUT- -> Speaker (-)\n */\n\n#include <WiFi.h>\n#include <HTTPClient.h>\n#include <driver/i2s.h>\n#include <IRremote.h>\n\n// --- WiFi Configuration ---\nconst char* ssid     = \"YOUR_WIFI_SSID\";\nconst char* password = \"YOUR_WIFI_PASS\";\n\n// --- I2S DAC Configuration ---\n#define I2S_PORT       I2S_NUM_0\n#define I2S_BCLK_PIN   26\n#define I2S_LRCK_PIN   25\n#define I2S_DOUT_PIN   22\n#define I2S_BUF_SIZE   1024\n#define I2S_BUF_COUNT  4\n\n// --- Control Pins ---\n#define BTN_PLAY_PIN   2\n#define BTN_NEXT_PIN   3\n#define BTN_PREV_PIN   4\n#define IR_RECV_PIN    5\n\n// --- Indian Online Radio Stations ---\nconst char* STATION_NAMES[] = {\n  \"Radio Mirchi 98.3 FM\",\n  \"BIG FM 92.7\",\n  \"Radio BollyFM\",\n  \"Bollywood Gaane Purane\",\n  \"Hits of Bollywood\"\n};\n\nconst char* STATION_URLS[] = {\n  \"http://162.244.80.118:9460/stream.mp3\",\n  \"https://stream.zeno.fm/dbstwo3dvhhtv\",\n  \"http://stream.radiobollyfm.in:8201/hd?t=1526570335\",\n  \"https://stream.zeno.fm/6n6ewddtad0uv\",\n  \"https://stream.zeno.fm/8ty8szwpwfeuv\"\n};\n\nconst int NUM_STATIONS = 5;\n\n// --- Playback State ---\nbool playing        = true;\nint  currentStation = 0;\nint  volume         = 80;\n\n// Button debounce tracking\nbool lastPlayState  = HIGH;\nbool lastNextState  = HIGH;\nbool lastPrevState  = HIGH;\nunsigned long lastDebounce = 0;\n#define DEBOUNCE_MS 200\n\n// --- IR Remote Receiver ---\nIRrecv irrecv(IR_RECV_PIN);\ndecode_results irCode;\n\nvoid setupI2S() {\n  i2s_config_t i2s_config = {\n    .mode                 = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX),\n    .sample_rate          = 44100,\n    .bits_per_sample      = I2S_BITS_PER_SAMPLE_16BIT,\n    .channel_format       = I2S_CHANNEL_FMT_RIGHT_LEFT,\n    .communication_format = I2S_COMM_FORMAT_STAND_I2S,\n    .intr_alloc_flags     = ESP_INTR_FLAG_LEVEL1,\n    .dma_buf_count        = I2S_BUF_COUNT,\n    .dma_buf_len          = I2S_BUF_SIZE,\n    .use_apll             = false,\n    .tx_desc_auto_clear   = true,\n  };\n\n  i2s_pin_config_t pin_config = {\n    .bck_io_num   = I2S_BCLK_PIN,\n    .ws_io_num    = I2S_LRCK_PIN,\n    .data_out_num = I2S_DOUT_PIN,\n    .data_in_num  = I2S_PIN_NO_CHANGE,\n  };\n\n  i2s_driver_install(I2S_PORT, &i2s_config, 0, NULL);\n  i2s_set_pin(I2S_PORT, &pin_config);\n  i2s_zero_dma_buffer(I2S_PORT);\n  i2s_set_volume(I2S_PORT, volume);\n  Serial.println(\"[I2S] Driver initialized (MAX98357A DAC ready)\");\n}\n\nvoid checkButtons() {\n  unsigned long now = millis();\n  if (now - lastDebounce < DEBOUNCE_MS) return;\n\n  bool playState = digitalRead(BTN_PLAY_PIN);\n  bool nextState = digitalRead(BTN_NEXT_PIN);\n  bool prevState = digitalRead(BTN_PREV_PIN);\n\n  if (playState == LOW && lastPlayState == HIGH) {\n    playing = !playing;\n    Serial.printf(\"[BTN] Play/Pause: %s\\n\", playing ? \"PLAYING\" : \"PAUSED\");\n    lastDebounce = now;\n  }\n  lastPlayState = playState;\n\n  if (nextState == LOW && lastNextState == HIGH) {\n    currentStation = (currentStation + 1) % NUM_STATIONS;\n    playing = true;\n    Serial.printf(\"[BTN] NEXT: Station %d/%d: %s\\n\", currentStation + 1, NUM_STATIONS, STATION_NAMES[currentStation]);\n    lastDebounce = now;\n  }\n  lastNextState = nextState;\n\n  if (prevState == LOW && lastPrevState == HIGH) {\n    currentStation = (currentStation - 1 + NUM_STATIONS) % NUM_STATIONS;\n    playing = true;\n    Serial.printf(\"[BTN] PREV: Station %d/%d: %s\\n\", currentStation + 1, NUM_STATIONS, STATION_NAMES[currentStation]);\n    lastDebounce = now;\n  }\n  lastPrevState = prevState;\n}\n\nvoid handleIRRemote() {\n  if (!irrecv.decode(&irCode)) return;\n\n  switch (irCode.value) {\n    case 0x43:  // PLAY / PAUSE\n      playing = !playing;\n      Serial.printf(\"[IR] Play/Pause: %s\\n\", playing ? \"PLAYING\" : \"PAUSED\");\n      break;\n\n    case 0x40:  // NEXT button\n    case 0x47:  // CH+ button\n      currentStation = (currentStation + 1) % NUM_STATIONS;\n      playing = true;\n      Serial.printf(\"[IR] NEXT: Station %d/%d: %s\\n\", currentStation + 1, NUM_STATIONS, STATION_NAMES[currentStation]);\n      break;\n\n    case 0x44:  // PREV button\n    case 0x45:  // CH- button\n      currentStation = (currentStation - 1 + NUM_STATIONS) % NUM_STATIONS;\n      playing = true;\n      Serial.printf(\"[IR] PREV: Station %d/%d: %s\\n\", currentStation + 1, NUM_STATIONS, STATION_NAMES[currentStation]);\n      break;\n\n    case 0x15:  // Volume Up (+)\n      if (volume < 100) volume += 10;\n      i2s_set_volume(I2S_PORT, volume);\n      Serial.printf(\"[IR] Volume Up: %d%%\\n\", volume);\n      break;\n\n    case 0x07:  // Volume Down (-)\n      if (volume > 0) volume -= 10;\n      i2s_set_volume(I2S_PORT, volume);\n      Serial.printf(\"[IR] Volume Down: %d%%\\n\", volume);\n      break;\n\n    case 0x09:  // EQ button\n      Serial.println(\"[IR] EQ mode toggled\");\n      break;\n\n    case 0x0C:  // Preset 1\n      currentStation = 0;\n      playing = true;\n      Serial.printf(\"[IR] Preset 1: %s\\n\", STATION_NAMES[currentStation]);\n      break;\n\n    case 0x18:  // Preset 2\n      currentStation = 1;\n      playing = true;\n      Serial.printf(\"[IR] Preset 2: %s\\n\", STATION_NAMES[currentStation]);\n      break;\n\n    case 0x5E:  // Preset 3\n      currentStation = 2;\n      playing = true;\n      Serial.printf(\"[IR] Preset 3: %s\\n\", STATION_NAMES[currentStation]);\n      break;\n\n    case 0x08:  // Preset 4\n      currentStation = 3;\n      playing = true;\n      Serial.printf(\"[IR] Preset 4: %s\\n\", STATION_NAMES[currentStation]);\n      break;\n\n    case 0x1C:  // Preset 5\n      currentStation = 4;\n      playing = true;\n      Serial.printf(\"[IR] Preset 5: %s\\n\", STATION_NAMES[currentStation]);\n      break;\n\n    default:\n      Serial.printf(\"[IR] Code: 0x%X\\n\", irCode.value);\n      break;\n  }\n  irrecv.resume();\n}\n\nvoid checkControls() {\n  checkButtons();\n  handleIRRemote();\n}\n\nvoid streamStation() {\n  int activeStation = currentStation;\n  HTTPClient http;\n  http.begin(STATION_URLS[activeStation]);\n  http.setTimeout(10000);\n\n  Serial.printf(\"[RADIO] Connecting to: %s\\n\", STATION_URLS[activeStation]);\n  int httpCode = http.GET();\n  if (httpCode != HTTP_CODE_OK) {\n    Serial.printf(\"[RADIO] Server error: %d\\n\", httpCode);\n  }\n\n  WiFiClient* stream = http.getStreamPtr();\n  uint8_t buffer[I2S_BUF_SIZE];\n  size_t totalPlayed = 0;\n  unsigned long startTime = millis();\n\n  while (playing && currentStation == activeStation && stream->connected() && stream->available()) {\n    int bytesRead = stream->readBytes(buffer, sizeof(buffer));\n    if (bytesRead <= 0) continue;\n\n    size_t bytesWritten = 0;\n    i2s_write(I2S_PORT, buffer, bytesRead, &bytesWritten, portMAX_DELAY);\n    totalPlayed += bytesWritten;\n\n    checkControls();\n\n    if ((totalPlayed / 102400) != ((totalPlayed - bytesWritten) / 102400)) {\n      Serial.printf(\"[RADIO] Played %.1f KB\\n\", totalPlayed / 1024.0);\n    }\n\n    if (millis() - startTime > 30000) break;\n  }\n\n  Serial.printf(\"[RADIO] Stream finished (%.2f KB)\\n\", totalPlayed / 1024.0);\n  http.end();\n}\n\nvoid setup() {\n  Serial.begin(115200);\n  delay(1000);\n  Serial.println(\"\\n=== ESP32 I2S Online Indian Radio Player ===\");\n\n  pinMode(BTN_PLAY_PIN, INPUT_PULLUP);\n  pinMode(BTN_NEXT_PIN, INPUT_PULLUP);\n  pinMode(BTN_PREV_PIN, INPUT_PULLUP);\n\n  irrecv.enableIRIn();\n  Serial.println(\"[IR] Remote Receiver enabled on Pin 5\");\n\n  Serial.printf(\"[WIFI] Connecting to %s\", ssid);\n  WiFi.begin(ssid, password);\n  while (WiFi.status() != WL_CONNECTED) {\n    delay(500);\n    Serial.print(\".\");\n  }\n  Serial.printf(\"\\n[WIFI] Connected! IP: %s\\n\", WiFi.localIP().toString().c_str());\n\n  setupI2S();\n  Serial.println(\"[RADIO] Ready. Use IR Remote to control playback.\");\n  Serial.printf(\"[RADIO] Station 1/%d: %s\\n\", NUM_STATIONS, STATION_NAMES[currentStation]);\n  Serial.printf(\"[RADIO] URL: %s\\n\", STATION_URLS[currentStation]);\n}\n\nvoid loop() {\n  if (WiFi.status() != WL_CONNECTED) {\n    Serial.println(\"[WIFI] Disconnected. Reconnecting...\");\n    WiFi.reconnect();\n    while (WiFi.status() != WL_CONNECTED) delay(500);\n  }\n\n  checkControls();\n\n  if (playing) {\n    Serial.printf(\"[RADIO] Now playing: %s\\n\", STATION_NAMES[currentStation]);\n    streamStation();\n    if (playing) {\n      Serial.println(\"[RADIO] Restarting stream...\");\n      delay(1000);\n    }\n  } else {\n    delay(100);\n  }\n}\n"
+}

@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>LPC2148 Programming Guide - ArduSim</title>
+<style>
+body{font-family:Calibri,sans-serif;max-width:900px;margin:40px auto;padding:0 20px;line-height:1.6;color:#1a1a1a}
+h1{color:#00979c;border-bottom:3px solid #00979c;padding-bottom:10px}
+h2{color:#00695c;border-bottom:2px solid #ccc;padding-bottom:5px;margin-top:40px}
+h3{color:#004d40;margin-top:25px}
+h4{color:#333;margin-top:15px}
+code,pre{font-family:Consolas,'Courier New',monospace;background:#f4f4f4;border-radius:4px}
+code{padding:2px 5px;font-size:0.9em}
+pre{padding:15px;overflow-x:auto;border:1px solid #ddd;font-size:0.85em;line-height:1.4}
+table{border-collapse:collapse;width:100%;margin:15px 0}
+th,td{border:1px solid #ccc;padding:8px 12px;text-align:left}
+th{background:#00979c;color:white}
+tr:nth-child(even){background:#f9f9f9}
+.tip{background:#e8f5e9;border-left:4px solid #4caf50;padding:10px 15px;margin:15px 0}
+.warn{background:#fff3e0;border-left:4px solid #ff9800;padding:10px 15px;margin:15px 0}
+.info{background:#e3f2fd;border-left:4px solid #2196f3;padding:10px 15px;margin:15px 0}
+pre code{background:transparent;padding:0}
+a{color:#00979c}
+</style>
+</head>
+<body>
+<h1>LPC2148 Programming Guide</h1>
+<p><strong>Board:</strong> LPC2148 SmartX Board &nbsp;|&nbsp; <strong>MCU:</strong> NXP LPC2148 ARM7TDMI-S 60MHz &nbsp;|&nbsp; <strong>Logic:</strong> 3.3V</p>
+<p>This guide covers how to write C code for the LPC2148 in the ArduSim simulator using real register-level programming across GPIO, Fast GPIO, Timers, VIC Interrupts, Hardware PWM, ADC, DAC (with DSO probing), UART0/1, SPI0, I2C0, RTC, WDT, and PLL/VPBDIV.</p>
+
+<h2>Table of Contents</h2>
+<ol>
+<li><a href="#overview">Board Overview</a></li>
+<li><a href="#quickstart">Quick Start</a></li>
+<li><a href="#code-style">Code Style: main() and while(1)</a></li>
+<li><a href="#gpio">GPIO &amp; Fast GPIO (FIO0/FIO1)</a></li>
+<li><a href="#leds">Onboard LEDs</a></li>
+<li><a href="#buttons">Reading Buttons / Digital Input</a></li>
+<li><a href="#adc">ADC0 &amp; 10-bit DAC (AOUT + DSO)</a></li>
+<li><a href="#uart">UART0 &amp; UART1 Serial Communication</a></li>
+<li><a href="#timers-vic">Timer0/Timer1, VIC (__irq) &amp; PLL/VPBDIV</a></li>
+<li><a href="#pwm">Hardware PWM (PWM1&ndash;PWM6)</a></li>
+<li><a href="#spi">Hardware SPI0</a></li>
+<li><a href="#i2c">Hardware I2C0 Master</a></li>
+<li><a href="#rtc-wdt">RTC &amp; Watchdog Timer (WDT)</a></li>
+<li><a href="#debugging">Pin Monitor, Register Viewer &amp; Reset</a></li>
+<li><a href="#examples">Built-in LPC2148 Examples</a></li>
+<li><a href="#registers">Complete Register Reference</a></li>
+<li><a href="#pins">Pin Map &amp; Pin Function Select</a></li>
+<li><a href="#timing">Timing &amp; Delay Functions</a></li>
+<li><a href="#tips">Tips &amp; Gotchas</a></li>
+</ol>
+
+<h2 id="overview">1. Board Overview</h2>
+<p>The LPC2148 SmartX Board in ArduSim replicates the real NXP LPC2148 ARM7 microcontroller with:</p>
+<ul>
+<li><strong>MCU:</strong> ARM7TDMI-S, 60 MHz (default PCLK 15 MHz with VPBDIV=0; configurable via PLL &amp; VPBDIV)</li>
+<li><strong>GPIO &amp; Fast GPIO:</strong> Port 0 (P0.0&ndash;P0.23, P0.25&ndash;P0.28) and Port 1 (P1.16&ndash;P1.31) via both legacy <code>IO0*/IO1*</code> and Fast <code>FIO0*/FIO1*</code> registers (with <code>FIOMASK</code>)</li>
+<li><strong>Onboard LEDs:</strong> LED1 (P0.12, red), LED2 (P0.13, green), LED3 (P0.14, orange), LED4 (P0.15, blue)</li>
+<li><strong>ADC0:</strong> 10-bit, 8-bit <code>SEL</code> channel mask &amp; <code>BURST</code> mode, 3.3V full-scale reference on P0.26&ndash;P0.28 (AIN0&ndash;AIN2)</li>
+<li><strong>DAC:</strong> 10-bit <code>DACR</code> driving P0.25 (<code>AOUT</code>, 0&ndash;3.3V) with live canvas voltage readout and DSO waveform probing</li>
+<li><strong>UART0 &amp; UART1:</strong> Full TX &amp; RX (<code>LSR_DR</code> polling on Serial Monitor input) on P0.2/P0.3 (UART0) and P0.4/P0.5 (UART1)</li>
+<li><strong>SPI0:</strong> Hardware 8-bit master transfer (<code>S0SPCR</code>, <code>S0SPSR</code>, <code>S0SPDR</code>, <code>S0SPCCR</code>) on SCK0 (P0.7), MISO0 (P0.8), MOSI0 (P0.9), SSEL0 (P0.10)</li>
+<li><strong>I2C0:</strong> Master state machine (<code>I20CONSET</code>, <code>I20CONCLR</code>, <code>I20STAT</code>, <code>I20DAT</code>) for MPU6050 (<code>0x68</code>), DS3231 (<code>0x68</code>), and BH1750 (<code>0x23</code>)</li>
+<li><strong>Hardware PWM:</strong> 6-channel PWM (<code>PWM1&ndash;PWM6</code> via <code>PWMMR0&ndash;6</code>, <code>PWMPCR</code>, <code>PWMLER</code>) mapped to P0.0, P0.7, P0.1, P0.8, P0.21, P0.9</li>
+<li><strong>Timers &amp; VIC:</strong> <code>simTime</code>-accurate Timer0 &amp; Timer1 with prescalers, <code>MCR</code>, write-1-to-clear <code>IR</code>, and Vectored Interrupt Controller (<code>__irq</code> ISR handlers)</li>
+<li><strong>RTC &amp; WDT:</strong> Real-Time Clock (<code>CCR</code>, <code>SEC</code>, <code>MIN</code>, <code>HOUR</code>, <code>CTIME0..2</code>) and Watchdog Timer (<code>WDMOD</code>, <code>WDTC</code>, <code>WDFEED</code>, <code>WDTV</code>)</li>
+<li><strong>Logic Level &amp; Power:</strong> 3.3V I/O logic; VCC (3.3V), VBUS (5V), GND</li>
+</ul>
+
+<div class="info"><strong>Note:</strong> All LPC2148 I/O pins operate at 3.3V logic and 3.3V ADC/DAC full scale. Wire VCC (3.3V) to 3.3V analog sensors/potentiometers for accurate 0&ndash;1023 readings.</div>
+
+<h2 id="quickstart">2. Quick Start</h2>
+<p>Open ArduSim, select <strong>LPC2148 SmartX Board</strong> from the board selector, and write code in the editor:</p>
+<pre><code>#include &lt;LPC214x.h&gt;
+
+int main() {
+    IO0DIR |= (1 &lt;&lt; 12);           // P0.12 = output (LED1)
+    while (1) {
+        IO0SET = (1 &lt;&lt; 12);        // LED1 ON
+        delay_ms(500);
+        IO0CLR = (1 &lt;&lt; 12);        // LED1 OFF
+        delay_ms(500);
+    }
+}</code></pre>
+<p>Press <strong>Run</strong>. The red LED1 on the board will blink at 1 Hz.</p>
+
+<div class="tip"><strong>Tip:</strong> The simulator automatically converts <code>int main()</code> / <code>int main(void)</code> + <code>while(1)</code> into internal <code>async setup()</code> and <code>async loop()</code> execution and strips ARM qualifiers such as <code>__irq</code> and <code>__attribute__((...))</code>.</div>
+
+<h2 id="code-style">3. Code Style: main() and while(1)</h2>
+<p>Unlike Arduino sketches, the LPC2148 uses the standard ARM7 C entry point:</p>
+<pre><code>int main() {
+    // One-time initialization here
+    IO0DIR |= (1 &lt;&lt; 12);   // Set P0.12 as output
+
+    while (1) {
+        // Repeated code here (the "loop")
+        IO0SET = (1 &lt;&lt; 12);
+        delay_ms(500);
+        IO0CLR = (1 &lt;&lt; 12);
+        delay_ms(500);
+    }
+}</code></pre>
+
+<p>Variables declared before <code>while(1)</code> are automatically promoted so state persists across iterations:</p>
+<pre><code>int main() {
+    int count = 0;                 // Persists across iterations
+    IO0DIR |= (0xF &lt;&lt; 12);         // P0.12-P0.15 as outputs
+    while (1) {
+        IO0CLR = 0xF &lt;&lt; 12;        // Clear all 4 LEDs
+        IO0SET = (count &amp; 0xF) &lt;&lt; 12;
+        delay_ms(500);
+        count = (count + 1) &amp; 0xF;
+    }
+}</code></pre>
+
+<h2 id="gpio">4. GPIO &amp; Fast GPIO (FIO0/FIO1)</h2>
+<p>GPIO can be driven through either legacy <strong>IO0/IO1</strong> registers or single-cycle <strong>Fast GPIO (FIO0/FIO1)</strong> registers. All Port 0 pins (including <code>P0.25&ndash;P0.28</code>) are reflected in <code>IO0PIN</code>/<code>FIO0PIN</code>.</p>
+
+<h3>Legacy GPIO (IO0* / IO1*)</h3>
+<pre><code>IO0DIR |= (1 &lt;&lt; 12);      // P0.12 = output
+IO0DIR &amp;= ~(1 &lt;&lt; 16);     // P0.16 = input
+IO0SET = (1 &lt;&lt; 12);       // Set P0.12 HIGH
+IO0CLR = (1 &lt;&lt; 12);       // Set P0.12 LOW
+IO0PIN = (1 &lt;&lt; 12);       // Direct port write
+if (IO0PIN &amp; (1 &lt;&lt; 16)) { /* P0.16 is HIGH */ }</code></pre>
+
+<h3>Fast GPIO (FIO0* / FIO1* with FIOMASK)</h3>
+<p><code>FIO0DIR</code>/<code>FIO0SET</code>/<code>FIO0CLR</code>/<code>FIO0PIN</code> mirror Port 0 state while honoring <code>FIO0MASK</code> (bits set to <code>1</code> in <code>FIO0MASK</code> are protected from modification):</p>
+<pre><code>FIO0DIR  |= (1 &lt;&lt; 12) | (1 &lt;&lt; 13); // P0.12 and P0.13 outputs
+FIO0MASK  = (1 &lt;&lt; 13);             // Mask bit 13
+FIO0SET   = (1 &lt;&lt; 12) | (1 &lt;&lt; 13); // Sets LED1 ON, LED2 unchanged!
+FIO0MASK  = 0;</code></pre>
+
+<h3>PINSEL &amp; Peripheral Mode Preservation</h3>
+<p>Writing non-zero bits to <code>PINSEL0</code> or <code>PINSEL1</code> assigns pins to UART, SPI, PWM, ADC, or DAC (<code>ALT1..ALT3</code> / <code>DAC</code>). Subsequent writes to <code>IO0DIR</code> preserve peripheral pin modes; clearing a pin's 2-bit <code>PINSEL</code> field back to <code>00</code> restores its GPIO direction.</p>
+
+<h2 id="leds">5. Onboard LEDs</h2>
+<p>The SmartX board has 4 user LEDs directly connected to GPIO pins:</p>
+<table>
+<tr><th>LED</th><th>Pin</th><th>Color</th><th>Bitmask</th></tr>
+<tr><td>LED1</td><td>P0.12</td><td>Red</td><td><code>(1 &lt;&lt; 12)</code> / <code>LED1</code> / <code>LED_BUILTIN</code></td></tr>
+<tr><td>LED2</td><td>P0.13</td><td>Green</td><td><code>(1 &lt;&lt; 13)</code> / <code>LED2</code></td></tr>
+<tr><td>LED3</td><td>P0.14</td><td>Orange</td><td><code>(1 &lt;&lt; 14)</code> / <code>LED3</code></td></tr>
+<tr><td>LED4</td><td>P0.15</td><td>Blue</td><td><code>(1 &lt;&lt; 15)</code> / <code>LED4</code></td></tr>
+</table>
+
+<pre><code>#include &lt;LPC214x.h&gt;
+
+int main() {
+    IO0DIR |= (0xF &lt;&lt; 12);       // P0.12-P0.15 = outputs
+    while (1) {
+        IO0SET = (1 &lt;&lt; LED1); delay_ms(200); IO0CLR = (1 &lt;&lt; LED1);
+        IO0SET = (1 &lt;&lt; LED2); delay_ms(200); IO0CLR = (1 &lt;&lt; LED2);
+        IO0SET = (1 &lt;&lt; LED3); delay_ms(200); IO0CLR = (1 &lt;&lt; LED3);
+        IO0SET = (1 &lt;&lt; LED4); delay_ms(200); IO0CLR = (1 &lt;&lt; LED4);
+    }
+}</code></pre>
+
+<h2 id="buttons">6. Reading Buttons / Digital Input</h2>
+<pre><code>#include &lt;LPC214x.h&gt;
+
+int main() {
+    IO0DIR |= (1 &lt;&lt; 12);        // P0.12 = output (LED1)
+    IO0DIR &amp;= ~(1 &lt;&lt; 16);       // P0.16 = input  (button)
+    while (1) {
+        if (!(IO0PIN &amp; (1 &lt;&lt; 16))) {
+            IO0SET = (1 &lt;&lt; 12);
+        } else {
+            IO0CLR = (1 &lt;&lt; 12);
+        }
+        delay_ms(50);
+    }
+}</code></pre>
+<div class="warn"><strong>Wiring:</strong> Connect one side of the push button to the GPIO pin (e.g., <code>P0_16</code>) and the other side to <code>GND</code>.</div>
+
+<h2 id="adc">7. ADC0 &amp; 10-bit DAC (AOUT + DSO)</h2>
+<p>The LPC2148 includes a 10-bit ADC0 (3.3V full scale) and a 10-bit DAC on <code>P0.25 (AOUT)</code>.</p>
+<table>
+<tr><th>Channel / Function</th><th>Pin</th><th>Data Register</th></tr>
+<tr><td>AIN0 (ADC0 Ch 0)</td><td>P0.26 (<code>A0</code>)</td><td><code>AD0DR0</code> / <code>AD0GDR</code></td></tr>
+<tr><td>AIN1 (ADC0 Ch 1)</td><td>P0.27 (<code>A1</code>)</td><td><code>AD0DR1</code> / <code>AD0GDR</code></td></tr>
+<tr><td>AIN2 (ADC0 Ch 2)</td><td>P0.28 (<code>A2</code>)</td><td><code>AD0DR2</code> / <code>AD0GDR</code></td></tr>
+<tr><td>AOUT (10-bit DAC)</td><td>P0.25 (<code>DAC</code>)</td><td><code>DACR</code> (0&ndash;3.3V)</td></tr>
+</table>
+
+<h3>Reading ADC0 with Bitmask SEL &amp; START</h3>
+<p>Bits <code>[7:0]</code> of <code>AD0CR</code> form a channel bitmask (e.g., <code>(1 &lt;&lt; 0)</code> for AD0.0, <code>(1 &lt;&lt; 1)</code> for AD0.1). Setting bit <code>[21]</code> (<code>PDN</code>) along with bit <code>[24]</code> (<code>START</code>) or bit <code>[16]</code> (<code>BURST</code>) samples the selected channels against 3.3V full scale and populates <code>AD0GDR</code> and <code>AD0DRn</code>:</p>
+<pre><code>#include &lt;LPC214x.h&gt;
+
+int main(void) {
+    AD0CR = (1 &lt;&lt; 21) | (1 &lt;&lt; 0);      // PDN=1, select bitmask ch 0 (P0.26)
+    while (1) {
+        AD0CR |= (1 &lt;&lt; 24);            // START conversion
+        while (!(AD0GDR &amp; (1 &lt;&lt; 31))); // Wait for DONE bit
+        int val = (AD0GDR &gt;&gt; 6) &amp; 0x3FF; // 0..1023 (0..3.3V)
+        AD0CR &amp;= ~(1 &lt;&lt; 24);
+        delay_ms(200);
+    }
+}</code></pre>
+
+<h3>10-bit DAC (P0.25 / AOUT) &amp; 4-Channel DSO</h3>
+<p>Configure <code>PINSEL1 |= (2 &lt;&lt; 18);</code> and write the 10-bit sample to <code>DACR = (value &amp; 0x3FF) &lt;&lt; 6;</code>. The simulator:</p>
+<ul>
+<li>Outputs the exact analog voltage \(0\text{–}3.3\text{ V}\) on pin <code>P0_25</code> for electrical nets and voltmeters.</li>
+<li>Displays a live <code>AOUT: X.XXV</code> voltage badge directly on the LPC2148 SmartX board on the canvas.</li>
+<li>Records high-resolution waveform samples so wiring a 4-Channel DSO probe (<code>dso_4ch</code>) to <code>P0_25</code> plots DAC waveforms smoothly (see <code>lpc2148_dac_sine</code>).</li>
+</ul>
+
+<h2 id="uart">8. UART0 &amp; UART1 Serial Communication</h2>
+<p>Both <strong>UART0</strong> (<code>P0.2 TXD0 / P0.3 RXD0</code>) and <strong>UART1</strong> (<code>P0.4 TXD1 / P0.5 RXD1</code>) are simulated with full TX output and Serial Monitor RX input.</p>
+<pre><code>// UART0 Setup (or replace U0* with U1* for UART1)
+PINSEL0 |= (1 &lt;&lt; 4) | (1 &lt;&lt; 6); // P0.2=TXD0, P0.3=RXD0 (or bits 8..11 for UART1)
+U0LCR = 0x83;                   // 8N1, DLAB=1
+U0DLL = 97; U0DLM = 0;          // 9600 baud @ 15MHz PCLK
+U0LCR = 0x03;                   // DLAB=0
+
+// Transmit char or 1-char string
+while (!(U0LSR &amp; 0x20));
+U0THR = 'A';
+
+// Receive when Serial Monitor sends bytes (LSR_DR = 0x01)
+if (U0LSR &amp; 0x01) {
+    char c = U0RBR;
+    U0THR = c;
+}</code></pre>
+<div class="info"><strong>Note:</strong> <code>U0LSR</code> / <code>U1LSR</code> dynamically report bit <code>0</code> (<code>LSR_DR</code>) whenever unread characters are waiting in the Serial Monitor RX queue, alongside <code>LSR_THRE | LSR_TEMT</code> (<code>0x60</code>).</div>
+
+<h2 id="timers-vic">9. Timer0/Timer1, VIC (__irq) &amp; PLL/VPBDIV</h2>
+<p>Timer0 and Timer1 track <code>simTime</code> continuously using the active peripheral clock (<code>PCLK</code>, default 15 MHz when <code>CCLK=60 MHz</code> and <code>VPBDIV=0</code>) divided by <code>(PR + 1)</code>. Match registers <code>MR0..MR3</code> support interrupt (<code>MRxI</code>), counter reset (<code>MRxR</code>), and stop (<code>MRxS</code>) flags via <code>MCR</code>. Writing bits to <code>T0IR</code> / <code>T1IR</code> is write-1-to-clear.</p>
+
+<h3>VIC Vectored Interrupts</h3>
+<pre><code>__irq void Timer0_ISR(void) {
+    // Toggle LED1 every Timer0 match
+    if (IO0PIN &amp; (1 &lt;&lt; 12)) IO0CLR = (1 &lt;&lt; 12);
+    else IO0SET = (1 &lt;&lt; 12);
+    T0IR = 1;            // Clear MR0 interrupt flag
+    VICVectAddr = 0;     // Acknowledge VIC interrupt
+}
+
+void timer0_init(void) {
+    T0PR = 14999;        // 15 MHz / 15000 = 1 kHz (1 ms tick)
+    T0MR0 = 500;         // Match every 500 ms
+    T0MCR = 3;           // Interrupt + Reset on MR0
+    VICVectAddr0 = Timer0_ISR;
+    VICVectCntl0 = 0x20 | 4; // Enable slot 0 for IRQ #4 (Timer0)
+    VICIntEnable = (1 &lt;&lt; 4);
+    T0TCR = 1;           // Start Timer0
+}</code></pre>
+
+<h3>PLL &amp; VPBDIV Clock Scaling</h3>
+<p>Unlock PLL changes via the standard <code>PLLFEED</code> sequence (<code>PLLFEED = 0xAA; PLLFEED = 0x55;</code>). Writing <code>VPBDIV = 1</code> sets <code>PCLK = CCLK</code> (60 MHz default); <code>VPBDIV = 2</code> sets <code>CCLK / 2</code>; <code>VPBDIV = 0</code> sets <code>CCLK / 4</code>.</p>
+
+<h2 id="pwm">10. Hardware PWM (PWM1&ndash;PWM6)</h2>
+<p>Hardware PWM channels drive standard LPC2148 pins using <code>PWMMR0</code> as the period and <code>PWMMR1..6</code> for pulse width:</p>
+<table>
+<tr><th>Channel</th><th>Pin</th><th>Match Reg</th><th>PWMPCR Enable Bit</th></tr>
+<tr><td>PWM1</td><td>P0.0</td><td><code>PWMMR1</code></td><td>bit 9 (<code>1 &lt;&lt; 9</code>)</td></tr>
+<tr><td>PWM2</td><td>P0.7</td><td><code>PWMMR2</code></td><td>bit 10 (<code>1 &lt;&lt; 10</code>)</td></tr>
+<tr><td>PWM3</td><td>P0.1</td><td><code>PWMMR3</code></td><td>bit 11 (<code>1 &lt;&lt; 11</code>)</td></tr>
+<tr><td>PWM4</td><td>P0.8</td><td><code>PWMMR4</code></td><td>bit 12 (<code>1 &lt;&lt; 12</code>)</td></tr>
+<tr><td>PWM5</td><td>P0.21</td><td><code>PWMMR5</code></td><td>bit 13 (<code>1 &lt;&lt; 13</code>)</td></tr>
+<tr><td>PWM6</td><td>P0.9</td><td><code>PWMMR6</code></td><td>bit 14 (<code>1 &lt;&lt; 14</code>)</td></tr>
+</table>
+<pre><code>PINSEL0 |= (2 &lt;&lt; 0);       // P0.0 = PWM1
+PWMPR = 14;                // 1 MHz tick @ 15 MHz PCLK
+PWMMR0 = 20000;            // 20 ms period (50 Hz for servo)
+PWMMR1 = 1500;             // 1.5 ms pulse width
+PWMMCR = (1 &lt;&lt; 1);         // Reset on MR0
+PWMPCR = (1 &lt;&lt; 9);         // Enable PWM1 output
+PWMLER = (1 &lt;&lt; 0) | (1 &lt;&lt; 1);
+PWMTCR = 0x09;             // Counter Enable + PWM Enable</code></pre>
+
+<h2 id="spi">11. Hardware SPI0</h2>
+<p>Configure <code>P0.7=SCK0</code>, <code>P0.8=MISO0</code>, <code>P0.9=MOSI0</code> via <code>PINSEL0</code> and manage chip-select (e.g. <code>P0.10</code>) with GPIO. Writing a byte to <code>S0SPDR</code> clocks 8 bits MSB-first on <code>SCK0</code>/<code>MOSI0</code> and sets <code>SPIF</code> (bit 7 of <code>S0SPSR</code>):</p>
+<pre><code>PINSEL0 |= (1 &lt;&lt; 14) | (1 &lt;&lt; 16) | (1 &lt;&lt; 18); // SCK0, MISO0, MOSI0
+IO0DIR |= (1 &lt;&lt; 10); IO0SET = (1 &lt;&lt; 10);       // P0.10 CS HIGH
+S0SPCCR = 8; S0SPCR = 0x20;                    // Master mode
+
+IO0CLR = (1 &lt;&lt; 10);                            // CS LOW
+S0SPDR = 0xAA; while (!(S0SPSR &amp; 0x80));       // Transfer + wait SPIF
+IO0SET = (1 &lt;&lt; 10);                            // CS HIGH</code></pre>
+
+<h2 id="i2c">12. Hardware I2C0 Master</h2>
+<p>ArduSim implements the LPC2148 I2C0 master state machine (<code>I20CONSET</code>, <code>I20CONCLR</code>, <code>I20STAT</code>, <code>I20DAT</code>) for wired I2C sensors including <strong>MPU6050</strong> (<code>0x68</code>), <strong>DS3231 RTC</strong> (<code>0x68</code>), and <strong>BH1750 Light Sensor</strong> (<code>0x23</code>):</p>
+<ul>
+<li><code>0x08 / 0x10</code>: START / Repeated START transmitted</li>
+<li><code>0x18 / 0x28</code>: SLA+W ACK / Data byte ACK</li>
+<li><code>0x40</code>: SLA+R ACK</li>
+<li><code>0x50 / 0x58</code>: Data byte received (ACK / NACK returned)</li>
+</ul>
+<pre><code>// Typical write-then-repeated-start read step
+I20CONSET = 0x20;              // Send START (I20STAT becomes 0x08)
+while (!(I20CONSET &amp; 0x08));   // Wait for SI
+I20DAT = (0x68 &lt;&lt; 1) | 0;      // SLA+W
+I20CONCLR = 0x28;              // Clear STA + SI -&gt; I20STAT=0x18</code></pre>
+
+<h2 id="rtc-wdt">13. RTC &amp; Watchdog Timer (WDT)</h2>
+<h3>Real-Time Clock (RTC)</h3>
+<p>Enable the clock via <code>CCR = 0x01;</code> (or <code>CCR = 0x11;</code> for CLKSRC) and initialize <code>SEC</code>, <code>MIN</code>, <code>HOUR</code>, <code>DOM</code>, <code>MONTH</code>, <code>YEAR</code>. Each elapsed simulation second automatically rolls over seconds/minutes/hours and updates packed registers <code>CTIME0</code>/<code>CTIME1</code>/<code>CTIME2</code>.</p>
+
+<h3>Watchdog Timer (WDT)</h3>
+<p>Set <code>WDTC</code>, configure <code>WDMOD = 0x03;</code> (<code>WDEN | WDRESET</code>), and periodically feed with <code>WDFEED = 0xAA; WDFEED = 0x55;</code>. If <code>WDTV</code> reaches <code>0</code> before being fed, the simulator resets the LPC2148.</p>
+
+<h2 id="debugging">14. Pin Monitor, Register Viewer &amp; Reset</h2>
+<ul>
+<li><strong>Pin Monitor:</strong> Displays all 28 Port 0 pins (<code>P0.0&ndash;P0.28</code>) with live mode (<code>INPUT</code>, <code>OUTPUT</code>, <code>ALT1</code>, <code>PWM</code>, <code>DAC</code>), HIGH/LOW level, and live <code>AOUT</code> DAC voltage.</li>
+<li><strong>Registers Tab:</strong> Shows live 32-bit hex values for <code>PINSEL0/1</code>, <code>IO0PIN/DIR/SET/CLR</code>, <code>IO1PIN/DIR</code>, <code>T0TC</code>, <code>T0MR0</code>, <code>T0IR</code>, <code>AD0GDR</code>, <code>DACR</code>, <code>U0LSR</code>, <code>S0SPSR</code>, <code>I2C0STAT</code>, <code>PLLSTAT</code>, <code>VPBDIV</code>, <code>VICIRQStatus</code>, <code>RTC</code>, and <code>WDTV</code>, plus <code>THRE</code>, <code>RXDA</code>, <code>T0IF</code>, and <code>PLOCK</code> status flags.</li>
+<li><strong>Board Reset:</strong> Click the tactile <code>RST</code> button directly on the LPC2148 SmartX board on the canvas, or pull the external <code>RST</code> pin LOW to restart firmware cleanly.</li>
+</ul>
+
+<h2 id="examples">15. Built-in LPC2148 Examples</h2>
+<p>Open <strong>Examples</strong> in ArduSim and filter by <strong>LPC2148</strong> to load any of the 15 built-in projects:</p>
+<table>
+<tr><th>Example</th><th>Demonstrates</th></tr>
+<tr><td><code>lpc2148_blink</code></td><td>Toggle LED1 (P0.12) via <code>IO0SET</code>/<code>IO0CLR</code></td></tr>
+<tr><td><code>lpc2148_all_leds</code> / <code>lpc2148_binary_counter</code></td><td>4-bit binary counter on LED1&ndash;LED4 (P0.12&ndash;P0.15)</td></tr>
+<tr><td><code>lpc2148_button</code></td><td>Digital input push button on P0.16 controlling LED1</td></tr>
+<tr><td><code>lpc2148_pot_adc</code></td><td>3.3V potentiometer sampled via <code>AD0CR</code>/<code>AD0GDR</code> on P0.26 (AIN0)</td></tr>
+<tr><td><code>lpc2148_dac_sine</code></td><td>10-bit sine wave on <code>DACR</code> (P0.25/AOUT) probed by 4-channel DSO</td></tr>
+<tr><td><code>lpc2148_pwm_servo</code></td><td>Hardware <code>PWM1</code> (P0.0) sweeping an SG90 servo motor</td></tr>
+<tr><td><code>lpc2148_timer0_led</code></td><td><code>Timer0</code> prescaler &amp; match polling (<code>T0IR == 1</code>)</td></tr>
+<tr><td><code>lpc2148_serial_hello</code> / <code>lpc2148_serial_print</code></td><td>UART0 Serial Monitor output</td></tr>
+<tr><td><code>lpc2148_serial_echo</code></td><td>UART0 bi-directional TX/RX echo using <code>LSR_DR</code></td></tr>
+<tr><td><code>lpc2148_uart1_echo</code></td><td>UART1 TX/RX echo on P0.4/P0.5</td></tr>
+<tr><td><code>lpc2148_spi_max7219</code></td><td>Hardware SPI0 driving an 8x8 MAX7219 LED matrix</td></tr>
+<tr><td><code>lpc2148_i2c_mpu6050</code></td><td>Hardware I2C0 master reading MPU6050 accelerometer over I2C</td></tr>
+<tr><td><code>lpc2148_rtc_clock</code></td><td>On-chip RTC hh:mm:ss clock with VIC <code>__irq</code> Timer0 heartbeat</td></tr>
+</table>
+
+<h2 id="registers">16. Complete Register Reference</h2>
+
+<h3>GPIO &amp; Fast GPIO Registers</h3>
+<table>
+<tr><th>Register</th><th>Address</th><th>R/W</th><th>Purpose</th></tr>
+<tr><td><code>IO0PIN</code> / <code>IO1PIN</code></td><td>0xE0028000 / 0xE0029000</td><td>R/W</td><td>Port 0 / Port 1 pin value</td></tr>
+<tr><td><code>IO0SET</code> / <code>IO1SET</code></td><td>0xE0028004 / 0xE0029004</td><td>W</td><td>Set Port pins HIGH</td></tr>
+<tr><td><code>IO0DIR</code> / <code>IO1DIR</code></td><td>0xE0028008 / 0xE0029008</td><td>R/W</td><td>Port direction (1=output)</td></tr>
+<tr><td><code>IO0CLR</code> / <code>IO1CLR</code></td><td>0xE002800C / 0xE002900C</td><td>W</td><td>Clear Port pins LOW</td></tr>
+<tr><td><code>FIO0DIR</code> / <code>FIO0MASK</code> / <code>FIO0PIN</code> / <code>FIO0SET</code> / <code>FIO0CLR</code></td><td>0x3FFFC000&ndash;0x3FFFC01C</td><td>R/W</td><td>Fast GPIO Port 0</td></tr>
+<tr><td><code>FIO1DIR</code> / <code>FIO1MASK</code> / <code>FIO1PIN</code> / <code>FIO1SET</code> / <code>FIO1CLR</code></td><td>0x3FFFC020&ndash;0x3FFFC03C</td><td>R/W</td><td>Fast GPIO Port 1 (P1.16&ndash;P1.31)</td></tr>
+</table>
+
+<h3>PINSEL, Timers, PWM, ADC, DAC, UART, SPI, I2C, VIC, RTC, WDT, PLL</h3>
+<table>
+<tr><th>Subsystem</th><th>Registers</th><th>Base Range</th></tr>
+<tr><td>Pin Function Select</td><td><code>PINSEL0</code>, <code>PINSEL1</code>, <code>PINSEL2</code></td><td>0xE002C000&ndash;0xE002C014</td></tr>
+<tr><td>Timer0 &amp; Timer1</td><td><code>T0IR/TCR/TC/PR/PC/MCR/MR0..3/CCR/CR0</code>, <code>T1*</code></td><td>0xE0004000, 0xE0008000</td></tr>
+<tr><td>Hardware PWM</td><td><code>PWMIR</code>, <code>PWMTCR</code>, <code>PWMTC</code>, <code>PWMPR</code>, <code>PWMMCR</code>, <code>PWMMR0..6</code>, <code>PWMPCR</code>, <code>PWMLER</code></td><td>0xE0014000&ndash;0xE0014050</td></tr>
+<tr><td>ADC0 &amp; DAC</td><td><code>AD0CR</code>, <code>AD0GDR</code>, <code>AD0INTEN</code>, <code>AD0DR0..7</code>, <code>AD0STAT</code>, <code>DACR</code></td><td>0xE0034000&ndash;0xE0034030, 0xE000C500</td></tr>
+<tr><td>UART0 &amp; UART1</td><td><code>U0RBR/THR/DLL/DLM/IER/IIR/FCR/LCR/LSR/TER</code>, <code>U1*</code></td><td>0xE000C000, 0xE0010000</td></tr>
+<tr><td>SPI0</td><td><code>S0SPCR</code> (<code>S0CR</code>), <code>S0SPSR</code> (<code>S0SR</code>), <code>S0SPDR</code> (<code>S0DR</code>), <code>S0SPCCR</code> (<code>S0CPSR</code>)</td><td>0xE0020000&ndash;0xE0020010</td></tr>
+<tr><td>I2C0</td><td><code>I20CONSET</code>, <code>I20STAT</code>, <code>I20DAT</code>, <code>I20ADR</code>, <code>I20SCLH/L</code>, <code>I20CONCLR</code></td><td>0xE001C000&ndash;0xE001C018</td></tr>
+<tr><td>VIC</td><td><code>VICIRQStatus</code>, <code>VICIntEnable</code>, <code>VICIntEnClr</code>, <code>VICVectAddr</code>, <code>VICVectAddr0..15</code>, <code>VICVectCntl0..15</code></td><td>0xFFFFF000&ndash;0xFFFFF23C</td></tr>
+<tr><td>RTC &amp; WDT</td><td><code>CCR</code>, <code>SEC/MIN/HOUR/DOM/MONTH/YEAR</code>, <code>CTIME0..2</code>, <code>WDMOD/TC/FEED/TV</code></td><td>0xE0024000, 0xE0000000</td></tr>
+<tr><td>System Control</td><td><code>PLLCON</code>, <code>PLLCFG</code>, <code>PLLSTAT</code>, <code>PLLFEED</code>, <code>VPBDIV</code></td><td>0xE01FC080&ndash;0xE01FC100</td></tr>
+</table>
+
+<h2 id="pins">17. Pin Map &amp; Pin Function Select</h2>
+<table>
+<tr><th>Pin ID</th><th>Label</th><th>Type</th><th>GPIO</th><th>Primary / Alternate Functions</th></tr>
+<tr><td>P0_0</td><td>P0.0</td><td>Digital</td><td>0</td><td>GPIO / TXD0 / PWM1</td></tr>
+<tr><td>P0_1</td><td>P0.1</td><td>Digital</td><td>1</td><td>GPIO / RXD0 / PWM3</td></tr>
+<tr><td>P0_2</td><td>P0.2 (TXD0)</td><td>Signal</td><td>2</td><td>UART0 TXD0 / SCL0</td></tr>
+<tr><td>P0_3</td><td>P0.3 (RXD0)</td><td>Signal</td><td>3</td><td>UART0 RXD0 / SDA0</td></tr>
+<tr><td>P0_4</td><td>P0.4 (TXD1)</td><td>Signal</td><td>4</td><td>UART1 TXD1 / SCK0</td></tr>
+<tr><td>P0_5</td><td>P0.5 (RXD1)</td><td>Signal</td><td>5</td><td>UART1 RXD1 / MISO0</td></tr>
+<tr><td>P0_6</td><td>P0.6</td><td>Digital</td><td>6</td><td>GPIO / MOSI0</td></tr>
+<tr><td>P0_7</td><td>P0.7 (SCK0)</td><td>Signal</td><td>7</td><td>SPI0 SCK0 / PWM2</td></tr>
+<tr><td>P0_8</td><td>P0.8 (MISO0)</td><td>Signal</td><td>8</td><td>SPI0 MISO0 / PWM4</td></tr>
+<tr><td>P0_9</td><td>P0.9 (MOSI0)</td><td>Signal</td><td>9</td><td>SPI0 MOSI0 / PWM6</td></tr>
+<tr><td>P0_10</td><td>P0.10 (SSEL0)</td><td>Signal</td><td>10</td><td>SPI0 SSEL0 / GPIO</td></tr>
+<tr><td>P0_11</td><td>P0.11</td><td>Digital</td><td>11</td><td>GPIO / SCL1</td></tr>
+<tr><td>P0_12..P0_15</td><td>P0.12..P0.15 (LED1..4)</td><td>PWM</td><td>12..15</td><td>GPIO / Onboard LEDs 1&ndash;4</td></tr>
+<tr><td>P0_16..P0_23</td><td>P0.16..P0.23</td><td>Digital</td><td>16..23</td><td>GPIO / PWM5 on P0.21</td></tr>
+<tr><td>P0_25</td><td>P0.25 (AOUT)</td><td>Analog</td><td>25</td><td>10-bit DAC output (0&ndash;3.3V)</td></tr>
+<tr><td>P0_26..P0_28</td><td>P0.26..P0.28 (AIN0..2)</td><td>Analog</td><td>26..28</td><td>ADC0 Channels 0&ndash;2</td></tr>
+<tr><td>VCC / VBUS / GND / RST</td><td>Power &amp; Reset</td><td>&mdash;</td><td>&mdash;</td><td>3.3V / 5V USB / Ground / Active-low Reset</td></tr>
+</table>
+
+<h2 id="timing">18. Timing &amp; Delay Functions</h2>
+<pre><code>delay_ms(500);             // Wait 500 milliseconds of simulation time
+delay_us(100);             // Wait 100 microseconds of simulation time</code></pre>
+<p>Both functions yield asynchronously to keep the browser UI responsive while advancing simulation time and hardware timers/RTC.</p>
+
+<h2 id="tips">19. Tips &amp; Gotchas</h2>
+<ul>
+<li>Always start LPC2148 files with <code>#include &lt;LPC214x.h&gt;</code> so the ARM7 register plugin activates.</li>
+<li>Use standard C registers (<code>IO0SET</code>, <code>T0TC</code>, <code>AD0CR</code>, <code>DACR</code>, <code>PWMMR1</code>, <code>U0THR</code>, <code>S0SPDR</code>, <code>I20CONSET</code>) instead of Arduino Uno functions.</li>
+<li>Direct pointer dereferences such as <code>*((volatile unsigned long*)0xE0028008) |= (1 &lt;&lt; 12);</code> also map cleanly to the same runtime register space.</li>
+<li>Power 3.3V analog inputs (like potentiometers on <code>P0_26</code>) from <code>VCC</code> (3.3V), not <code>VBUS</code> (5V), so <code>AD0CR</code> scales cleanly across 0&ndash;1023.</li>
+</ul>
+
+<hr>
+<p style="text-align:center;color:#999;margin-top:40px">LPC2148 Programming Guide &mdash; ArduSim Online Circuit Simulator</p>
+</body>
+</html>

@@ -1,0 +1,27 @@
+{
+  "id": "lpc2148_pwm_servo",
+  "name": "LPC2148 PWM Servo Sweep",
+  "category": "LPC2148",
+  "icon": "🔌",
+  "desc": "LPC2148 SmartX Board - Hardware PWM1 on P0.0 sweeps a servo motor smoothly using PWMMR0/PWMMR1/PWMLER",
+  "tags": [
+    "arm",
+    "lpc2148",
+    "pwm",
+    "servo"
+  ],
+  "circuit": {
+    "components": [
+      { "id": "b1", "type": "lpc2148", "x": 150, "y": 100 },
+      { "id": "srv1", "type": "servo", "x": 620, "y": 140 }
+    ],
+    "wires": [
+      { "id": "w1", "from": { "instId": "b1", "pinId": "P0_0" }, "to": { "instId": "srv1", "pinId": "signal" } },
+      { "id": "w2", "from": { "instId": "b1", "pinId": "VBUS" }, "to": { "instId": "srv1", "pinId": "vcc" } },
+      { "id": "w3", "from": { "instId": "b1", "pinId": "GND1" }, "to": { "instId": "srv1", "pinId": "gnd" } }
+    ]
+  },
+  "files": {
+    "sketch.c": "/*\n * LPC2148 SmartX Board - Hardware PWM1 Servo Sweep\n * Configures PWM1 on P0.0 (PINSEL0[1:0] = 10) to sweep a servo 0..180 deg.\n */\n\n#include <LPC214x.h>\n\nint main(void) {\n    PINSEL0 = (PINSEL0 & ~0x03) | 0x02; // P0.0 = PWM1\n    PWMTCR = 0x02;                      // Reset PWM counter\n    PWMPR = 14;                         // 15MHz / 15 = 1MHz tick\n    PWMMR0 = 1000;                      // Period = 1000\n    PWMMR1 = 0;\n    PWMMCR = 0x02;                      // Reset on PWMMR0 match\n    PWMPCR = (1 << 9);                  // Enable PWM1 output\n    PWMLER = (1 << 0) | (1 << 1);       // Latch MR0 & MR1\n    PWMTCR = 0x09;                      // Enable Counter + PWM\n\n    int duty = 0;\n    int step = 25;\n    while (1) {\n        PWMMR1 = duty;\n        PWMLER = (1 << 1);\n        duty += step;\n        if (duty >= 1000) { duty = 1000; step = -25; }\n        if (duty <= 0) { duty = 0; step = 25; }\n        delay_ms(30);\n    }\n}"
+  }
+}

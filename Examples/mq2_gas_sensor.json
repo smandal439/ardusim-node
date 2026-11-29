@@ -1,0 +1,134 @@
+{
+  "id": "mq2_gas_sensor",
+  "name": "MQ-2 Combustible Gas & Smoke Detector",
+  "icon": "💨",
+  "desc": "Detect LPG, propane, methane, and smoke with an MQ-2 gas sensor. Reads analog concentration on A0 and digital comparator alert on D2, triggering a red warning LED and buzzer.",
+  "tags": [
+    "sensor",
+    "gas",
+    "mq2",
+    "smoke",
+    "safety",
+    "arduino"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 200,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "mq2",
+        "type": "mq2_gas",
+        "x": 490,
+        "y": 100,
+        "rotation": 0,
+        "props": {
+          "gasLevel": 220,
+          "threshold": 500
+        }
+      },
+      {
+        "id": "led1",
+        "type": "led",
+        "x": 510,
+        "y": 240,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        }
+      },
+      {
+        "id": "r1",
+        "type": "resistor",
+        "x": 510,
+        "y": 310,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        }
+      },
+      {
+        "id": "bz1",
+        "type": "buzzer",
+        "x": 600,
+        "y": 240,
+        "rotation": 0
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": { "instId": "b1", "pinId": "5V" },
+        "to": { "instId": "mq2", "pinId": "VCC" },
+        "color": "#cc0000",
+        "waypoints": []
+      },
+      {
+        "id": "w2",
+        "from": { "instId": "mq2", "pinId": "GND" },
+        "to": { "instId": "b1", "pinId": "GND1" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w3",
+        "from": { "instId": "mq2", "pinId": "A0" },
+        "to": { "instId": "b1", "pinId": "A0" },
+        "color": "#ff9800",
+        "waypoints": []
+      },
+      {
+        "id": "w4",
+        "from": { "instId": "mq2", "pinId": "D0" },
+        "to": { "instId": "b1", "pinId": "D2" },
+        "color": "#00bcd4",
+        "waypoints": []
+      },
+      {
+        "id": "w5",
+        "from": { "instId": "b1", "pinId": "D13" },
+        "to": { "instId": "led1", "pinId": "anode" },
+        "color": "#ff3333",
+        "waypoints": []
+      },
+      {
+        "id": "w6",
+        "from": { "instId": "led1", "pinId": "cathode" },
+        "to": { "instId": "r1", "pinId": "p1" },
+        "color": "#777777",
+        "waypoints": []
+      },
+      {
+        "id": "w7",
+        "from": { "instId": "r1", "pinId": "p2" },
+        "to": { "instId": "b1", "pinId": "GND2" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w8",
+        "from": { "instId": "b1", "pinId": "D8" },
+        "to": { "instId": "bz1", "pinId": "vcc" },
+        "color": "#ab47bc",
+        "waypoints": []
+      },
+      {
+        "id": "w9",
+        "from": { "instId": "bz1", "pinId": "gnd" },
+        "to": { "instId": "b1", "pinId": "GND3" },
+        "color": "#333333",
+        "waypoints": []
+      }
+    ]
+  },
+  "code": "/*\n * MQ-2 Combustible Gas & Smoke Detector\n *\n * Wiring:\n *   MQ-2 VCC -> 5V, GND -> GND\n *   MQ-2 A0  -> A0 (Analog gas concentration 0..1023)\n *   MQ-2 D0  -> D2 (LM393 threshold alert)\n *   LED      -> D13 (via 220 Ohm resistor)\n *   Buzzer   -> D8\n *\n * Drag the Gas slider on the MQ-2 module above Threshold (500) to trigger alarm.\n */\n\nconst int MQ2_ANALOG_PIN = A0;\nconst int MQ2_DIGITAL_PIN = 2;\nconst int LED_PIN = 13;\nconst int BUZZER_PIN = 8;\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(MQ2_DIGITAL_PIN, INPUT);\n  pinMode(LED_PIN, OUTPUT);\n  pinMode(BUZZER_PIN, OUTPUT);\n  Serial.println(\"MQ-2 Gas & Smoke Detector Ready\");\n}\n\nvoid loop() {\n  int gasRaw = analogRead(MQ2_ANALOG_PIN);\n  int d0Alert = digitalRead(MQ2_DIGITAL_PIN);\n  float voltage = gasRaw * (5.0 / 1023.0);\n\n  Serial.print(\"MQ-2 Raw: \");\n  Serial.print(gasRaw);\n  Serial.print(\" | Voltage: \");\n  Serial.print(voltage, 2);\n  Serial.print(\"V | D0: \");\n  Serial.print(d0Alert ? \"ACTIVE\" : \"IDLE\");\n\n  if (d0Alert == HIGH || gasRaw > 500) {\n    digitalWrite(LED_PIN, HIGH);\n    tone(BUZZER_PIN, 1200, 150);\n    Serial.println(\" -> [ALERT: GAS / SMOKE DETECTED!]\");\n  } else {\n    digitalWrite(LED_PIN, LOW);\n    noTone(BUZZER_PIN);\n    Serial.println(\" -> [SAFE]\");\n  }\n\n  delay(500);\n}"
+}

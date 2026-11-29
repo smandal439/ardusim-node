@@ -1,0 +1,72 @@
+{
+  "id": "ethernet_test_teensy",
+  "name": "ETHERNET TEST TEENSY",
+  "icon": "🔧",
+  "desc": "Test Ethernet communication between two Teensy 4.1 boards. One acts as a server controlling an LED, while the other acts as a client sending commands to turn the LED on and off.",
+  "tags": [
+    "ETHERNET",
+    "teensy",
+    "network",
+    "server",
+    "client"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "comp_1794938548765_9j4qk",
+        "type": "teensy41",
+        "x": 235,
+        "y": 90,
+        "rotation": 0,
+        "props": {
+          "label": "Teensy 4.1SERVER",
+          "cardInserted": 1,
+          "cableConnected": 1,
+          "ipAddress": "192.168.1.177",
+          "gateway": "192.168.1.1",
+          "subnet": "255.255.255.0",
+          "dns": "192.168.1.1",
+          "mac": "04:E9:E5:11:22:33"
+        }
+      },
+      {
+        "id": "comp_1794938549985_m6cb6",
+        "type": "teensy41",
+        "x": 485,
+        "y": 85,
+        "rotation": 0,
+        "props": {
+          "label": "Teensy 4.1 CLIENT",
+          "cardInserted": 1,
+          "cableConnected": 1,
+          "ipAddress": "192.168.1.178",
+          "gateway": "192.168.1.1",
+          "subnet": "255.255.255.0",
+          "dns": "192.168.1.1",
+          "mac": "DE:AD:BE:EF:FE:02"
+        }
+      }
+    ],
+    "wires": [],
+    "annotations": [],
+    "plcProgram": {
+      "mode": "code",
+      "rungs": [
+        {
+          "output": "Q0_0",
+          "elements": [
+            {
+              "type": "NO",
+              "input": "I0_0"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "code": "#include <SPI.h>\n#include <Ethernet.h>\n\n// Unique MAC and Static IP for the Server\nbyte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0x01 };\nIPAddress ip(192, 168, 1, 177); // Change to match your router's subnet\n\nEthernetServer server(80); // Start server on port 80\nconst int ledPin = 13;\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(ledPin, OUTPUT);\n  digitalWrite(ledPin, LOW);\n\n  Ethernet.init(10); // CS pin 10\n  Ethernet.begin(mac, ip);\n\n  server.begin();\n  Serial.print(\"Server started at IP: \");\n  Serial.println(Ethernet.localIP());\n}\n\nvoid loop() {\n  // Check if a client has connected\n  EthernetClient client = server.available();\n\n  if (client) {\n    while (client.connected()) {\n      if (client.available()) {\n        char command = client.read();\n        Serial.print(\"Received: \");\n        Serial.println(command);\n\n        if (command == '1') {\n          digitalWrite(ledPin, HIGH);\n          Serial.println(\"LED ON\");\n        } else if (command == '0') {\n          digitalWrite(ledPin, LOW);\n          Serial.println(\"LED OFF\");\n        }\n      }\n    }\n    client.stop();\n  }\n}\n",
+  "files": {
+    "sketch.ino": "#include <SPI.h>\n#include <Ethernet.h>\n\n// Unique MAC and Static IP for the Server\nbyte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0x01 };\nIPAddress ip(192, 168, 1, 177); // Change to match your router's subnet\n\nEthernetServer server(80); // Start server on port 80\nconst int ledPin = 13;\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(ledPin, OUTPUT);\n  digitalWrite(ledPin, LOW);\n\n  Ethernet.init(10); // CS pin 10\n  Ethernet.begin(mac, ip);\n\n  server.begin();\n  Serial.print(\"Server started at IP: \");\n  Serial.println(Ethernet.localIP());\n}\n\nvoid loop() {\n  // Check if a client has connected\n  EthernetClient client = server.available();\n\n  if (client) {\n    while (client.connected()) {\n      if (client.available()) {\n        char command = client.read();\n        Serial.print(\"Received: \");\n        Serial.println(command);\n\n        if (command == '1') {\n          digitalWrite(ledPin, HIGH);\n          Serial.println(\"LED ON\");\n        } else if (command == '0') {\n          digitalWrite(ledPin, LOW);\n          Serial.println(\"LED OFF\");\n        }\n      }\n    }\n    client.stop();\n  }\n}\n"
+  },
+  "board2Code": "#include <SPI.h>\n#include <Ethernet.h>\n\n// Unique MAC and Static IP for the Client (Must differ from Server!)\nbyte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0x02 };\nIPAddress ip(192, 168, 1, 178); \n\n// IP address of the Server Arduino\nIPAddress serverIp(192, 168, 1, 177); \n\nEthernetClient client;\n\nvoid setup() {\n  Serial.begin(9600);\n  Ethernet.init(10); // CS pin 10\n  Ethernet.begin(mac, ip);\n  delay(1000); // Give Ethernet chip time to initialize\n}\n\nvoid loop() {\n  Serial.println(\"Connecting to server...\");\n\n  if (client.connect(serverIp, 80)) {\n    Serial.println(\"Connected! Sending ON command...\");\n    client.print('1'); // Turn LED ON\n    delay(2000);\n\n    Serial.println(\"Sending OFF command...\");\n    client.print('0'); // Turn LED OFF\n    delay(2000);\n\n    client.stop(); // Disconnect\n  } else {\n    Serial.println(\"Connection failed. Check IP and cables.\");\n    delay(2000);\n  }\n}\n"
+}

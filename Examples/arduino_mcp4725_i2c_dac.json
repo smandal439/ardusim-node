@@ -1,0 +1,44 @@
+{
+  "id": "arduino_mcp4725_i2c_dac",
+  "name": "Arduino MCP4725 I2C DAC Waveform",
+  "icon": "🎛️",
+  "desc": "Arduino Uno drives an MCP4725 12-bit I2C DAC over Wire.h (SDA=A4, SCL=A5) to synthesize a smooth 0–5V sine wave observed on the Digital Storage Oscilloscope (DSO).",
+  "tags": [
+    "arduino",
+    "mcp4725",
+    "dac",
+    "i2c",
+    "waveform"
+  ],
+  "circuit": {
+    "components": [
+      { "id": "uno", "type": "arduino_uno", "x": 60, "y": 120, "rotation": 0, "props": {} },
+      { "id": "dac", "type": "ic_mcp4725", "x": 460, "y": 190, "rotation": 0, "props": { "dacValue": 0, "vRef": 5 } },
+      {
+        "id": "dso",
+        "type": "dso_4ch",
+        "x": 650,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "powered": 1, "runStop": 1, "singleTrigger": 0, "autoSet": 0,
+          "timebase": 0.05, "trig_source": "ch1", "trig_level": 2.5,
+          "trig_mode": "auto", "trig_slope": "rising",
+          "ch1_en": true, "ch1_vdiv": 1, "ch1_pos": -2, "ch1_coupling": "dc", "ch1_probe": 1,
+          "ch2_en": false, "ch2_vdiv": 2, "ch2_pos": 0, "ch2_coupling": "dc", "ch2_probe": 1,
+          "math_op": "off", "dsoMode": "scope"
+        }
+      }
+    ],
+    "wires": [
+      { "id": "w_vcc", "from": { "instId": "uno", "pinId": "5V" }, "to": { "instId": "dac", "pinId": "VCC" } },
+      { "id": "w_gnd", "from": { "instId": "uno", "pinId": "GND1" }, "to": { "instId": "dac", "pinId": "GND" } },
+      { "id": "w_sda", "from": { "instId": "uno", "pinId": "A4" }, "to": { "instId": "dac", "pinId": "SDA" } },
+      { "id": "w_scl", "from": { "instId": "uno", "pinId": "A5" }, "to": { "instId": "dac", "pinId": "SCL" } },
+      { "id": "w_a0", "from": { "instId": "uno", "pinId": "GND1" }, "to": { "instId": "dac", "pinId": "A0" } },
+      { "id": "w_vout", "from": { "instId": "dac", "pinId": "VOUT" }, "to": { "instId": "dso", "pinId": "ch1_in" } },
+      { "id": "w_dso_g", "from": { "instId": "uno", "pinId": "GND1" }, "to": { "instId": "dso", "pinId": "gnd" } }
+    ]
+  },
+  "code": "/*\n * Arduino Uno + MCP4725 12-Bit I2C DAC Sine Wave\n *\n *   A4 -> SDA   A5 -> SCL   A0 -> GND (0x60)\n *   VOUT -> DSO CH1 (0V .. 5V sine wave)\n */\n#include <Wire.h>\n\nint phase = 0;\n\nvoid setMCP4725(int val12) {\n  Wire.beginTransmission(0x60);\n  Wire.write(0x40);                 // Write DAC command\n  Wire.write((val12 >> 4) & 0xFF);\n  Wire.write((val12 & 0x0F) << 4);\n  Wire.endTransmission();\n}\n\nvoid setup() {\n  Serial.begin(9600);\n  Wire.begin();\n}\n\nvoid loop() {\n  float rad = phase * 2.0 * PI / 36.0;\n  int code = (int)(2047.5 * (1.0 + sin(rad)));\n  setMCP4725(code);\n  phase = (phase + 1) % 36;\n  delay(5);\n}\n"
+}

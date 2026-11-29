@@ -1,0 +1,973 @@
+{
+  "id": "ssr_8ch_chaser",
+  "name": "8-Channel SSR Chaser",
+  "icon": "⚡",
+  "desc": "A 5 V 8-channel solid state relay module sweeps a red LED across all 8 isolated output channels from pins D2–D9 — no moving parts, just opto-isolated switching.",
+  "tags": [
+    "beginner",
+    "ssr",
+    "relay",
+    "actuator",
+    "led",
+    "chaser",
+    "output"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 50,
+        "y": 420,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        },
+        "runtimeState": {}
+      },
+      {
+        "id": "ssr1",
+        "type": "ssr_8ch",
+        "x": 430,
+        "y": 300,
+        "rotation": 0,
+        "props": {
+          "label": "SSR-8CH",
+          "trigger": "high"
+        },
+        "runtimeState": {
+          "channels": [
+            true,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false
+          ]
+        }
+      },
+      {
+        "id": "batt1",
+        "type": "battery",
+        "x": 60,
+        "y": 60,
+        "rotation": 0,
+        "props": {
+          "voltage": 3.7,
+          "capacity_mah": 50
+        },
+        "runtimeState": {}
+      },
+      {
+        "id": "r1",
+        "type": "resistor",
+        "x": 436,
+        "y": 40,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        },
+        "runtimeState": {}
+      },
+      {
+        "id": "led1",
+        "type": "led",
+        "x": 431,
+        "y": 112,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        },
+        "runtimeState": {
+          "val": 255,
+          "lit": true,
+          "brightness": 1,
+          "current_mA": 7.72,
+          "overload": false,
+          "blown": false,
+          "_warnedBlown": false
+        }
+      },
+      {
+        "id": "r2",
+        "type": "resistor",
+        "x": 460,
+        "y": 40,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        },
+        "runtimeState": {}
+      },
+      {
+        "id": "led2",
+        "type": "led",
+        "x": 455,
+        "y": 112,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        },
+        "runtimeState": {
+          "val": 0,
+          "lit": false,
+          "brightness": 0,
+          "current_mA": 0,
+          "overload": false,
+          "blown": false,
+          "_warnedBlown": false
+        }
+      },
+      {
+        "id": "r3",
+        "type": "resistor",
+        "x": 484,
+        "y": 40,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        },
+        "runtimeState": {}
+      },
+      {
+        "id": "led3",
+        "type": "led",
+        "x": 479,
+        "y": 112,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        },
+        "runtimeState": {
+          "val": 0,
+          "lit": false,
+          "brightness": 0,
+          "current_mA": 0,
+          "overload": false,
+          "blown": false,
+          "_warnedBlown": false
+        }
+      },
+      {
+        "id": "r4",
+        "type": "resistor",
+        "x": 508,
+        "y": 40,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        },
+        "runtimeState": {}
+      },
+      {
+        "id": "led4",
+        "type": "led",
+        "x": 503,
+        "y": 112,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        },
+        "runtimeState": {
+          "val": 0,
+          "lit": false,
+          "brightness": 0,
+          "current_mA": 0,
+          "overload": false,
+          "blown": false,
+          "_warnedBlown": false
+        }
+      },
+      {
+        "id": "r5",
+        "type": "resistor",
+        "x": 532,
+        "y": 40,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        },
+        "runtimeState": {}
+      },
+      {
+        "id": "led5",
+        "type": "led",
+        "x": 527,
+        "y": 112,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        },
+        "runtimeState": {
+          "val": 0,
+          "lit": false,
+          "brightness": 0,
+          "current_mA": 0,
+          "overload": false,
+          "blown": false,
+          "_warnedBlown": false
+        }
+      },
+      {
+        "id": "r6",
+        "type": "resistor",
+        "x": 556,
+        "y": 40,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        },
+        "runtimeState": {}
+      },
+      {
+        "id": "led6",
+        "type": "led",
+        "x": 551,
+        "y": 112,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        },
+        "runtimeState": {
+          "val": 0,
+          "lit": false,
+          "brightness": 0,
+          "current_mA": 0,
+          "overload": false,
+          "blown": false,
+          "_warnedBlown": false
+        }
+      },
+      {
+        "id": "r7",
+        "type": "resistor",
+        "x": 580,
+        "y": 40,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        },
+        "runtimeState": {}
+      },
+      {
+        "id": "led7",
+        "type": "led",
+        "x": 575,
+        "y": 112,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        },
+        "runtimeState": {
+          "val": 0,
+          "lit": false,
+          "brightness": 0,
+          "current_mA": 0,
+          "overload": false,
+          "blown": false,
+          "_warnedBlown": false
+        }
+      },
+      {
+        "id": "r8",
+        "type": "resistor",
+        "x": 604,
+        "y": 40,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        },
+        "runtimeState": {}
+      },
+      {
+        "id": "led8",
+        "type": "led",
+        "x": 599,
+        "y": 112,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        },
+        "runtimeState": {
+          "val": 0,
+          "lit": false,
+          "brightness": 0,
+          "current_mA": 0,
+          "overload": false,
+          "blown": false,
+          "_warnedBlown": false
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": {
+          "instId": "b1",
+          "pinId": "D2"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "in1"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w2",
+        "from": {
+          "instId": "b1",
+          "pinId": "D3"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "in2"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w3",
+        "from": {
+          "instId": "b1",
+          "pinId": "D4"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "in3"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w4",
+        "from": {
+          "instId": "b1",
+          "pinId": "D5"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "in4"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w5",
+        "from": {
+          "instId": "b1",
+          "pinId": "D6"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "in5"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w6",
+        "from": {
+          "instId": "b1",
+          "pinId": "D7"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "in6"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w7",
+        "from": {
+          "instId": "b1",
+          "pinId": "D8"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "in7"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w8",
+        "from": {
+          "instId": "b1",
+          "pinId": "D9"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "in8"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w9",
+        "from": {
+          "instId": "b1",
+          "pinId": "5V"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "vcc"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 196,
+            "y": 574
+          },
+          {
+            "x": 454,
+            "y": 574
+          }
+        ]
+      },
+      {
+        "id": "w10",
+        "from": {
+          "instId": "b1",
+          "pinId": "GND1"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "gnd"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 168,
+            "y": 592
+          },
+          {
+            "x": 470,
+            "y": 592
+          }
+        ]
+      },
+      {
+        "id": "w11",
+        "from": {
+          "instId": "batt1",
+          "pinId": "pos"
+        },
+        "to": {
+          "instId": "r1",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 215,
+            "y": 99
+          },
+          {
+            "x": 215,
+            "y": 40
+          }
+        ]
+      },
+      {
+        "id": "w12",
+        "from": {
+          "instId": "r1",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "r2",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w13",
+        "from": {
+          "instId": "r2",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "r3",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w14",
+        "from": {
+          "instId": "r3",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "r4",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w15",
+        "from": {
+          "instId": "r4",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "r5",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w16",
+        "from": {
+          "instId": "r5",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "r6",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w17",
+        "from": {
+          "instId": "r6",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "r7",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w18",
+        "from": {
+          "instId": "r7",
+          "pinId": "p1"
+        },
+        "to": {
+          "instId": "r8",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w19",
+        "from": {
+          "instId": "r1",
+          "pinId": "p2"
+        },
+        "to": {
+          "instId": "led1",
+          "pinId": "anode"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w20",
+        "from": {
+          "instId": "led1",
+          "pinId": "cathode"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out1a"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w21",
+        "from": {
+          "instId": "r2",
+          "pinId": "p2"
+        },
+        "to": {
+          "instId": "led2",
+          "pinId": "anode"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w22",
+        "from": {
+          "instId": "led2",
+          "pinId": "cathode"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out2a"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w23",
+        "from": {
+          "instId": "r3",
+          "pinId": "p2"
+        },
+        "to": {
+          "instId": "led3",
+          "pinId": "anode"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w24",
+        "from": {
+          "instId": "led3",
+          "pinId": "cathode"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out3a"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w25",
+        "from": {
+          "instId": "r4",
+          "pinId": "p2"
+        },
+        "to": {
+          "instId": "led4",
+          "pinId": "anode"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w26",
+        "from": {
+          "instId": "led4",
+          "pinId": "cathode"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out4a"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w27",
+        "from": {
+          "instId": "r5",
+          "pinId": "p2"
+        },
+        "to": {
+          "instId": "led5",
+          "pinId": "anode"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w28",
+        "from": {
+          "instId": "led5",
+          "pinId": "cathode"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out5a"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w29",
+        "from": {
+          "instId": "r6",
+          "pinId": "p2"
+        },
+        "to": {
+          "instId": "led6",
+          "pinId": "anode"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w30",
+        "from": {
+          "instId": "led6",
+          "pinId": "cathode"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out6a"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w31",
+        "from": {
+          "instId": "r7",
+          "pinId": "p2"
+        },
+        "to": {
+          "instId": "led7",
+          "pinId": "anode"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w32",
+        "from": {
+          "instId": "led7",
+          "pinId": "cathode"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out7a"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w33",
+        "from": {
+          "instId": "r8",
+          "pinId": "p2"
+        },
+        "to": {
+          "instId": "led8",
+          "pinId": "anode"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w34",
+        "from": {
+          "instId": "led8",
+          "pinId": "cathode"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out8a"
+        },
+        "color": null,
+        "waypoints": []
+      },
+      {
+        "id": "w35",
+        "from": {
+          "instId": "ssr1",
+          "pinId": "out1b"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out2b"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 457,
+            "y": 260
+          },
+          {
+            "x": 481,
+            "y": 260
+          }
+        ]
+      },
+      {
+        "id": "w36",
+        "from": {
+          "instId": "ssr1",
+          "pinId": "out2b"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out3b"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 481,
+            "y": 260
+          },
+          {
+            "x": 505,
+            "y": 260
+          }
+        ]
+      },
+      {
+        "id": "w37",
+        "from": {
+          "instId": "ssr1",
+          "pinId": "out3b"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out4b"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 505,
+            "y": 260
+          },
+          {
+            "x": 529,
+            "y": 260
+          }
+        ]
+      },
+      {
+        "id": "w38",
+        "from": {
+          "instId": "ssr1",
+          "pinId": "out4b"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out5b"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 529,
+            "y": 260
+          },
+          {
+            "x": 553,
+            "y": 260
+          }
+        ]
+      },
+      {
+        "id": "w39",
+        "from": {
+          "instId": "ssr1",
+          "pinId": "out5b"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out6b"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 553,
+            "y": 260
+          },
+          {
+            "x": 577,
+            "y": 260
+          }
+        ]
+      },
+      {
+        "id": "w40",
+        "from": {
+          "instId": "ssr1",
+          "pinId": "out6b"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out7b"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 577,
+            "y": 260
+          },
+          {
+            "x": 601,
+            "y": 260
+          }
+        ]
+      },
+      {
+        "id": "w41",
+        "from": {
+          "instId": "ssr1",
+          "pinId": "out7b"
+        },
+        "to": {
+          "instId": "ssr1",
+          "pinId": "out8b"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 601,
+            "y": 260
+          },
+          {
+            "x": 625,
+            "y": 260
+          }
+        ]
+      },
+      {
+        "id": "w42",
+        "from": {
+          "instId": "ssr1",
+          "pinId": "out1b"
+        },
+        "to": {
+          "instId": "batt1",
+          "pinId": "neg"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 457,
+            "y": 260
+          },
+          {
+            "x": 40,
+            "y": 260
+          },
+          {
+            "x": 40,
+            "y": 99
+          }
+        ]
+      }
+    ]
+  },
+  "code": "/*\n * 5V 8-Channel SSR Module - LED chaser\n * Each input (D2-D9) switches one isolated output pair;\n * a red LED + 220 ohm resistor sits on each channel's loop.\n */\nconst int ssrPins[8] = {2, 3, 4, 5, 6, 7, 8, 9};\n\nvoid setup() {\n  for (int i = 0; i < 8; i++) pinMode(ssrPins[i], OUTPUT);\n  Serial.begin(115200);\n  Serial.println(\"SSR 8-ch chaser started\");\n}\n\nvoid loop() {\n  for (int i = 0; i < 8; i++) {\n    digitalWrite(ssrPins[i], HIGH);\n    Serial.print(\"Channel \");\n    Serial.print(i + 1);\n    Serial.println(\" ON\");\n    delay(150);\n    digitalWrite(ssrPins[i], LOW);\n  }\n}"
+}

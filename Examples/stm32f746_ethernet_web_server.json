@@ -1,0 +1,38 @@
+{
+  "id": "stm32f746_ethernet_web_server",
+  "name": "STM32F746 10/100 Ethernet Web Server",
+  "icon": "🌐",
+  "desc": "STM32F746G-DISCO — onboard 10/100 Ethernet Web Server with LAN8742A PHY, serving live HTML control dashboard and drawing status on 4.3\" TFT LCD",
+  "tags": [
+    "stm32",
+    "ethernet",
+    "lan8742a",
+    "webserver",
+    "advanced",
+    "iot"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "stm32f746_disco",
+        "x": 160,
+        "y": 90,
+        "width": 480,
+        "height": 320,
+        "props": {
+          "label": "STM32F746",
+          "cableConnected": 1,
+          "ipAddress": "192.168.1.178",
+          "gateway": "192.168.1.1",
+          "subnet": "255.255.255.0",
+          "dns": "192.168.1.1",
+          "mac": "00:80:E1:00:00:01"
+        },
+        "rotation": 0
+      }
+    ],
+    "connections": []
+  },
+  "code": "/*\n * STM32F746G-DISCO 10/100 Ethernet Web Server\n * Demonstrates onboard Ethernet MAC & Microchip LAN8742A RMII PHY\n * Serves live HTML dashboard & controls onboard LED (LD1) and 4.3\" TFT LCD\n */\n\n#include <STM32Ethernet.h>\n\n// Hardware MAC address and static IP for the STM32 board\nbyte mac[] = { 0x00, 0x80, 0xE1, 0x00, 0x00, 0x01 };\nIPAddress ip(192, 168, 1, 178);\n\n// Initialize the Ethernet server on HTTP port 80\nEthernetServer server(80);\n\nconst int ledPin = 13; // Onboard green LED LD1 (PI1)\nint ledState = LOW;\n\nvoid updateLcd(const char* statusMsg) {\n  _tftPower(1);\n  _tftFillScreen(0x0A26); // Dark blue ST signature background\n  _tftPrint(15, 10, \"STM32F746G-DISCO\", 0xFFFF, 0x0A26, 2);\n  _tftPrint(15, 32, \"10/100 RMII Ethernet (LAN8742A)\", 0x7E0, 0x0A26, 1);\n  _tftDrawLine(15, 46, 305, 46, 0x03EF);\n\n  _tftPrint(15, 55, \"IP: 192.168.1.178 : 80\", 0xFFE0, 0x0A26, 1);\n  _tftPrint(15, 70, \"MAC: 00:80:E1:00:00:01\", 0x8410, 0x0A26, 1);\n  _tftPrint(15, 85, \"Link: UP (100 Mbps Full Duplex)\", 0x7E0, 0x0A26, 1);\n\n  _tftFillRect(15, 105, 290, 24, ledState == HIGH ? 0x07E0 : 0x3186);\n  _tftPrint(25, 112, ledState == HIGH ? \"LD1 (PI1): ON [ACTIVE]\" : \"LD1 (PI1): OFF\", ledState == HIGH ? 0x0000 : 0xFFFF, ledState == HIGH ? 0x07E0 : 0x3186, 1);\n\n  _tftPrint(15, 140, \"Last Event:\", 0x8410, 0x0A26, 1);\n  _tftPrint(85, 140, statusMsg, 0xFFFF, 0x0A26, 1);\n}\n\nvoid setup() {\n  pinMode(ledPin, OUTPUT);\n  digitalWrite(ledPin, LOW);\n\n  Serial.begin(115200);\n  delay(100);\n\n  Serial.println(\"==========================================\");\n  Serial.println(\"STM32F746G-DISCO Native 10/100 Ethernet\");\n  Serial.println(\"ARM Cortex-M7 @ 216 MHz | LAN8742A PHY\");\n  Serial.println(\"==========================================\");\n\n  // Start Ethernet interface\n  Ethernet.begin(mac, ip);\n\n  if (Ethernet.hardwareStatus() == EthernetNoHardware) {\n    Serial.println(\"ERROR: STM32 Ethernet hardware not detected!\");\n    while (true) delay(100);\n  }\n\n  if (Ethernet.linkStatus() == LinkOFF) {\n    Serial.println(\"WARNING: Ethernet cable unplugged (Link OFF).\");\n  } else {\n    Serial.println(\"Ethernet Cable: CONNECTED (Link ON 100 Mbps)\");\n  }\n\n  server.begin();\n  Serial.print(\"HTTP Web Server ready at http://\");\n  Serial.println(Ethernet.localIP());\n\n  updateLcd(\"Server Listening\");\n}\n\nvoid loop() {\n  EthernetClient client = server.available();\n  if (client) {\n    String currentLine = \"\";\n    boolean isBlankLine = true;\n\n    while (client.connected()) {\n      if (client.available()) {\n        char c = client.read();\n\n        if (currentLine.indexOf(\"GET /led/on\") >= 0 || currentLine.indexOf(\"GET /?led=1\") >= 0) {\n          ledState = HIGH;\n          digitalWrite(ledPin, HIGH);\n          updateLcd(\"LED Turned ON\");\n        } else if (currentLine.indexOf(\"GET /led/off\") >= 0 || currentLine.indexOf(\"GET /?led=0\") >= 0) {\n          ledState = LOW;\n          digitalWrite(ledPin, LOW);\n          updateLcd(\"LED Turned OFF\");\n        }\n\n        if (c == '\\n' && isBlankLine) {\n          // HTTP 200 Response\n          client.println(\"HTTP/1.1 200 OK\");\n          client.println(\"Content-Type: text/html\");\n          client.println(\"Connection: close\");\n          client.println();\n\n          client.println(\"<!DOCTYPE html><html><head><meta charset='utf-8'>\");\n          client.println(\"<title>STM32F746 10/100 Ethernet Server</title>\");\n          client.println(\"<style>body{font-family:sans-serif;background:#03142c;color:#e2e8f0;text-align:center;padding:24px;}\");\n          client.println(\".card{max-width:480px;margin:0 auto;background:#0c2447;border-radius:10px;padding:20px;border:1px solid #1a3c6e;}\");\n          client.println(\"h1{color:#38bdf8;margin-bottom:4px;font-size:20px;} .btn{display:inline-block;padding:10px 20px;margin:8px;border-radius:6px;text-decoration:none;font-weight:bold;color:white;}\");\n          client.println(\".on{background:#059669;} .off{background:#dc2626;} table{width:100%;margin-top:16px;border-collapse:collapse;font-size:12px;text-align:left;}\");\n          client.println(\"td{padding:6px;border-bottom:1px solid #1e3a5f;}</style></head><body>\");\n          client.println(\"<div class='card'>\");\n          client.println(\"<h1>STM32F746G-DISCO Ethernet Server</h1>\");\n          client.println(\"<p style='color:#94a3b8;font-size:12px;'>ARM Cortex-M7 216MHz &bull; LAN8742A RMII PHY</p><hr style='border:0;border-top:1px solid #1a3c6e;'>\");\n          client.print(\"<p>LED LD1 (PI1): <b>\");\n          client.print(ledState == HIGH ? \"<span style='color:#34d399;'>ACTIVE (ON)</span>\" : \"<span style='color:#94a3b8;'>OFF</span>\");\n          client.println(\"</b></p>\");\n          client.println(\"<a class='btn on' href='/led/on'>Turn LED ON</a>\");\n          client.println(\"<a class='btn off' href='/led/off'>Turn LED OFF</a>\");\n          client.println(\"<table>\");\n          client.print(\"<tr><td>IP Address:</td><td><b>\"); client.print(Ethernet.localIP()); client.println(\"</b></td></tr>\");\n          client.print(\"<tr><td>MAC:</td><td>\"); client.print(Ethernet.localMAC()); client.println(\"</td></tr>\");\n          client.print(\"<tr><td>Uptime:</td><td>\"); client.print(millis() / 1000); client.println(\" s</td></tr>\");\n          client.println(\"</table></div></body></html>\");\n          break;\n        }\n\n        if (c == '\\n') {\n          isBlankLine = true;\n          currentLine = \"\";\n        } else if (c != '\\r') {\n          isBlankLine = false;\n          currentLine += c;\n        }\n      }\n    }\n    delay(1);\n    client.stop();\n  }\n}\n"
+}

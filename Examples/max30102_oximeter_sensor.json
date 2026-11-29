@@ -1,0 +1,113 @@
+{
+  "id": "max30102_oximeter_sensor",
+  "name": "MAX30102 Pulse Oximeter & SpO2 Monitor",
+  "icon": "🩸",
+  "desc": "Measure Blood Oxygen (SpO2%) and Heart Rate (BPM) with the MAX30102 I2C Pulse Oximeter using MAX30105.h, heartRate.h, and spo2_algorithm.h, displayed on an I2C 16x2 LCD.",
+  "tags": [
+    "sensor",
+    "oximeter",
+    "max30102",
+    "spo2",
+    "heartbeat",
+    "i2c",
+    "lcd",
+    "arduino"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 200,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "ox1",
+        "type": "max30102",
+        "x": 500,
+        "y": 100,
+        "rotation": 0,
+        "props": {
+          "spo2": 98,
+          "bpm": 75,
+          "finger": 1
+        }
+      },
+      {
+        "id": "lcd1",
+        "type": "lcd1602_i2c",
+        "x": 200,
+        "y": 330,
+        "rotation": 0,
+        "props": {
+          "address": "0x27",
+          "line1": "",
+          "line2": ""
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": { "instId": "b1", "pinId": "5V" },
+        "to": { "instId": "ox1", "pinId": "VCC" },
+        "color": "#cc0000",
+        "waypoints": []
+      },
+      {
+        "id": "w2",
+        "from": { "instId": "ox1", "pinId": "GND" },
+        "to": { "instId": "b1", "pinId": "GND1" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w3",
+        "from": { "instId": "b1", "pinId": "A5" },
+        "to": { "instId": "ox1", "pinId": "SCL" },
+        "color": "#0066ff",
+        "waypoints": []
+      },
+      {
+        "id": "w4",
+        "from": { "instId": "b1", "pinId": "A4" },
+        "to": { "instId": "ox1", "pinId": "SDA" },
+        "color": "#00cc00",
+        "waypoints": []
+      },
+      {
+        "id": "w5",
+        "from": { "instId": "b1", "pinId": "5V2" },
+        "to": { "instId": "lcd1", "pinId": "vcc" },
+        "color": "#cc0000",
+        "waypoints": []
+      },
+      {
+        "id": "w6",
+        "from": { "instId": "lcd1", "pinId": "gnd" },
+        "to": { "instId": "b1", "pinId": "GND3" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w7",
+        "from": { "instId": "b1", "pinId": "SDA" },
+        "to": { "instId": "lcd1", "pinId": "sda" },
+        "color": "#00cc00",
+        "waypoints": []
+      },
+      {
+        "id": "w8",
+        "from": { "instId": "b1", "pinId": "SCL" },
+        "to": { "instId": "lcd1", "pinId": "scl" },
+        "color": "#0066ff",
+        "waypoints": []
+      }
+    ]
+  },
+  "code": "/*\n * MAX30102 Pulse Oximeter & Heart Rate Monitor\n *\n * Wiring:\n *   MAX30102 VCC -> 5V, GND -> GND, SCL -> A5, SDA -> A4\n *   LCD I2C  VCC -> 5V, GND -> GND, SCL -> SCL, SDA -> SDA\n */\n\n#include <Wire.h>\n#include \"MAX30105.h\"\n#include \"heartRate.h\"\n#include \"spo2_algorithm.h\"\n#include <LiquidCrystal_I2C.h>\n\nMAX30105 particleSensor;\nLiquidCrystal_I2C lcd(0x27, 16, 2);\n\nuint32_t irBuffer[10];\nuint32_t redBuffer[10];\nint32_t spo2 = 0;\nint8_t validSPO2 = 0;\nint32_t heartRate = 0;\nint8_t validHeartRate = 0;\n\nvoid setup() {\n  Serial.begin(115200);\n  Wire.begin();\n  lcd.init();\n  lcd.backlight();\n\n  if (!particleSensor.begin(Wire, I2C_SPEED_FAST)) {\n    Serial.println(\"MAX30102 not found!\");\n    lcd.print(\"MAX30102 Error!\");\n    while (1);\n  }\n  particleSensor.setup();\n  particleSensor.setPulseAmplitudeRed(0x0A);\n  Serial.println(\"MAX30102 Pulse Oximeter Ready\");\n}\n\nvoid loop() {\n  for (int i = 0; i < 10; i++) {\n    irBuffer[i] = particleSensor.getIR();\n    redBuffer[i] = particleSensor.getRed();\n    delay(20);\n  }\n\n  long irValue = irBuffer[9];\n  if (irValue < 5000) {\n    Serial.println(\"No finger detected on MAX30102\");\n    lcd.clear();\n    lcd.setCursor(0, 0);\n    lcd.print(\"Place Finger...\");\n    delay(400);\n    return;\n  }\n\n  maxim_heart_rate_and_oxygen_saturation(irBuffer, 10, redBuffer, &spo2, &validSPO2, &heartRate, &validHeartRate);\n\n  Serial.print(\"IR=\");\n  Serial.print(irValue);\n  Serial.print(\" | BPM=\");\n  Serial.print(heartRate);\n  Serial.print(\" | SpO2=\");\n  Serial.print(spo2);\n  Serial.println(\"%\");\n\n  lcd.clear();\n  lcd.setCursor(0, 0);\n  lcd.print(\"SpO2: \");\n  lcd.print(spo2);\n  lcd.print(\"%\");\n  lcd.setCursor(0, 1);\n  lcd.print(\"HR: \");\n  lcd.print(heartRate);\n  lcd.print(\" BPM\");\n\n  delay(400);\n}"
+}

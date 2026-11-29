@@ -1,0 +1,111 @@
+{
+  "id": "mq135_air_quality_sensor",
+  "name": "MQ-135 Indoor Air Quality (AQI) Monitor",
+  "icon": "🌬️",
+  "desc": "Monitor indoor air pollutants (NH3, NOx, CO2, benzene, smoke) with an MQ-135 gas sensor and display AQI level and air rating on a 16x2 I2C LCD.",
+  "tags": [
+    "sensor",
+    "gas",
+    "mq135",
+    "air quality",
+    "aqi",
+    "lcd",
+    "arduino"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 200,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "mq135",
+        "type": "mq135_gas",
+        "x": 500,
+        "y": 100,
+        "rotation": 0,
+        "props": {
+          "gasLevel": 150,
+          "threshold": 500
+        }
+      },
+      {
+        "id": "lcd1",
+        "type": "lcd1602_i2c",
+        "x": 200,
+        "y": 330,
+        "rotation": 0,
+        "props": {
+          "address": "0x27",
+          "line1": "",
+          "line2": ""
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": { "instId": "b1", "pinId": "5V" },
+        "to": { "instId": "mq135", "pinId": "VCC" },
+        "color": "#cc0000",
+        "waypoints": []
+      },
+      {
+        "id": "w2",
+        "from": { "instId": "mq135", "pinId": "GND" },
+        "to": { "instId": "b1", "pinId": "GND1" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w3",
+        "from": { "instId": "mq135", "pinId": "A0" },
+        "to": { "instId": "b1", "pinId": "A0" },
+        "color": "#00e5ff",
+        "waypoints": []
+      },
+      {
+        "id": "w4",
+        "from": { "instId": "mq135", "pinId": "D0" },
+        "to": { "instId": "b1", "pinId": "D2" },
+        "color": "#ff9800",
+        "waypoints": []
+      },
+      {
+        "id": "w5",
+        "from": { "instId": "b1", "pinId": "5V2" },
+        "to": { "instId": "lcd1", "pinId": "vcc" },
+        "color": "#cc0000",
+        "waypoints": []
+      },
+      {
+        "id": "w6",
+        "from": { "instId": "lcd1", "pinId": "gnd" },
+        "to": { "instId": "b1", "pinId": "GND3" },
+        "color": "#333333",
+        "waypoints": []
+      },
+      {
+        "id": "w7",
+        "from": { "instId": "b1", "pinId": "SDA" },
+        "to": { "instId": "lcd1", "pinId": "sda" },
+        "color": "#00cc00",
+        "waypoints": []
+      },
+      {
+        "id": "w8",
+        "from": { "instId": "b1", "pinId": "SCL" },
+        "to": { "instId": "lcd1", "pinId": "scl" },
+        "color": "#0066ff",
+        "waypoints": []
+      }
+    ]
+  },
+  "code": "/*\n * MQ-135 Indoor Air Quality Monitor\n *\n * Wiring:\n *   MQ-135 VCC -> 5V, GND -> GND, A0 -> A0, D0 -> D2\n *   LCD I2C    -> SDA/SCL\n */\n\n#include <Wire.h>\n#include <LiquidCrystal_I2C.h>\n\nLiquidCrystal_I2C lcd(0x27, 16, 2);\n\nconst int MQ135_PIN = A0;\n\nvoid setup() {\n  Serial.begin(115200);\n  lcd.init();\n  lcd.backlight();\n  lcd.setCursor(0, 0);\n  lcd.print(\"MQ-135 Air Qual\");\n  delay(800);\n}\n\nvoid loop() {\n  int raw = analogRead(MQ135_PIN);\n  int aqi = map(raw, 0, 1023, 0, 500);\n\n  String rating = \"Good\";\n  if (aqi >= 300) rating = \"Hazardous\";\n  else if (aqi >= 200) rating = \"Very Poor\";\n  else if (aqi >= 100) rating = \"Moderate\";\n\n  Serial.print(\"MQ-135 AQI: \");\n  Serial.print(aqi);\n  Serial.print(\" (\");\n  Serial.print(rating);\n  Serial.println(\")\");\n\n  lcd.clear();\n  lcd.setCursor(0, 0);\n  lcd.print(\"AQI: \");\n  lcd.print(aqi);\n  lcd.setCursor(0, 1);\n  lcd.print(\"Air: \");\n  lcd.print(rating);\n\n  delay(600);\n}"
+}

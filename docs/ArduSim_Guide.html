@@ -1,0 +1,1368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>ArduSim - Complete Project Guide</title>
+<style>
+body{font-family:Calibri,sans-serif;max-width:900px;margin:40px auto;padding:0 20px;line-height:1.6;color:#1a1a1a}
+h1{color:#00979c;border-bottom:3px solid #00979c;padding-bottom:10px}
+h2{color:#00695c;border-bottom:2px solid #ccc;padding-bottom:5px;margin-top:40px}
+h3{color:#004d40;margin-top:25px}
+h4{color:#333;margin-top:15px}
+code,pre{font-family:Consolas,'Courier New',monospace;background:#f4f4f4;border-radius:4px}
+code{padding:2px 5px;font-size:0.9em}
+pre{padding:15px;overflow-x:auto;border:1px solid #ddd;font-size:0.85em;line-height:1.4}
+table{border-collapse:collapse;width:100%;margin:15px 0}
+th,td{border:1px solid #ccc;padding:8px 12px;text-align:left}
+th{background:#00979c;color:white}
+tr:nth-child(even){background:#f9f9f9}
+.tip{background:#e8f5e9;border-left:4px solid #4caf50;padding:10px 15px;margin:15px 0}
+.warn{background:#fff3e0;border-left:4px solid #ff9800;padding:10px 15px;margin:15px 0}
+.info{background:#e3f2fd;border-left:4px solid #2196f3;padding:10px 15px;margin:15px 0}
+.tree{background:#f5f5f5;padding:15px;border-radius:6px;font-family:Consolas,monospace;font-size:0.9em;white-space:pre}
+a{color:#00979c}
+</style>
+</head>
+<body>
+<h1>ArduSim &mdash; Complete Project Guide</h1>
+<p><strong>Version:</strong> 2.0 &nbsp;|&nbsp; <strong>Last Updated:</strong> November 2026</p>
+<p>This guide explains how every file in the ArduSim project works, how they connect, and how to add new components and examples without external help.</p>
+
+<h2>Table of Contents</h2>
+<ol>
+<li><a href="#overview">Project Overview</a></li>
+<li><a href="#structure">File &amp; Folder Structure</a></li>
+<li><a href="#architecture">Architecture &amp; Data Flow</a></li>
+<li><a href="#files">File-by-File Breakdown</a></li>
+<li><a href="#components">How Components Work</a></li>
+<li><a href="#add-component">How to Add a New Component</a></li>
+<li><a href="#add-example">How to Add a New Example</a></li>
+<li><a href="#simulation">How the Simulation Engine Works</a></li>
+<li><a href="#script-order">Script Load Order</a></li>
+<li><a href="#debugging">Debugging &amp; Troubleshooting</a></li>
+<li><a href="#power-components">Power Components (MB102, Bench Supply, 12V Bulb)</a></li>
+<li><a href="#graph-tracer">Electrical Graph Tracer (_tracePinNet)</a></li>
+<li><a href="#interactive-controls">Interactive Controls (Toggles, Sliders)</a></li>
+<li><a href="#relay-circuits">Relay Circuit Best Practices</a></li>
+<li><a href="#sim-internals">Simulation Internals &amp; Gotchas</a></li>
+<li><a href="#remote-control">Remote Control (Phone Control)</a></li>
+<li><a href="#library-plugins">How to Add a New Library (Plugin System)</a></li>
+</ol>
+
+<h2 id="overview">1. Project Overview</h2>
+<p>ArduSim is a <strong>browser-based Arduino/ESP32 circuit simulator</strong>. Users write Arduino C++ code in a Monaco editor, drag components onto a canvas, wire them up, and press Run to simulate. The app includes:</p>
+<ul>
+<li><strong>Monaco Code Editor</strong> &mdash; VS Code-grade editor with Arduino syntax highlighting and IntelliSense</li>
+<li><strong>Canvas Circuit Editor</strong> &mdash; Drag-and-drop component placement with wiring</li>
+<li><strong>Simulation Engine</strong> &mdash; Transpiles Arduino C++ to JavaScript and runs it in real-time</li>
+<li><strong>12 Supported Boards</strong> &mdash; Arduino Uno, Arduino Nano, ESP32 DevKit V1, ESP32-S3 DevKitC, ESP32-C3 SuperMini, STM32F746G-DISCO, LPC2148 SmartX Board, Raspberry Pi Pico 2 W (C++ &amp; MicroPython), Teensy 4.1, Intel 8085, Intel 8051 (ASM &amp; C), and Ardu-PLC 328</li>
+<li><strong>115+ Component Definitions</strong> &mdash; Boards, LEDs, displays, sensors, displays, ICs (including DAC0808 &amp; 8255 PPI), communication (HC-05 Bluetooth, GSM, Wi-Fi Hotspot, Ethernet, LoRa), and actuators</li>
+<li><strong>Diagnostic Instruments</strong> &mdash; Serial Monitor, Output, Oscilloscope / 4-ch DSO (with fullscreen), Logic Analyzer, Serial Plotter, Board-Aware Pin Monitor, Live Register Viewer (8085/8051/LPC2148), Memory Viewer, Built-in Web Browser, and Wireshark-style Network &amp; Packets Analyzer (with PCAP export)</li>
+<li><strong>270+ Built-in Examples &amp; 70+ Library Plugins</strong> &mdash; From beginner blink to FreeRTOS, BLE, WebSockets, Ethernet, MicroPython, and register-level LPC2148/STM32/8051 programming</li>
+<li><strong>Board-Specific Guides</strong> &mdash; See <a href="LPC2148_Guide.html">LPC2148 Guide</a>, <a href="STM32F746_Guide.html">STM32F746 Guide</a>, <a href="Intel8085_Guide.html">8085 Guide</a>, and <a href="Intel8051_Guide.html">8051 Guide</a></li>
+<li><strong>Node.js Backend</strong> &mdash; Project persistence via SQLite (optional)</li>
+</ul>
+
+<h2 id="structure">2. File &amp; Folder Structure</h2>
+<div class="tree">Online Circuit Simulator/
++-- index.html                 Main HTML page (all UI markup)
++-- server.js                  Node.js backend (zero deps)
++-- sw.js                      Service Worker for PWA/offline
++-- manifest.json              PWA manifest
++-- package.json               Project metadata
+|
++-- docs/                      Guides, plans, and implementation notes
+|   +-- ArduSim_Guide.html
+|   +-- LPC2148_Guide.html
+|   +-- STM32F746_Guide.html
+|   +-- Intel8085_Guide.html
+|   +-- Intel8051_Guide.html
+|   +-- AUTHENTICATION_AND_USER_TRACKING.md
+|   +-- PLAN_dso_fullscreen.md
+|   +-- dso-implementation-notes.txt
+|
++-- css/
+|   +-- style.css              Main styles (dark+light themes, mobile bottom sheet)
+|   +-- bluetooth-phone.css    HC-05 virtual smartphone controller styles
+|   +-- gsm-phone.css          GSM phone controller styles
+|
++-- js/
+|   +-- app.js                 App orchestrator - binds UI, Pin Monitor, Register/Memory Viewers
+|   +-- canvas.js              Circuit canvas - rendering, placement, wiring, DSO, board reset
+|   +-- electrical.js          Nodal solver & component electrical modeling
+|   +-- editor.js              Monaco Editor + C++/ARM/8085/8051/Ladder language support
+|   +-- simulator.js           Transpiler + sandboxed multi-board simulation engine
+|   +-- network_bus.js         Shared wireless/Ethernet bus & packet dissector / PCAP export
+|   +-- safetyChecker.js       Board-specific pin & voltage safety checks
+|   +-- serial_monitor.js, oscilloscope.js, dso-fullscreen.js, logic-analyzer.js, plotter.js, output.js
+|   +-- bluetooth-controller.js, gsm-controller.js, web-browser.js
+|   +-- storage.js, auth.js, api.js, sharing.js, guide.js, thumbnails.js, utils.js
+|   +-- examples-data.js       Bundled static examples snapshot (generated by build-examples-data.js)
+|   +-- components/            18 component modules (boards, output, input, communication, audio, dso, ics, ic_8255, sensors, etc.)
+|   +-- libraries/             70+ compiler & peripheral plugin files (lpc2148, stm32f746_hal, wifi, ble, websockets, littlefs, gsm, etc.)
+|
++-- Examples/                  Individual JSON example projects
++-- circuits/                  Circuit JSONs (used by examples)
++-- projects/saved/             Saved project JSON snapshots
++-- scripts/                   Utility scripts
++-- test/test_ics.js           904 tests for ICs
++-- data/                      SQLite database folder
++-- icons/                     PWA icons</div>
+<h2 id="architecture">3. Architecture &amp; Data Flow</h2>
+
+<h3>3.1 How the App Starts</h3>
+<ol>
+<li><code>index.html</code> loads all CSS and JS files in dependency order</li>
+<li><code>app.js</code> creates an <code>App</code> instance as <code>window.App</code></li>
+<li><code>App.init()</code> runs this sequence:
+<pre>_initErrorHandlers &rarr; _bindUi &rarr; _initResizers &rarr; _loadTheme &rarr;
+_initCanvas &rarr; _initSerial &rarr; _initOutput &rarr; _initOscilloscope &rarr;
+_initPlotter &rarr; _attachSimulatorEvents &rarr; _renderComponentLibrary &rarr;
+_renderExamples &rarr; _initBoardSelector &rarr; GuideManager.bind &rarr;
+_restoreProject &rarr; _setupBeforeUnloadGuard &rarr; _syncProjectsFromServer &rarr;
+EditorManager.init &rarr; _initMobile &rarr; _hideLoadingOverlay</pre>
+</li>
+</ol>
+
+<h3>3.2 How a User Runs Code</h3>
+<ol>
+<li>User clicks <strong>Run</strong> (or presses F5)</li>
+<li><code>app.js:run()</code> gets code from <code>EditorManager.getCode()</code></li>
+<li>Calls <code>ArduinoSimulator.run(code)</code></li>
+<li><code>simulator.js</code> transpiles Arduino C++ to JavaScript</li>
+<li>Creates a sandboxed runtime with <code>pinMode()</code>, <code>digitalWrite()</code>, <code>analogRead()</code>, etc.</li>
+<li>Runs <code>setup()</code> once, then <code>loop()</code> repeatedly with async delays</li>
+<li>When code calls <code>digitalWrite(13, HIGH)</code>, the simulator fires <code>onPinChange</code></li>
+<li><code>canvas.js:updateSimState()</code> receives pin states and updates LED colors, IC outputs, etc.</li>
+<li>The canvas re-renders at 60 FPS showing the visual changes</li>
+</ol>
+
+<h3>3.3 How Components Are Wired Together</h3>
+<pre>User clicks Component Panel item (e.g., "LED")
+    |
+app.js calls canvas.startPlacing('led')
+    |
+User clicks on canvas: canvas.addComponent('led', x, y)
+    |
+Component instance stored in canvas.components[]
+    |
+User right-clicks a pin: "Connect Wire"
+    |
+User clicks second pin: wire stored in canvas.wires[]
+    |
+Wire has { from: {instId, pinId}, to: {instId, pinId} }
+    |
+During simulation: canvas traces pin connections to find Arduino pins
+    |
+ICs/sensors are simulated in canvas.updateSimState()</pre>
+
+<h3>3.4 Global Namespace Map</h3>
+<table>
+<tr><th>Global Variable</th><th>Defined In</th><th>Type</th></tr>
+<tr><td><code>window.ArduinoComponents</code></td><td>base.js</td><td>Object with COMPONENT_DEFS</td></tr>
+<tr><td><code>window.ArduinoSim</code></td><td>simulator.js</td><td>ArduinoSimulator instance</td></tr>
+<tr><td><code>window.CircuitCanvasClass</code></td><td>canvas.js</td><td>Class constructor</td></tr>
+<tr><td><code>window.CircuitCanvas</code></td><td>app.js</td><td>CircuitCanvas instance</td></tr>
+<tr><td><code>window.EditorManager</code></td><td>editor.js</td><td>Singleton</td></tr>
+<tr><td><code>window.SerialMonitorClass</code></td><td>serial_monitor.js</td><td>Class constructor</td></tr>
+<tr><td><code>window.SerialMonitor</code></td><td>app.js</td><td>SerialMonitor instance</td></tr>
+<tr><td><code>window.OutputPanelClass</code></td><td>output.js</td><td>Class constructor</td></tr>
+<tr><td><code>window.OutputPanel</code></td><td>app.js</td><td>OutputPanel instance</td></tr>
+<tr><td><code>window.OscilloscopeClass</code></td><td>oscilloscope.js</td><td>Class constructor</td></tr>
+<tr><td><code>window.Oscilloscope</code></td><td>app.js</td><td>Oscilloscope instance</td></tr>
+<tr><td><code>window.SerialPlotterClass</code></td><td>plotter.js</td><td>Class constructor</td></tr>
+<tr><td><code>window.SerialPlotter</code></td><td>app.js</td><td>SerialPlotter instance</td></tr>
+<tr><td><code>window.StorageManager</code></td><td>storage.js</td><td>Singleton</td></tr>
+<tr><td><code>window.GuideManager</code></td><td>guide.js</td><td>Singleton</td></tr>
+<tr><td><code>window.CircuitThumbnail</code></td><td>thumbnails.js</td><td>Singleton</td></tr>
+<tr><td><code>window.ArduSimApi</code></td><td>api.js</td><td>REST client</td></tr>
+<tr><td><code>window.Utils</code></td><td>utils.js</td><td>Utility functions</td></tr>
+<tr><td><code>window.App</code></td><td>app.js</td><td>Main App instance</td></tr>
+</table>
+
+<h2 id="files">4. File-by-File Breakdown</h2>
+
+<h3>4.1 index.html</h3>
+<p>The single HTML page containing all UI markup. Key sections:</p>
+<table>
+<tr><th>Section</th><th>ID / Description</th></tr>
+<tr><td>Header</td><td><code>#header</code> &mdash; Logo, project name, buttons</td></tr>
+<tr><td>Component Panel</td><td><code>#panel-components</code> &mdash; Right sidebar with searchable component library</td></tr>
+<tr><td>Editor Panel</td><td><code>#panel-editor</code> &mdash; Monaco Editor container</td></tr>
+<tr><td>Canvas</td><td><code>#circuit-canvas</code> &mdash; HTML5 Canvas for circuit</td></tr>
+<tr><td>Bottom Panel</td><td>Tabs: Serial Monitor, Output, Oscilloscope, Logic Analyzer, Plotter, Pin Monitor, Registers, Memory, Web Browser, Network &amp; Packets</td></tr>
+<tr><td>Modals</td><td>Examples, Shortcuts, Saved Projects, Share, Export, Guide</td></tr>
+</table>
+
+<h3>4.2 css/style.css (~2700 lines)</h3>
+<ul>
+<li>CSS custom properties for theming &mdash; dark (default) + light</li>
+<li>Flexbox-based panels with draggable resizers</li>
+<li>Mobile responsive <code>@media</code> queries</li>
+<li>Animations: fade, pulse, loading spinner</li>
+</ul>
+
+<h3>4.3 js/base.js &mdash; Component Registration Foundation</h3>
+<p><strong>Every component file depends on this.</strong> Provides:</p>
+<ul>
+<li><code>COMPONENT_DEFS</code> &mdash; Global registry (keyed by component ID)</li>
+<li><code>defComp(id, config)</code> &mdash; Registers a component</li>
+<li><code>PIN_TYPE</code> &mdash; Enum: INPUT, OUTPUT, BIDIR, PASSIVE, POWER</li>
+<li>Drawing helpers: <code>drawPins()</code>, <code>drawChip()</code>, <code>drawChipPins()</code>, <code>roundRect()</code></li>
+<li><code>resolvePinColor(voltage)</code> &mdash; Maps voltage to wire color</li>
+</ul>
+
+<h3>4.4 js/simulator.js &mdash; Arduino C++ Transpiler + Runtime (~1900 lines)</h3>
+<ol>
+<li><strong>Transpiles</strong> Arduino C++ to JavaScript (pinMode, digitalWrite, analogRead, delay, Serial, tone, map, etc.)</li>
+<li><strong>Creates a sandbox</strong> with Arduino API implementations</li>
+<li><strong>Runs</strong> setup() once, then loop() repeatedly with async delays</li>
+<li><strong>Fires events</strong>: onPinChange, onSerial, onStart, onStop, onError, onEvent</li>
+</ol>
+
+<h3>4.5 js/canvas.js &mdash; Circuit Canvas (~2445 lines)</h3>
+<ul>
+<li><strong>Rendering</strong> &mdash; 60 FPS draw loop on HTML5 Canvas</li>
+<li><strong>Placement</strong> &mdash; startPlacing(type) then click then addComponent()</li>
+<li><strong>Wiring</strong> &mdash; Right-click pin, Connect Wire, click second pin</li>
+<li><strong>Selection/Drag/Undo/Redo/Zoom</strong> &mdash; Full editing support</li>
+<li><strong>Simulation visuals</strong> &mdash; updateSimState() updates LED brightness, wire colors, IC outputs</li>
+<li><strong>Component simulation</strong> &mdash; Simulates ICs (555, 74HC series) directly in canvas</li>
+<li><strong>Serialization</strong> &mdash; serialize() / deserialize() for save/load</li>
+</ul>
+
+<h3>4.6 js/editor.js &mdash; Monaco Editor</h3>
+<ul>
+<li>Loads Monaco from CDN, registers custom 'arduino' language</li>
+<li>Arduino IntelliSense, error markers, falls back to textarea on mobile</li>
+</ul>
+
+<h3>4.7 js/serial_monitor.js, oscilloscope.js, plotter.js, output.js</h3>
+<p>Independent UI modules for Serial Monitor (5K line buffer, baud selector), Oscilloscope (dual-channel), Plotter (auto-parses numeric output), and Output (compile/debug log).</p>
+
+<h3>4.8 js/storage.js + api.js</h3>
+<p>Storage: auto-save to localStorage, project library, JSON download/upload, URL sharing.
+API: REST client for server.js with 2.5s timeout and graceful offline fallback.</p>
+
+<h3>4.9 js/guide.js, thumbnails.js, utils.js, sharing.js</h3>
+<p>Guide: full component reference overlay. Thumbnails: circuit preview renderer (300-entry LRU cache).
+Utils: debounce, throttle, deepClone, ConfirmDialog. Sharing: base64 URL encoding/decoding.</p>
+
+<h3>4.10 server.js &mdash; Node.js Backend (zero deps)</h3>
+<table>
+<tr><th>Endpoint</th><th>Method</th><th>Description</th></tr>
+<tr><td><code>/api/health</code></td><td>GET</td><td>Health check</td></tr>
+<tr><td><code>/api/projects</code></td><td>GET/POST</td><td>List / Save projects</td></tr>
+<tr><td><code>/api/projects/:id</code></td><td>GET/DELETE</td><td>Get / Delete project</td></tr>
+<tr><td><code>/api/examples</code></td><td>GET</td><td>List examples</td></tr>
+<tr><td><code>*</code></td><td>GET</td><td>Static files (ETag caching)</td></tr>
+</table>
+
+<h2 id="components">5. How Components Work</h2>
+
+<h3>5.1 The defComp() Pattern</h3>
+<p>Every component is registered by calling <code>defComp(id, config)</code> from js/base.js.</p>
+
+<h4>Component Definition Structure:</h4>
+<pre>defComp('led', {
+  name:       'LED',
+  category:   'Output',
+  icon:       '&#x1F4A1;',
+  desc:       'Light Emitting Diode',
+  width:      60,
+  height:     60,
+  pins: [
+    { id: 'anode',  label: '+',  side: 'top',    type: PIN_TYPE.INPUT  },
+    { id: 'cathode', label: '-', side: 'bottom', type: PIN_TYPE.OUTPUT },
+  ],
+  defaultProps: { color: '#ff3333' },
+  draw(ctx, inst, defs) {
+    // Canvas 2D drawing code
+    // ctx = CanvasRenderingContext2D
+    // inst = { id, type, x, y, props, runtimeState, selected }
+    // defs = COMPONENT_DEFS reference
+  },
+});</pre>
+
+<h4>Property Reference:</h4>
+<table>
+<tr><th>Property</th><th>Type</th><th>Required</th><th>Description</th></tr>
+<tr><td><code>id</code></td><td>string</td><td>Yes</td><td>Unique ID, e.g. 'led', 'ic_74hc00'</td></tr>
+<tr><td><code>name</code></td><td>string</td><td>Yes</td><td>Display name in panel</td></tr>
+<tr><td><code>category</code></td><td>string</td><td>Yes</td><td>Boards, Output, Input, Actuators, Sensors, Passive, Power, ICs</td></tr>
+<tr><td><code>icon</code></td><td>string</td><td>Yes</td><td>Emoji shown in panel</td></tr>
+<tr><td><code>desc</code></td><td>string</td><td>Yes</td><td>Short description</td></tr>
+<tr><td><code>width</code></td><td>number</td><td>Yes</td><td>Width in canvas pixels</td></tr>
+<tr><td><code>height</code></td><td>number</td><td>Yes</td><td>Height in canvas pixels</td></tr>
+<tr><td><code>pins</code></td><td>array</td><td>Yes</td><td>Array of pin objects</td></tr>
+<tr><td><code>defaultProps</code></td><td>object</td><td>No</td><td>Default user-editable properties</td></tr>
+<tr><td><code>draw(ctx, inst, defs)</code></td><td>function</td><td>Yes</td><td>Canvas 2D drawing function</td></tr>
+</table>
+
+<h4>Pin Object Structure:</h4>
+<pre>{
+  id:    'anode',        // Unique pin ID within this component
+  label: '+',            // Display label
+  side:  'top',          // 'top' | 'bottom' | 'left' | 'right'
+  type:  PIN_TYPE.INPUT  // INPUT | OUTPUT | BIDIR | PASSIVE | POWER
+}</pre>
+
+<h3>5.2 Component Files and Contents</h3>
+<table>
+<tr><th>File</th><th>Components</th><th>IDs</th></tr>
+<tr><td>boards.js</td><td>Arduino Uno, ESP32 DevKit V1</td><td>board_arduino_uno, board_esp32</td></tr>
+<tr><td>output.js</td><td>LED, RGB LED, Buzzer, LCD 16x2, LCD I2C, OLED SSD1306, 7-Segment</td><td>led, rgb_led, buzzer, lcd_16x2, lcd_i2c, oled_ssd1306, seg7</td></tr>
+<tr><td>input.js</td><td>Push Button, Slide Switch, Potentiometer, Joystick</td><td>push_button, slide_switch, potentiometer, joystick</td></tr>
+<tr><td>actuators.js</td><td>Servo, DC Motor, Relay</td><td>servo, dc_motor, relay</td></tr>
+<tr><td>sensors.js</td><td>DHT11, HC-SR04, LDR, PIR Motion</td><td>dht11, hc_sr04, ldr, pir</td></tr>
+<tr><td>passive.js</td><td>Resistor, Capacitor</td><td>resistor, capacitor</td></tr>
+<tr><td>power.js</td><td>Battery, Power Supply</td><td>battery, power_supply</td></tr>
+<tr><td>ics.js</td><td>555 Timer, 74HC00/04/08/32/595/138/245</td><td>ic_555, ic_74hc00..ic_74hc245</td></tr>
+</table>
+
+<h3>5.3 Simulation: How canvas.js Simulates Components</h3>
+<p>During simulation, <code>canvas.updateSimState(pinStates)</code> is called every tick. It contains a switch statement on <code>inst.type</code> that handles each component type:</p>
+<ul>
+<li><strong>Boards</strong> &mdash; No simulation needed (they produce pin states)</li>
+<li><strong>LEDs</strong> &mdash; Read voltage across anode/cathode, compute brightness from runtimeState</li>
+<li><strong>Buttons</strong> &mdash; If pressed (interactive property), connect pins to GND</li>
+<li><strong>Potentiometers</strong> &mdash; Output analog value based on wiper position</li>
+<li><strong>Servos</strong> &mdash; Read PWM signal, update angle</li>
+<li><strong>DC Motors</strong> &mdash; Read PWM input, compute RPM</li>
+<li><strong>Relays</strong> &mdash; Read signal pin, toggle COM/NO/NC contacts</li>
+<li><strong>Sensors</strong> (DHT11, HC-SR04, LDR, PIR) &mdash; Read interactive properties, output values</li>
+<li><strong>ICs</strong> &mdash; Evaluate logic gates based on input pins (NAND, NOT, AND, OR, shift register, decoder, bus transceiver)</li>
+<li><strong>555 Timer</strong> &mdash; Astable oscillator with capacitor charge/discharge</li>
+</ul>
+
+<h2 id="add-component">6. How to Add a New Component</h2>
+
+<div class="tip"><strong>Step-by-step guide:</strong> Follow these steps to add any new electronic component.</div>
+
+<h3>Step 1: Choose the right file</h3>
+<table>
+<tr><th>Component Type</th><th>Add to File</th></tr>
+<tr><td>LED, Display, Buzzer</td><td>js/components/output.js</td></tr>
+<tr><td>Button, Sensor, Joystick</td><td>js/components/input.js</td></tr>
+<tr><td>Motor, Servo, Relay</td><td>js/components/actuators.js</td></tr>
+<tr><td>Temperature, Light, Motion sensor</td><td>js/components/sensors.js</td></tr>
+<tr><td>Resistor, Capacitor, Inductor</td><td>js/components/passive.js</td></tr>
+<tr><td>Battery, Power supply</td><td>js/components/power.js</td></tr>
+<tr><td>Logic IC, Timer, Shift register</td><td>js/components/ics.js</td></tr>
+<tr><td>Microcontroller board</td><td>js/components/boards.js</td></tr>
+</table>
+
+<h3>Step 2: Define the component with defComp()</h3>
+<pre>defComp('my_sensor', {
+  name:       'My Sensor',
+  category:   'Sensors',
+  icon:       '&#x1F321;',       // thermometer emoji
+  desc:       'Custom temperature sensor',
+  width:      80,
+  height:     70,
+  pins: [
+    { id: 'vcc',  label: 'VCC', side: 'top',    type: PIN_TYPE.POWER  },
+    { id: 'out',  label: 'OUT', side: 'left',   type: PIN_TYPE.OUTPUT },
+    { id: 'gnd',  label: 'GND', side: 'bottom', type: PIN_TYPE.POWER  },
+  ],
+  defaultProps: { unit: 'C' },
+  draw(ctx, inst, defs) {
+    const { x, y, width: w, height: h, props, selected } = inst;
+    // Draw body
+    ctx.fillStyle = '#2d333b';
+    roundRect(ctx, x, y, w, h, 4);
+    ctx.fill();
+    if (selected) { ctx.strokeStyle = '#00e5ff'; ctx.lineWidth = 2; ctx.stroke(); }
+    // Draw label
+    ctx.fillStyle = '#ccc';
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('SENSOR', x + w/2, y + h/2 + 4);
+    // Draw pins
+    drawPins(ctx, inst, defs);
+  },
+});</pre>
+
+<h3>Step 3: Add simulation logic to canvas.js</h3>
+<p>Open <code>js/canvas.js</code> and find the <code>updateSimState(pinStates)</code> method. Add a case for your component in the simulation switch:</p>
+<pre>case 'my_sensor': {
+  // Read interactive property from the component
+  const value = inst.props.value || 25; // default 25 degrees
+  // Set output pin voltage
+  const outPin = inst.pins.find(p => p.id === 'out');
+  if (outPin) {
+    // Map value to voltage (0-5V)
+    const voltage = (value / 100) * 5;
+    this._setPinVoltage(inst.id, 'out', voltage);
+  }
+  break;
+}</pre>
+
+<h3>Step 4 (optional): Add to guide.js</h3>
+<p>Add documentation in <code>js/guide.js</code> so the help overlay shows your component's description, pinout, and sample code.</p>
+
+<h3>Step 5: Test it</h3>
+<ol>
+<li>Refresh the browser</li>
+<li>Find your component in the right panel under its category</li>
+<li>Click it, place it on the canvas, wire it up, and run</li>
+</ol>
+
+<div class="warn"><strong>Important:</strong> The component ID you use in defComp() must match the type string used in canvas.js updateSimState() switch statement.</div>
+
+<h2 id="add-example">7. How to Add a New Example</h2>
+
+<h3>Step 1: Create the circuit in the simulator</h3>
+<ol>
+<li>Place all components on the canvas</li>
+<li>Wire them together</li>
+<li>Write the Arduino code in the editor</li>
+<li>Test that it works (Run button)</li>
+</ol>
+
+<h3>Step 2: Export the circuit as JSON</h3>
+<p>Click the <strong>Download</strong> button or use the browser console:</p>
+<pre>// In browser console:
+const data = window.App.canvas.serialize();
+const code = window.EditorManager.getCode();
+const example = {
+  id: 'my_example',
+  name: 'My Example',
+  icon: '&#x2728;',
+  desc: 'Description of what this example does',
+  tags: ['beginner', 'LED'],
+  circuit: data,
+  code: code
+};
+console.log(JSON.stringify(example, null, 2));</pre>
+
+<h3>Step 3: Save as JSON file</h3>
+<p>Create a file <code>examples/my_example.json</code> with the JSON output from Step 2.</p>
+
+<h3>Step 4: Register and bundle the example</h3>
+<p>Ensure the JSON file includes the required fields: <code>id</code>, <code>name</code>, <code>icon</code>, <code>desc</code>, <code>tags</code>, <code>circuit</code>, and <code>code</code> (or <code>files</code>). Then regenerate the fallback list in <code>js/simulator.js</code> and the static bundle in <code>js/examples-data.js</code>:</p>
+<pre>node scripts/update-examples-list.js
+node scripts/build-examples-data.js</pre>
+
+<div class="info"><strong>That's it!</strong> Refresh the browser and click the Examples button. Your new example will appear in the grid.</div>
+
+<h3>Example JSON Structure:</h3>
+<pre>{
+  "id": "my_example",
+  "name": "My Custom Example",
+  "icon": "&#x2728;",
+  "desc": "A brief description of what this example demonstrates",
+  "tags": ["beginner", "LED", "digital"],
+  "circuit": {
+    "components": [
+      { "id": "board1", "type": "board_arduino_uno", "x": 200, "y": 150, "props": {} },
+      { "id": "led1", "type": "led", "x": 400, "y": 200, "props": { "color": "#ff0000" } }
+    ],
+    "wires": [
+      { "id": "w1", "from": { "instId": "board1", "pinId": "D13" }, "to": { "instId": "led1", "pinId": "anode" } }
+    ]
+  },
+  "code": "int ledPin = 13;\n\nvoid setup() {\n  pinMode(ledPin, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(ledPin, HIGH);\n  delay(500);\n  digitalWrite(ledPin, LOW);\n  delay(500);\n}"
+}</pre>
+
+<h2 id="simulation">8. How the Simulation Engine Works</h2>
+
+<h3>8.1 Transpilation (simulator.js)</h3>
+<p>Arduino C++ is converted to JavaScript via string replacement:</p>
+<table>
+<tr><th>Arduino C++</th><th>JavaScript</th></tr>
+<tr><td><code>pinMode(13, OUTPUT)</code></td><td><code>_a.pinMode(13, 1)</code></td></tr>
+<tr><td><code>digitalWrite(13, HIGH)</code></td><td><code>_a.digitalWrite(13, 1)</code></td></tr>
+<tr><td><code>analogRead(A0)</code></td><td><code>_a.analogRead(14)</code></td></tr>
+<tr><td><code>delay(1000)</code></td><td><code>await _a.delay(1000)</code></td></tr>
+<tr><td><code>millis()</code></td><td><code>_a.millis()</code></td></tr>
+<tr><td><code>Serial.begin(9600)</code></td><td><code>_a.serial.begin(9600)</code></td></tr>
+<tr><td><code>Serial.println("hi")</code></td><td><code>_a.serial.println("hi")</code></td></tr>
+</table>
+
+<h3>8.2 Pin State Flow</h3>
+<pre>Arduino code calls digitalWrite(13, HIGH)
+    |
+simulator fires onPinChange callback
+    |
+app.js receives it, passes to canvas.updateSimState()
+    |
+canvas reads pinStates: { 'D13': 5.0, 'D12': 0, 'A0': 2.5, ... }
+    |
+For each component on canvas, canvas traces wire connections:
+  LED anode is wired to D13: pin voltage = 5.0V
+  LED cathode is wired to GND: pin voltage = 0V
+    |
+Canvas computes LED brightness from voltage difference
+    |
+Canvas re-draws LED with glow effect at 60 FPS</pre>
+
+<h3>8.3 IC Simulation (in canvas.js)</h3>
+<p>Digital ICs are simulated by evaluating gate logic each tick:</p>
+<pre>case 'ic_74hc00': {  // 4x NAND gates
+  // Gate 1: pins 1,2 (inputs) -> pin 3 (output)
+  const i1 = this._getPinVoltage(inst.id, '1') > 2.5 ? 1 : 0;
+  const i2 = this._getPinVoltage(inst.id, '2') > 2.5 ? 1 : 0;
+  const out = !(i1 && i2) ? 5 : 0;
+  this._setPinVoltage(inst.id, '3', out);
+  // Repeat for gates 2,3,4 (pins 4,5->6; 9,10->8; 12,13->11)
+  break;
+}</pre>
+
+<h2 id="script-order">9. Script Load Order</h2>
+<p>Files in <code>index.html</code> are loaded in this exact order (dependencies first):</p>
+<ol>
+<li><strong>CDN:</strong> Monaco Editor (loaded async via AMD require)</li>
+<li><strong>js/utils.js</strong> &mdash; No dependencies</li>
+<li><strong>js/base.js</strong> &mdash; Defines COMPONENT_DEFS, defComp, PIN_TYPE</li>
+<li><strong>js/components/boards.js</strong> &mdash; Calls defComp() for boards</li>
+<li><strong>js/components/output.js</strong> &mdash; Calls defComp() for output devices</li>
+<li><strong>js/components/input.js</strong> &mdash; Calls defComp() for input devices</li>
+<li><strong>js/components/actuators.js</strong> &mdash; Calls defComp() for actuators</li>
+<li><strong>js/components/sensors.js</strong> &mdash; Calls defComp() for sensors</li>
+<li><strong>js/components/passive.js</strong> &mdash; Calls defComp() for passive components</li>
+<li><strong>js/components/power.js</strong> &mdash; Calls defComp() for power components</li>
+<li><strong>js/components/ics.js</strong> &mdash; Calls defComp() for ICs</li>
+<li><strong>js/simulator.js</strong> &mdash; ArduinoSimulator class (needs COMPONENT_DEFS)</li>
+<li><strong>js/canvas.js</strong> &mdash; CircuitCanvas class (needs COMPONENT_DEFS)</li>
+<li><strong>js/serial_monitor.js, oscilloscope.js, plotter.js, output.js</strong> &mdash; Independent UI</li>
+<li><strong>js/storage.js, api.js, sharing.js</strong> &mdash; Data modules</li>
+<li><strong>js/editor.js</strong> &mdash; Monaco integration</li>
+<li><strong>js/thumbnails.js, guide.js</strong> &mdash; Need COMPONENT_DEFS</li>
+<li><strong>js/app.js</strong> &mdash; Orchestrator (needs everything above)</li>
+</ol>
+
+<div class="warn"><strong>Rule:</strong> If you add a new JS file, add its <code>&lt;script&gt;</code> tag AFTER base.js and BEFORE app.js in index.html.</div>
+
+<h2 id="power-components">11. Power Components (MB102, Bench Supply, 12V Bulb)</h2>
+
+<h3>11.1 MB102 Power Supply Module</h3>
+<p>The MB102 is a breadboard-friendly power supply module with selectable voltage rails, DC barrel jack (6.5&ndash;12V), USB 5V input/output, and dual AMS1117 linear voltage regulators.</p>
+<table>
+<tr><th>Pin</th><th>Side</th><th>Type</th><th>Description</th></tr>
+<tr><td><code>vcc_t</code></td><td>top</td><td>POWER</td><td>Top rail voltage output (5V, 3.3V, or OFF)</td></tr>
+<tr><td><code>gnd_t</code></td><td>top</td><td>GND</td><td>Top rail ground</td></tr>
+<tr><td><code>vcc_b</code></td><td>bottom</td><td>POWER</td><td>Bottom rail voltage output (5V, 3.3V, or OFF)</td></tr>
+<tr><td><code>gnd_b</code></td><td>bottom</td><td>GND</td><td>Bottom rail ground</td></tr>
+<tr><td><code>aux_5v</code></td><td>right</td><td>POWER</td><td>Auxiliary 5.0V regulated output</td></tr>
+<tr><td><code>aux_3v3</code></td><td>right</td><td>POWER</td><td>Auxiliary 3.3V regulated output</td></tr>
+<tr><td><code>aux_gnd</code></td><td>right</td><td>GND</td><td>Auxiliary ground</td></tr>
+</table>
+
+<p><strong>Interactive Controls:</strong></p>
+<ul>
+<li><strong>Power Push Button</strong> &mdash; Click the red latching push button directly on the board to toggle power ON/OFF (LED glows green when active).</li>
+<li><strong>Top Rail Jumper</strong> &mdash; Click the yellow jumper cap directly on the canvas to cycle between 5V, 3.3V, and OFF (or click the specific voltage side).</li>
+<li><strong>Bottom Rail Jumper</strong> &mdash; Click the bottom yellow jumper cap directly on the canvas to cycle between 3.3V, 5V, and OFF.</li>
+<li><strong>Property Inspector</strong> &mdash; Select the MB102 on canvas to access dropdown menus and status telemetry in the right panel.</li>
+</ul>
+
+<p><strong>Simulation & Protection:</strong> When powered on, the MB102 acts as a dual-rail voltage source at its output pins and auxiliary headers. Both rails share a common ground. The simulation models thermal and overcurrent protection (~700&ndash;800mA limit) with live current telemetry in mA and overload warning detection.</p>
+
+<div class="tip"><strong>Usage:</strong> Connect <code>vcc_t</code> to your circuit's VCC rail and <code>gnd_t</code> to the ground rail. The MB102 is recognized by <code>_tracePinNet()</code> as a voltage source, so LEDs, sensors, and ICs will light up and operate when connected correctly.</div>
+
+<h3>11.2 Benchtop DC Power Supply</h3>
+<p>A full-featured lab bench power supply with digital display, voltage/current knobs, and binding posts.</p>
+<table>
+<tr><th>Pin</th><th>Side</th><th>Type</th><th>Description</th></tr>
+<tr><td><code>POS</code></td><td>right</td><td>POWER</td><td>Positive output (0&ndash;30V adjustable)</td></tr>
+<tr><td><code>NEG</code></td><td>right</td><td>POWER</td><td>Negative output / ground</td></tr>
+</table>
+
+<p><strong>Interactive Controls (all inline on front panel):</strong></p>
+<ul>
+<li><strong>Power Toggle</strong> &mdash; Master ON/OFF switch</li>
+<li><strong>Output Toggle</strong> &mdash; Output ON/OFF (power must be on)</li>
+<li><strong>Voltage Slider</strong> &mdash; Range slider, 0&ndash;30V (displayed as rotary knob + digital readout)</li>
+<li><strong>Current Limit Slider</strong> &mdash; Range slider, 0&ndash;5A</li>
+</ul>
+
+<p><strong>Simulation:</strong></p>
+<ul>
+<li>When output is enabled, POS provides the set voltage (0&ndash;30V)</li>
+<li>Current is calculated from load resistance: <code>I = V / R_load</code></li>
+<li>Clamped to the current limit &mdash; switches to CC (Constant Current) mode when exceeded</li>
+<li>Display shows real-time voltage, current, power, and mode (CV/CC)</li>
+<li><strong>Bulbs blow above 32V</strong> (theoretically), but the 12V bulb blows at &gt;16V</li>
+</ul>
+
+<div class="warn"><strong>Important:</strong> The bench supply's <code>_tracePinNet()</code> handler does NOT use <code>continue</code> after pushing sources/grounds. This is intentional &mdash; it allows the wire-following code at the bottom of the trace loop to execute, so the trace can leave the bench supply through connected wires. Without this, the supply would appear to have zero current.</div>
+
+<h3>11.3 12V Incandescent Bulb</h3>
+<p>A realistic incandescent bulb with glass envelope, tungsten filament, and Edison screw base.</p>
+<table>
+<tr><th>Pin</th><th>Side</th><th>Type</th><th>Description</th></tr>
+<tr><td><code>anode</code></td><td>top</td><td>INPUT</td><td>Positive terminal (connect to VCC/POS)</td></tr>
+<tr><td><code>cathode</code></td><td>bottom</td><td>OUTPUT</td><td>Negative terminal (connect to GND/NEG via load)</td></tr>
+</table>
+
+<p><strong>Simulation behavior:</strong></p>
+<ul>
+<li>Brightness scales linearly with voltage (0V = off, 12V = full brightness)</li>
+<li><strong>Blows at &gt;16V</strong> &mdash; brightness drops to 0, warning logged to Output panel</li>
+<li>Requires both anode AND cathode wires connected (floating pins = off)</li>
+<li>Nominal resistance: 12&Omega; (used for current calculations)</li>
+</ul>
+
+<div class="info"><strong>Parallel bulbs:</strong> When placing multiple bulbs in parallel, both anode and cathode of each bulb must have external wires. The simulation checks for wire existence before tracing circuits to prevent false glow from internal component leakage.</div>
+
+<h3>11.4 How Voltage Sources Are Detected</h3>
+<p>The simulation engine uses <code>_tracePinNet()</code> to detect voltage sources. A component is recognized as a voltage source if its type is in this list:</p>
+<ul>
+<li><code>power_5v</code> &mdash; Fixed 5V source</li>
+<li><code>battery</code> &mdash; Configurable voltage</li>
+<li><code>power_supply</code> &mdash; Adjustable power supply</li>
+<li><code>mb102_power</code> &mdash; MB102 module (5V/3.3V selectable)</li>
+<li><code>bench_power_supply</code> &mdash; Lab bench supply (0&ndash;30V)</li>
+</ul>
+<p>When a component's anode traces to one of these sources, it receives voltage. The voltage value comes from the source's runtime state or default properties.</p>
+
+<h2 id="graph-tracer">12. Electrical Graph Tracer (_tracePinNet)</h2>
+
+<h3>12.1 How It Works</h3>
+<p><code>_tracePinNet(startInstId, startPinId, skipInternalTypes)</code> is the core function that determines electrical connectivity. It uses a <strong>breadth-first search (BFS)</strong> starting from a given pin and follows wires and component pass-throughs to find:</p>
+<ul>
+<li><strong>Sources</strong> &mdash; Voltage sources (5V, 12V, etc.)</li>
+<li><strong>Grounds</strong> &mdash; GND connections (0V references)</li>
+<li><strong>Accumulated resistance</strong> &mdash; Series resistance along the path</li>
+</ul>
+
+<h3>12.2 Trace Algorithm</h3>
+<pre>function _tracePinNet(startInstId, startPinId, skipInternalTypes) {
+  queue = [{instId: startInstId, pinId: startPinId, resistance: 0}]
+  visited = Set()
+  sources = []
+  grounds = []
+
+  while (queue not empty) {
+    current = queue.shift()
+    if already visited: skip
+    mark as visited
+
+    // 1. Check component type for sources/grounds
+    if Arduino UNO pin → push source or ground
+    if ESP32 pin → push source or ground
+    if power_5v → push 5V source
+    if power_gnd → push ground
+    if mb102_power → push source/ground based on rail settings
+    if bench_power_supply → push source/ground (NO continue!)
+    if LED/IC output → push source if HIGH, ground if LOW
+
+    // 2. Component internal pass-throughs
+    if resistor → add other pin with resistance + R
+    if push_button → add other pins (when pressed)
+    if relay → add COM↔NC or COM↔NO based on state
+    if bulb_12v → add cathode from anode ONLY (directional)
+
+    // 3. Follow connected wires
+    for each wire connected to current pin:
+      queue.push(wire.otherEnd)
+  }
+
+  return {sources, grounds}
+}</pre>
+
+<h3>12.3 Directional Pass-Throughs</h3>
+<p>Most components have bidirectional pass-throughs (current flows both ways). However, the <strong>12V bulb</strong> uses a <em>directional</em> pass-through: anode&rarr;cathode only.</p>
+
+<div class="warn"><strong>Why directional?</strong> A bidirectional bulb pass-through creates a bridge between separate circuit branches through shared power rails. Example:</div>
+
+<pre>LED cathode side (NC) → resistor → bulb cathode → (BULB INTERNAL) → bulb anode
+    → POS rail → other bulb anode → (BULB INTERNAL) → other bulb cathode
+    → resistor → relay NO side → COM → GND</pre>
+
+<p>This path exists regardless of relay state, causing both sides to always find ground. Making the pass-through directional (anode→cathode only) prevents this backward leakage.</p>
+
+<h3>12.4 The skipInternalTypes Parameter</h3>
+<p>When simulating a component, passing <code>skipInternalTypes</code> prevents the trace from entering that component type's internal pass-through:</p>
+<pre>// Bulb simulation: skip other bulbs' pass-throughs
+const anodeNet = this._tracePinNet(inst.id, 'anode', ['bulb_12v']);
+const cathodeNet = this._tracePinNet(inst.id, 'cathode', ['bulb_12v']);
+
+// Bench supply: NO skip (needs bulb pass-through for load measurement)
+const posNet = this._tracePinNet(inst.id, 'POS');</pre>
+
+<h3>12.5 Tracing from Power Supplies</h3>
+<p>Power supply components (MB102, bench supply) do NOT use <code>continue</code> after pushing sources/grounds. This is critical:</p>
+<pre>// Bench supply handler in _tracePinNet:
+if (inst.type === 'bench_power_supply') {
+  if (current.pinId === 'POS') sources.push(...)
+  if (current.pinId === 'NEG') grounds.push(...)
+  // NO continue! Wire-following at bottom must execute
+}</pre>
+<p>Without this, tracing from the supply's own POS pin would find the voltage source but never follow wires to the load, resulting in zero current.</p>
+
+<h2 id="interactive-controls">13. Interactive Controls (Toggles, Sliders)</h2>
+
+<h3>13.1 Control Types</h3>
+<table>
+<tr><th>Type</th><th>Visual</th><th>Interaction</th><th>Used By</th></tr>
+<tr><td><code>toggle</code></td><td>Switch (inline on component)</td><td>Click to flip ON/OFF</td><td>MB102 power, Bench supply power/output</td></tr>
+<tr><td><code>slider</code></td><td>Range input below component</td><td>Drag to adjust value</td><td>Bench supply voltage/current</td></tr>
+<tr><td><code>dropdown</code></td><td>Select menu</td><td>Click to choose option</td><td>MB102 rail voltage</td></tr>
+<tr><td><code>checkbox</code></td><td>Checkbox</td><td>Click to toggle</td><td>Various</td></tr>
+</table>
+
+<h3>13.2 Inline Toggle Rendering</h3>
+<p>Toggles with <code>inline: { x, y, w, h }</code> are drawn directly on the component's front panel. The hit-test region is defined by the inline coordinates:</p>
+<pre>interactive: [
+  {
+    id: 'powered',
+    label: 'POWER',
+    type: 'toggle',
+    propKey: 'powered',
+    inline: { x: 12, y: 38, w: 50, h: 20 }  // drawn on panel
+  }
+]</pre>
+<p>The <code>_hitTestInlineToggle()</code> method checks these regions separately from regular slider hit-testing.</p>
+
+<h3>13.3 Slider Rendering</h3>
+<p>Sliders are rendered below the component as HTML range inputs. The canvas tracks slider positions and updates values on drag:</p>
+<ul>
+<li><code>_getInteractiveRects()</code> &mdash; Returns bounding boxes for all interactive elements</li>
+<li><code>_drawSlider()</code> &mdash; Draws the range input below the component</li>
+<li><code>_hitTestSlider()</code> &mdash; Checks if a click lands on a slider (skips inline toggle regions)</li>
+<li><code>_updateSliderValue()</code> &mdash; Maps mouse position to value and updates component props</li>
+</ul>
+
+<h3>13.4 Adding Interactive Controls to a Component</h3>
+<pre>defComp('my_device', {
+  // ... standard properties ...
+  interactive: [
+    {
+      id: 'voltage',
+      label: 'Voltage',
+      type: 'slider',       // 'toggle' | 'slider' | 'dropdown' | 'checkbox'
+      propKey: 'voltage',   // maps to inst.props.voltage
+      min: 0, max: 30, step: 0.1, defaultValue: 12,
+      inline: null          // rendered below component (not on panel)
+    },
+    {
+      id: 'power',
+      label: 'POWER',
+      type: 'toggle',
+      propKey: 'powered',
+      inline: { x: 10, y: 40, w: 50, h: 18 }  // on-panel switch
+    }
+  ]
+});</pre>
+
+<h2 id="relay-circuits">14. Relay Circuit Best Practices</h2>
+
+<h3>14.1 Relay Pinout</h3>
+<table>
+<tr><th>Pin</th><th>Description</th></tr>
+<tr><td><code>sig</code></td><td>Control signal (connect to Arduino digital pin)</td></tr>
+<tr><td><code>vcc</code></td><td>Coil power (connect to 5V)</td></tr>
+<tr><td><code>gnd</code></td><td>Coil ground (connect to Arduino GND)</td></tr>
+<tr><td><code>com</code></td><td>Common terminal (connect to power source GND)</td></tr>
+<tr><td><code>nc</code></td><td>Normally Closed (connected to COM when relay is OFF)</td></tr>
+<tr><td><code>no</code></td><td>Normally Open (connected to COM when relay is ON)</td></tr>
+</table>
+
+<h3>14.2 How the Relay Switch Works</h3>
+<p>The relay internally connects <strong>COM</strong> to either <strong>NC</strong> or <strong>NO</strong> based on the signal pin:</p>
+<ul>
+<li><strong>Signal HIGH</strong> (relay ON): COM &harr; NO connected, NC disconnected</li>
+<li><strong>Signal LOW</strong> (relay OFF): COM &harr; NC connected, NO disconnected</li>
+</ul>
+
+<h3>14.3 Relay Tracing in _tracePinNet</h3>
+<pre>// When relay is OFF (relayOn = false):
+COM → NC (pass-through active)
+NC → COM (pass-through active)
+NO → (blocked, no pass-through)
+
+// When relay is ON (relayOn = true):
+COM → NO (pass-through active)
+NO → COM (pass-through active)
+NC → (blocked, no pass-through)</pre>
+
+<h3>14.4 Common Relay Circuit Pattern</h3>
+<pre>// Arduino controls relay coil
+D9 → relay:sig
+5V → relay:vcc
+GND → relay:gnd
+
+// Relay switches external load
+bench:NEG → relay:com      (power source ground)
+relay:nc → load1 → VCC      (load active when relay OFF)
+relay:no → load2 → VCC      (load active when relay ON)</pre>
+
+<div class="tip"><strong>Key point:</strong> The relay COM pin must be connected to the power source's ground (NEG), NOT to the Arduino's ground. The relay switches a separate high-current circuit independent of the Arduino's logic level.</div>
+
+<h3>14.5 Why LEDs Alternate but Bulbs Don't (and the fix)</h3>
+<p><strong>Problem:</strong> LEDs on relay NC/NO alternate correctly, but incandescent bulbs on the same pins glow simultaneously.</p>
+<p><strong>Root cause:</strong> Bulbs have a bidirectional internal pass-through (anode&#8596;cathode) that LEDs lack. This creates a bridge between NC and NO sides through the shared power rail:</p>
+<pre>Bulb1 cathode → (internal) → anode → POS rail → Bulb2 anode → (internal) → cathode → NO side</pre>
+<p><strong>Fix:</strong> Bulb pass-through is now directional (anode&#8594;cathode only), matching real current flow direction.</p>
+
+<h2 id="sim-internals">15. Simulation Internals &amp; Gotchas</h2>
+
+<h3>15.1 The updateSimState() Pipeline</h3>
+<p>Called every simulation tick via <code>_render()</code>:</p>
+<ol>
+<li>Update relay states from Arduino pin values</li>
+<li>Update IC outputs from input pins (74HC series, 555 timer)</li>
+<li>Update LED brightness from voltage across anode/cathode</li>
+<li>Update bulb brightness from voltage across anode/cathode</li>
+<li>Update servo angle from PWM signal</li>
+<li>Update DC motor speed from PWM signal</li>
+<li>Update sensor outputs (DHT11, HC-SR04, LDR, PIR)</li>
+<li>Update bench supply current from load resistance</li>
+<li>Update wire colors based on voltage</li>
+</ol>
+
+<h3>15.2 Standalone Power Detection</h3>
+<p>When no Arduino sketch is running, the simulator checks for standalone power components:</p>
+<pre>const standaloneTypes = new Set([
+  'power_5v', 'power_gnd', 'mb102_power',
+  'bench_power_supply', 'func_gen'
+]);
+this._hasStandalonePower = this.components.some(c => standaloneTypes.has(c.type));</pre>
+<p>If standalone power exists, <code>updateSimState({})</code> is called even without <code>ArduinoSim.isRunning</code>. This allows LEDs and bulbs to light up when connected only to bench power supplies.</p>
+
+<h3>15.3 Common Gotchas</h3>
+<table>
+<tr><th>Issue</th><th>Cause</th><th>Solution</th></tr>
+<tr><td>Component doesn't light up</td><td>Missing ground path</td><td>Ensure cathode/ground pin connects through the circuit to a GND/NEG pin</td></tr>
+<tr><td>Bulb glows with one wire</td><td>Internal pass-through leak</td><td>Both anode AND cathode must have external wires</td></tr>
+<tr><td>Both relay loads glow simultaneously</td><td>Bidirectional bulb pass-through</td><td>Use directional pass-through (anode→cathode only)</td></tr>
+<tr><td>Bench supply shows 0A</td><td>Trace can't reach ground</td><td>Ensure relay COM connects to supply NEG</td></tr>
+<tr><td>Wire shows gray</td><td>No voltage source detected</td><td>Check that the wire path leads to a recognized power component</td></tr>
+<tr><td>LED blows up at 5V</td><td>No series resistor</td><td>Add a 220&Omega; resistor between LED cathode and ground path</td></tr>
+</table>
+
+<h3>15.4 Component Resistance Model</h3>
+<p>The trace accumulates resistance as it passes through components:</p>
+<table>
+<tr><th>Component</th><th>Resistance Added</th><th>Direction</th></tr>
+<tr><td>Resistor</td><td><code>props.value</code> (default 220&Omega;)</td><td>Bidirectional</td></tr>
+<tr><td>12V Bulb</td><td>12&Omega; (nominal)</td><td>Anode &#8594; Cathode only</td></tr>
+<tr><td>Push Button</td><td>0&Omega; (short circuit when pressed)</td><td>Bidirectional</td></tr>
+<tr><td>Relay contact</td><td>0&Omega; (short circuit)</td><td>COM &#8594; NC/NO only</td></tr>
+<tr><td>Wire</td><td>0&Omega;</td><td>N/A</td></tr>
+</table>
+
+<h3>15.5 Service Worker Caching</h3>
+<p>The service worker (<code>sw.js</code>) caches all static files. When modifying JS files:</p>
+<ol>
+<li>Bump the cache version in <code>sw.js</code> (e.g., <code>ardusim-v7</code> &#8594; <code>ardusim-v8</code>)</li>
+<li>Bump the <code>?v=</code> query string in <code>index.html</code> for changed scripts</li>
+<li>Users must hard-refresh (Ctrl+Shift+R) to pick up changes</li>
+</ol>
+
+<div class="warn"><strong>Cache version bump checklist:</strong><br>
+1. <code>sw.js</code> line 5: <code>const CACHE_NAME = 'ardusim-vN'</code><br>
+2. <code>index.html</code>: <code>&lt;script src="js/canvas.js?v=YYYYMMDD-N"&gt;</code><br>
+3. Test with hard refresh before deploying</div>
+
+<h3>15.6 Adding Simulation Logic for New Components</h3>
+<p>When adding a new component that needs simulation:</p>
+<ol>
+<li>Add <code>case 'my_component':</code> in <code>updateSimState()</code> switch</li>
+<li>Use <code>_tracePinNet(inst.id, 'pinId')</code> to find voltage sources and grounds</li>
+<li>Check <code>sources.length > 0</code> and <code>grounds.length > 0</code> for complete circuit</li>
+<li>Calculate voltage from <code>sources[0].voltage</code> and resistance from accumulated values</li>
+<li>Update <code>inst.runtimeState</code> with visual state (brightness, angle, speed, etc.)</li>
+</ol>
+
+<h2 id="debugging">10. Debugging &amp; Troubleshooting</h2>
+
+<h3>Common Issues</h3>
+<table>
+<tr><th>Problem</th><th>Solution</th></tr>
+<tr><td>Component doesn't appear in panel</td><td>Check that defComp() is called with correct category name. Open browser console for errors.</td></tr>
+<tr><td>Component doesn't simulate</td><td>Add a case in canvas.js updateSimState() switch statement matching your component's ID.</td></tr>
+<tr><td>Wire shows gray (no signal)</td><td>The wire's pins may not be connected to anything producing a voltage. Check wiring.</td></tr>
+<tr><td>Editor shows errors after transpilation</td><td>Check if your Arduino code uses unsupported functions. See simulator.js transpile() for supported list.</td></tr>
+<tr><td>Example not loading</td><td>Check JSON file syntax. Required fields: id, name, icon, desc, tags, circuit, code.</td></tr>
+<tr><td>Browser caching old files</td><td>Server uses ETag caching. Hard refresh (Ctrl+Shift+R) or restart server.</td></tr>
+</table>
+
+<h3>Browser Console Debugging</h3>
+<pre>// List all registered components
+Object.keys(window.ArduinoComponents.COMPONENT_DEFS)
+
+// Check a specific component definition
+window.ArduinoComponents.COMPONENT_DEFS['led']
+
+// Get all components on canvas
+window.App.canvas.components
+
+// Get all wires on canvas
+window.App.canvas.wires
+
+// Manually trigger simulation tick
+window.App.canvas.updateSimState({D13: 5, D12: 0})
+
+// Export current circuit
+JSON.stringify(window.App.canvas.serialize())</pre>
+
+<h3>Adding a Component: Quick Checklist</h3>
+<ol>
+<li>[ ] Pick the right file in js/components/</li>
+<li>[ ] Call defComp('my_id', { ... }) with all required fields</li>
+<li>[ ] Define pins with correct side positions and types</li>
+<li>[ ] Write the draw() function (use drawPins, drawChip, roundRect helpers)</li>
+<li>[ ] Add simulation logic in canvas.js updateSimState() if needed</li>
+<li>[ ] (Optional) Add documentation in guide.js</li>
+<li>[ ] Test: refresh, place, wire, run</li>
+</ol>
+
+<h3>Adding an Example: Quick Checklist</h3>
+<ol>
+<li>[ ] Build circuit on canvas and write code</li>
+<li>[ ] Export circuit via console: window.App.canvas.serialize()</li>
+<li>[ ] Create examples/my_example.json with required fields</li>
+<li>[ ] Refresh browser and check Examples panel</li>
+</ol>
+
+<hr>
+<h2 id="remote-control">16. Remote Control (Phone Control)</h2>
+
+<p>ArduSim supports controlling your simulated circuit from a phone on the same network. This uses a public MQTT broker (HiveMQ) to relay pin commands between the phone and simulator — no app install required.</p>
+
+<h3>How It Works</h3>
+<pre>
+Phone (browser)  ←→  HiveMQ Broker (WSS)  ←→  Simulator (browser)
+   publish pin           public broker           subscribe & apply
+   commands              port 8884               via setPinState()
+</pre>
+
+<h3>Step-by-Step Usage</h3>
+<ol>
+<li>Build your circuit and write your Arduino sketch</li>
+<li>Click <strong>Run</strong> to start the simulation</li>
+<li>Click the <strong>Remote button</strong> (phone icon) in the header</li>
+<li>A modal shows your <strong>Session Code</strong> (e.g., <code>x7k2m</code>) and a <strong>URL</strong></li>
+<li>Copy the URL and open it on your phone's browser</li>
+<li>Use the phone interface to toggle digital pins, adjust analog sliders, and send serial messages</li>
+</ol>
+
+<div class="tip"><strong>Tip:</strong> Both devices must be on the same network (WiFi). The phone page connects directly to the public MQTT broker — no server configuration needed.</div>
+
+<h3>Phone Interface Features</h3>
+<table>
+<tr><th>Feature</th><th>Description</th></tr>
+<tr><td>Digital Pin Toggles (D0-D13)</td><td>Tap to set pin HIGH (1) or LOW (0)</td></tr>
+<tr><td>Analog Sliders (A0-A5)</td><td>Slide to set value 0-1023</td></tr>
+<tr><td>PWM Sliders (D3,D5,D6,D9,D10,D11)</td><td>Slide to set duty cycle 0-255</td></tr>
+<tr><td>Serial Monitor</td><td>Send text to the Arduino's Serial input</td></tr>
+<tr><td>Pin State Display</td><td>Shows real-time pin values from the simulator</td></tr>
+</table>
+
+<h3>Technical Details</h3>
+<ul>
+<li><strong>MQTT Broker:</strong> HiveMQ public broker at <code>wss://broker.hivemq.com:8884/mqtt</code></li>
+<li><strong>Topics:</strong> All topics are namespaced with a random session ID to prevent cross-user interference
+  <ul>
+    <li><code>ardusim/cmd/{session}</code> — Phone sends pin/serial commands</li>
+    <li><code>ardusim/pin/{session}</code> — Simulator publishes individual pin changes</li>
+    <li><code>ardusim/state/{session}</code> — Simulator publishes full state snapshots</li>
+    <li><code>ardusim/serial-out/{session}</code> — Simulator publishes serial output</li>
+  </ul>
+</li>
+<li><strong>Separate MQTT client:</strong> The remote control uses its own MQTT connection, separate from any MQTT used in your Arduino sketch</li>
+<li><strong>Security:</strong> Commands are unauthenticated. Use only on trusted networks.</li>
+</ul>
+
+<h3>Example Sketches</h3>
+<p>Two example projects demonstrate remote control:</p>
+<ul>
+<li><strong>Remote Control LEDs</strong> — Toggle 4 LEDs (D2-D5) from your phone</li>
+<li><strong>Remote Servo Control</strong> — Use the A0 slider to control a servo motor angle</li>
+</ul>
+
+<h3>Creating Your Own Remote-Controlled Project</h3>
+<pre>
+// Read pins that the phone controls
+int led1 = digitalRead(2);  // D2 toggle on phone
+int led2 = digitalRead(3);  // D3 toggle on phone
+
+// Use analog values from phone sliders
+int angle = analogRead(A0); // A0 slider on phone
+servo.write(map(angle, 0, 1023, 0, 180));
+
+// Send data back to phone
+Serial.println("Hello from Arduino!");
+</pre>
+
+<div class="warn"><strong>Limitation:</strong> The phone can only write to pins that are configured as INPUT in your sketch. Make sure to use <code>pinMode(pin, INPUT)</code> for pins you want to control remotely.</div>
+
+<h3>Troubleshooting</h3>
+<table>
+<tr><th>Issue</th><th>Solution</th></tr>
+<tr><td>Phone shows "Connecting..." forever</td><td>Check internet connection. The MQTT broker requires internet access.</td></tr>
+<tr><td>Pin toggles don't work</td><td>Ensure the simulation is running and the pin is set to INPUT mode in your sketch.</td></tr>
+<tr><td>Session code not showing</td><td>Click the Remote button <em>after</em> starting the simulation.</td></tr>
+<tr><td>Phone and PC on different networks</td><td>Both must be on the same WiFi network for the MQTT broker to relay messages between them.</td></tr>
+</table>
+
+<h2 id="library-plugins">16. How to Add a New Library (Plugin System)</h2>
+
+<p>ArduSim supports Arduino libraries through a plugin system. You can add support for any new Arduino library <strong>without editing simulator.js</strong>. Just drop a <code>.js</code> file in the <code>js/libraries/</code> folder.</p>
+
+<h3>16.1 How It Works</h3>
+<p>Each library plugin is a JavaScript file with up to 5 properties:</p>
+<ul>
+<li><strong>classes</strong> — C++ class names to auto-detect (e.g., <code>['MyClass']</code>)</li>
+<li><strong>transpile</strong> — Regex rules converting Arduino C++ to JavaScript</li>
+<li><strong>runtime(self)</strong> — Functions merged into the <code>_a</code> object (actual simulation logic)</li>
+<li><strong>constructor</strong> — What <code>new ClassName()</code> returns (set to <code>null</code> if it needs <code>self</code>)</li>
+<li><strong>constants</strong> — Global constants (e.g., <code>DHT11</code>, <code>SSD1306_WHITE</code>)</li>
+</ul>
+
+<h3>16.2 Plugin File Format</h3>
+<pre>// js/libraries/mylibrary.js
+window.ArduinoLibs = window.ArduinoLibs || {};
+window.ArduinoLibs['MyLibrary'] = {
+
+  // Class names this library provides
+  classes: ['MyClass'],
+
+  // Transpile rules: [regex, replacement]
+  transpile: [
+    [/\.myMethod\s*\(/g, '._myMethod('],
+    [/\.getValue\s*\(\s*\)/g, '._getValue()'],
+  ],
+
+  // Runtime functions — merged into _a object
+  // 'self' is the ArduinoSimulator instance
+  runtime: function(self) {
+    return {
+      _myMethod: function(arg) {
+        self._serialLog('[MyLib] myMethod(' + arg + ')\n', 'system');
+      },
+      _getValue: function() {
+        return 42;
+      },
+    };
+  },
+
+  // Constructor — what `new MyClass(args)` returns
+  // Set to null if constructor needs 'self' (stays in simulator.js)
+  constructor: function(args) {
+    return {
+      myMethod: function(arg) {},
+      getValue: function() { return 42; },
+    };
+  },
+
+  // Constants — injected as global variables
+  constants: {
+    MY_CONST_A: 100,
+    MY_CONST_B: 0xFF,
+  },
+};</pre>
+
+<h3>16.3 Step-by-Step: Adding a New Library</h3>
+
+<h4>Step 1: Create the plugin file</h4>
+<p>Create <code>js/libraries/mylibrary.js</code> with the format above.</p>
+
+<h4>Step 2: Add script tag to index.html</h4>
+<p>Add this line <strong>before</strong> the simulator.js script tag:</p>
+<pre>&lt;script src="js/libraries/mylibrary.js?v=20260904-1"&gt;&lt;/script&gt;</pre>
+
+<h4>Step 3: Use it in Arduino code</h4>
+<pre>#include &lt;MyLibrary.h&gt;
+
+MyClass myObj(42);
+
+void setup() {
+  Serial.begin(9600);
+  myObj.myMethod("hello");
+}
+
+void loop() {
+  int val = myObj.getValue();
+  Serial.println(val);
+  delay(1000);
+}</pre>
+
+<h4>Step 4: Refresh and run</h4>
+<p>Refresh the browser. The simulator will automatically detect <code>MyClass</code> and use your plugin.</p>
+
+<div class="tip"><strong>No simulator.js edits needed!</strong> The plugin system auto-loads all <code>.js</code> files from <code>js/libraries/</code> at startup.</div>
+
+<h3>16.4 The runtime(self) Pattern</h3>
+<p>The <code>runtime(self)</code> function receives the <code>ArduinoSimulator</code> instance and returns functions that get merged into the <code>_a</code> object. This gives plugins full access to simulator internals:</p>
+
+<pre>runtime: function(self) {
+  return {
+    // Access serial logging
+    myFunc: function() {
+      self._serialLog('[MyLib] message\n', 'system');
+    },
+
+    // Emit events to canvas
+    myShow: function() {
+      self._emitEvent('my_event', { data: 123 });
+    },
+
+    // Access pin states
+    readPin: function(pin) {
+      return self.pinStates['pin_' + pin] || 0;
+    },
+
+    // Async functions (for delays, animations)
+    myAsyncFunc: async function(obj) {
+      await self._delayPromise(1000);
+      self._serialLog('[MyLib] done\n', 'system');
+    },
+  };
+},</pre>
+
+<h3>16.5 When to Use constructor: null</h3>
+<p>If your constructor needs access to <code>self</code> (e.g., to read from CircuitCanvas or emit events), set <code>constructor: null</code> and keep the constructor in <code>simulator.js</code>:</p>
+
+<pre>// Plugin file
+window.ArduinoLibs['MySensor'] = {
+  classes: ['MySensor'],
+  transpile: [...],
+  runtime: function(self) {
+    return {
+      // _a.* functions that use self
+    };
+  },
+  constructor: null, // Stays in simulator.js because it needs self
+  constants: {},
+};</pre>
+
+<p>Constructors that DON'T need <code>self</code> can be defined in the plugin:</p>
+
+<pre>constructor: function(args) {
+  return {
+    begin: function() {},
+    read: function() { return 42; },
+  };
+},</pre>
+
+<h3>16.6 Transpile Rules Explained</h3>
+<p>Transpile rules are <code>[regex, replacement]</code> pairs that transform Arduino C++ code to JavaScript.</p>
+
+<table>
+<tr><th>Arduino C++</th><th>Regex</th><th>Replacement</th><th>JavaScript Output</th></tr>
+<tr><td><code>gps.encode(c)</code></td><td><code>/\.encode\s*\(/g</code></td><td><code>._encode(</code></td><td><code>gps._encode(c)</code></td></tr>
+<tr><td><code>gps.location.lat()</code></td><td><code>/\.location\.lat\s*\(\s*\)/g</code></td><td><code>._lat()</code></td><td><code>gps._lat()</code></td></tr>
+<tr><td><code>SPI.transfer(data)</code></td><td><code>/\bSPI\.transfer\s*\(/g</code></td><td><code>_a.spiTransfer(</code></td><td><code>_a.spiTransfer(data)</code></td></tr>
+</table>
+
+<h3>16.7 Advanced: Variable-Name Prefix Matching</h3>
+<p>Some libraries need to match only specific variable names. Use a function callback:</p>
+<pre>transpile: [
+  [/\b(\w+)\.begin\s*\(\s*\)\s*;/g, function(m, v) {
+    if (/^(bme|sensor|bmp)/i.test(v)) return '_a.bme280Begin(' + v + ');';
+    return m; // Leave other .begin() calls alone
+  }],
+]</pre>
+
+<h3>16.8 Existing Libraries</h3>
+<p>The following libraries are already included as plugins in <code>js/libraries/</code>:</p>
+<table>
+<tr><th>Library</th><th>Plugin File</th><th>Has runtime(self)</th></tr>
+<tr><td>Wire (I2C)</td><td>wire.js</td><td>Yes</td></tr>
+<tr><td>SPI</td><td>spi.js</td><td>Yes</td></tr>
+<tr><td>EEPROM</td><td>eeprom.js</td><td>Yes</td></tr>
+<tr><td>WiFi</td><td>wifi.js</td><td>Yes</td></tr>
+<tr><td>HTTPClient</td><td>httpclient.js</td><td>Yes</td></tr>
+<tr><td>WebServer</td><td>webserver.js</td><td>Yes</td></tr>
+<tr><td>Servo</td><td>servo.js</td><td>Yes</td></tr>
+<tr><td>LiquidCrystal</td><td>liquidcrystal.js</td><td>Yes</td></tr>
+<tr><td>LiquidCrystal_I2C</td><td>liquidcrystal_i2c.js</td><td>Yes</td></tr>
+<tr><td>DHT</td><td>dht.js</td><td>Yes</td></tr>
+<tr><td>BME280</td><td>bme280.js</td><td>Yes</td></tr>
+<tr><td>Adafruit_SSD1306</td><td>adafruit_ssd1306.js</td><td>Yes</td></tr>
+<tr><td>Adafruit_ILI9341</td><td>adafruit_ili9341.js</td><td>Yes</td></tr>
+<tr><td>NeoPixel</td><td>neopixel.js</td><td>Yes</td></tr>
+<tr><td>FastLED</td><td>fastled.js</td><td>Yes</td></tr>
+<tr><td>SoftwareSerial</td><td>softwareserial.js</td><td>Yes</td></tr>
+<tr><td>Stepper</td><td>stepper.js</td><td>Yes</td></tr>
+<tr><td>NewPing</td><td>newping.js</td><td>Yes</td></tr>
+<tr><td>IRremote</td><td>irremote.js</td><td>Yes</td></tr>
+<tr><td>MFRC522</td><td>mfrc522.js</td><td>Yes</td></tr>
+<tr><td>VL53L0X</td><td>vl53l0x.js</td><td>Yes</td></tr>
+<tr><td>PubSubClient (MQTT)</td><td>pubsubclient.js</td><td>Yes</td></tr>
+<tr><td>ESP32 I2S</td><td>i2s.js</td><td>Yes</td></tr>
+<tr><td>LPC2148 ARM7 Registers</td><td>lpc2148.js</td><td>Yes</td></tr>
+<tr><td>STM32F746 HAL</td><td>stm32f746_hal.js</td><td>Yes</td></tr>
+<tr><td>BLE (ESP32 Bluetooth Low Energy)</td><td>ble.js</td><td>Yes</td></tr>
+<tr><td>WebSockets</td><td>websockets.js</td><td>Yes</td></tr>
+<tr><td>LittleFS / Preferences / Ticker / FreeRTOS / ESPmDNS</td><td>littlefs.js, preferences.js, ticker.js, freertos.js, esp_mdns.js</td><td>Yes</td></tr>
+<tr><td>GSM Cellular (AT Commands)</td><td>gsm.js</td><td>Yes</td></tr>
+<tr><td>MicroPython (Pico 2 W)</td><td>micropython.js</td><td>Yes</td></tr>
+<tr><td>TinyGPS++</td><td>tinygps.js</td><td>No</td></tr>
+<tr><td>ArduinoJson</td><td>arduinojson.js</td><td>No</td></tr>
+</table>
+
+<h2 id="wifi-hotspot">17. Wi-Fi Hotspot Module &amp; Wi-Fi Projects</h2>
+
+<h3>17.1 What is the Wi-Fi Hotspot?</h3>
+<p>The Wi-Fi Hotspot component (found in the <strong>Communication</strong> category) is a simulated wireless access point. The ESP32 must match this component's SSID and password to connect to WiFi. <strong>Without this component on the canvas, <code>WiFi.begin()</code> will fail with "SSID not found".</strong></p>
+
+<div class="warn"><strong>Important:</strong> Every WiFi-related project (MQTT, HTTP, NTP, I2S streaming, etc.) requires a Wi-Fi Hotspot component on the canvas. All WiFi examples in the Examples panel already include one.</div>
+
+<h3>17.2 Properties</h3>
+<table>
+<tr><th>Property</th><th>Default</th><th>Description</th></tr>
+<tr><td>SSID</td><td><code>ArduSim_Network</code></td><td>Network name. The ESP32 must use this exact name.</td></tr>
+<tr><td>Password</td><td><code>password123</code></td><td>Network password. The ESP32 must use this exact password.</td></tr>
+<tr><td>Channel</td><td><code>6</code></td><td>Wi-Fi channel (1&ndash;13).</td></tr>
+<tr><td>Security</td><td><code>WPA2-PSK</code></td><td>Encryption type: WPA2-PSK, WPA-PSK, or OPEN.</td></tr>
+<tr><td>Gateway IP</td><td><code>192.168.1.1</code></td><td>Gateway address. The ESP32 gets an IP in this subnet (last octet = 105).</td></tr>
+</table>
+
+<h3>17.3 Quick Start: Connect ESP32 to Wi-Fi</h3>
+<ol>
+<li>Place an <strong>ESP32 DevKit V1</strong> board on the canvas</li>
+<li>Place a <strong>Wi-Fi Hotspot</strong> component (Communication category &rarr; search "wifi")</li>
+<li>Set the hotspot's <strong>SSID</strong> and <strong>Password</strong> in the properties panel</li>
+<li>Write your Arduino code using matching credentials:</li>
+</ol>
+
+<pre>#include &lt;WiFi.h&gt;
+
+void setup() {
+  Serial.begin(115200);
+  WiFi.begin("ArduSim_Network", "password123");
+
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+
+  Serial.println("Connected!");
+  Serial.println(WiFi.localIP());
+}
+
+void loop() {}</pre>
+
+<div class="tip"><strong>Tip:</strong> If the hotspot's Gateway IP is <code>192.168.1.1</code>, the ESP32 will be assigned <code>192.168.1.105</code>.</div>
+
+<h3>17.4 Supported WiFi API</h3>
+<table>
+<tr><th>Method</th><th>Description</th></tr>
+<tr><td><code>WiFi.begin(ssid, pass)</code></td><td>Connect to a network. Requires a matching Wi-Fi Hotspot on the canvas.</td></tr>
+<tr><td><code>WiFi.status()</code></td><td>Returns connection status: <code>WL_CONNECTED</code> (3) or <code>WL_DISCONNECTED</code> (6).</td></tr>
+<tr><td><code>WiFi.localIP()</code></td><td>Returns the assigned IP address (from the hotspot's subnet).</td></tr>
+<tr><td><code>WiFi.RSSI()</code></td><td>Returns signal strength in dBm for the connected network.</td></tr>
+<tr><td><code>WiFi.RSSI(i)</code></td><td>Returns RSSI of scanned network at index <code>i</code>.</td></tr>
+<tr><td><code>WiFi.SSID(i)</code></td><td>Returns SSID of scanned network at index <code>i</code>.</td></tr>
+<tr><td><code>WiFi.channel(i)</code></td><td>Returns channel of scanned network at index <code>i</code>.</td></tr>
+<tr><td><code>WiFi.encryptionType(i)</code></td><td>Returns auth type of scanned network at index <code>i</code>.</td></tr>
+<tr><td><code>WiFi.scanNetworks()</code></td><td>Scans for networks. Returns the number of Wi-Fi Hotspot components found.</td></tr>
+<tr><td><code>WiFi.disconnect()</code></td><td>Disconnects from the network.</td></tr>
+<tr><td><code>WiFi.mode(mode)</code></td><td>Set mode: <code>WIFI_STA</code>, <code>WIFI_AP</code>, or <code>WIFI_AP_STA</code>.</td></tr>
+<tr><td><code>WiFi.softAP(ssid, pass)</code></td><td>Start as an access point.</td></tr>
+<tr><td><code>WiFi.macAddress()</code></td><td>Returns the MAC address as a string.</td></tr>
+</table>
+
+<h3>17.5 WiFi Scan Example</h3>
+<p>This example scans for all Wi-Fi Hotspot components on the canvas and prints their details:</p>
+<pre>#include &lt;WiFi.h&gt;
+
+void setup() {
+  Serial.begin(115200);
+  WiFi.mode(WIFI_STA);
+  WiFi.disconnect();
+  delay(100);
+
+  Serial.println("Setup done");
+}
+
+void loop() {
+  Serial.println("Scanning for networks...");
+  int n = WiFi.scanNetworks();
+  Serial.println("Scan complete");
+
+  if (n == 0) {
+    Serial.println("No networks found.");
+  } else {
+    Serial.print(n);
+    Serial.println(" networks found:");
+    for (int i = 0; i &lt; n; ++i) {
+      Serial.print(i + 1);
+      Serial.print(": ");
+      Serial.print(WiFi.SSID(i));
+      Serial.print(" (");
+      Serial.print(WiFi.RSSI(i));
+      Serial.print(" dBm) Channel: ");
+      Serial.print(WiFi.channel(i));
+      Serial.print(" Encryption: ");
+      switch (WiFi.encryptionType(i)) {
+        case WIFI_AUTH_OPEN:  Serial.println("Open"); break;
+        case WIFI_AUTH_WPA2_PSK: Serial.println("WPA2"); break;
+        default: Serial.println("Unknown"); break;
+      }
+      delay(10);
+    }
+  }
+  Serial.println("");
+  delay(5000);
+}</pre>
+
+<div class="info"><strong>Note:</strong> Add multiple Wi-Fi Hotspot components to the canvas with different SSIDs to simulate scanning multiple networks.</div>
+
+<h3>17.6 WiFi + MQTT Example</h3>
+<p>Most IoT projects combine WiFi with MQTT. Place a Wi-Fi Hotspot, then connect to MQTT after WiFi:</p>
+<pre>#include &lt;WiFi.h&gt;
+#include &lt;PubSubClient.h&gt;
+
+const char* ssid     = "ArduSim_Network";
+const char* password = "password123";
+const char* mqtt_server = "broker.hivemq.com";
+
+WiFiClient espClient;
+PubSubClient client(espClient);
+
+void setup() {
+  Serial.begin(115200);
+  WiFi.begin(ssid, password);
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("WiFi connected");
+
+  client.setServer(mqtt_server, 1883);
+  client.connect("ArduSim_ESP32");
+  if (client.connected()) {
+    client.publish("ardusim/status", "online");
+    Serial.println("MQTT connected");
+  }
+}
+
+void loop() {
+  client.loop();
+}</pre>
+
+<h3>17.7 Troubleshooting</h3>
+<table>
+<tr><th>Issue</th><th>Solution</th></tr>
+<tr><td>"SSID not found" in Serial Monitor</td><td>Place a Wi-Fi Hotspot component on the canvas and set its SSID to match your code.</td></tr>
+<tr><td>"Wrong password" in Serial Monitor</td><td>Check the hotspot's password property matches your code.</td></tr>
+<tr><td>WiFi.status() never returns WL_CONNECTED</td><td>Ensure the hotspot is on the canvas and SSID/password match. Check that the simulation is running.</td></tr>
+<tr><td>WiFi.RSSI() returns 0</td><td>Connect first with WiFi.begin() before reading RSSI.</td></tr>
+<tr><td>WiFi.scanNetworks() returns 0</td><td>Add Wi-Fi Hotspot components to the canvas. Each hotspot counts as a scanned network.</td></tr>
+<tr><td>ESP32 gets wrong IP</td><td>Set the hotspot's Gateway IP property. The ESP32 gets the same subnet with last octet = 105.</td></tr>
+</table>
+
+<h3>16.9 Troubleshooting</h3>
+<table>
+<tr><th>Issue</th><th>Solution</th></tr>
+<tr><td>Class not recognized</td><td>Check that the class name is in the <code>classes</code> array and the script tag is before simulator.js</td></tr>
+<tr><td>Method not working</td><td>Check the transpile regex matches the exact method call syntax</td></tr>
+<tr><td>Runtime function not called</td><td>Verify the function name matches what the transpiler outputs (e.g., <code>_a.myFunc</code>)</td></tr>
+<tr><td>Constructor error</td><td>Ensure the constructor returns a valid object with all required methods, or set to <code>null</code></td></tr>
+<tr><td>Constants not available</td><td>Check the <code>constants</code> object is properly formatted</td></tr>
+<tr><td>Need access to self in constructor</td><td>Set <code>constructor: null</code> and keep the constructor in simulator.js</td></tr>
+</table>
+
+<div class="info"><strong>Need a library not listed?</strong> Just create a new <code>.js</code> file in <code>js/libraries/</code> following the format above. No changes to simulator.js required!</div>
+
+<hr>
+<p style="text-align:center;color:#666;margin-top:40px">ArduSim Project Guide v2.0 &mdash; Updated November 2026</p>
+
+</body>
+</html>

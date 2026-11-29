@@ -1,0 +1,51 @@
+{
+  "id": "pico_micropython_wifi",
+  "name": "Pico MicroPython Wi-Fi Connection",
+  "icon": "📶",
+  "desc": "Connect the Raspberry Pi Pico 2 W to a Wi-Fi network using MicroPython's network module and print IP configuration.",
+  "tags": [
+    "intermediate",
+    "wireless",
+    "wifi",
+    "pico",
+    "micropython",
+    "python",
+    "network",
+    "pico2w"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "pico2w",
+        "x": 200,
+        "y": 100,
+        "rotation": 0,
+        "props": {
+          "label": "Pico 2 W"
+        }
+      },
+      {
+        "id": "wifi1",
+        "type": "wifi_module",
+        "x": 370,
+        "y": 140,
+        "rotation": 0,
+        "props": {
+          "ssid": "ArduSim_Network",
+          "password": "password123",
+          "channel": 6,
+          "ipAddress": "192.168.1.1",
+          "txPower": 20,
+          "security": "WPA2-PSK",
+          "hidden": false
+        }
+      }
+    ],
+    "wires": []
+  },
+  "files": {
+    "main.py": "import network\nimport time\n\nSSID = \"ArduSim_Network\"\nPASSWORD = \"password123\"\n\n# Initialize the Wi-Fi station interface\nwlan = network.WLAN(network.STA_IF)\nwlan.active(True)\nwlan.connect(SSID, PASSWORD)\n\n# Wait for connection with a 10-second timeout\nmax_wait = 10\nwhile max_wait > 0:\n    if wlan.status() < 0 or wlan.status() >= 3:\n        break\n    max_wait -= 1\n    print(\"Waiting for connection...\")\n    time.sleep(1)\n\n# Check connection status\nif wlan.status() != 3:\n    raise RuntimeError(f\"Network connection failed (Status: {wlan.status()})\")\nelse:\n    ip = wlan.ifconfig()[0]\n    print(f\"Connected! IP Address: {ip}\")\n"
+  },
+  "code": "import network\nimport time\n\nSSID = \"ArduSim_Network\"\nPASSWORD = \"password123\"\n\n# Initialize the Wi-Fi station interface\nwlan = network.WLAN(network.STA_IF)\nwlan.active(True)\nwlan.connect(SSID, PASSWORD)\n\n# Wait for connection with a 10-second timeout\nmax_wait = 10\nwhile max_wait > 0:\n    if wlan.status() < 0 or wlan.status() >= 3:\n        break\n    max_wait -= 1\n    print(\"Waiting for connection...\")\n    time.sleep(1)\n\n# Check connection status\nif wlan.status() != 3:\n    raise RuntimeError(f\"Network connection failed (Status: {wlan.status()})\")\nelse:\n    ip = wlan.ifconfig()[0]\n    print(f\"Connected! IP Address: {ip}\")\n"
+}
