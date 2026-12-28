@@ -12,29 +12,49 @@ window.ArduinoLibs['DHT'] = {
     DHT12: 12
   },
   constructor: function (pin, type) {
+    var pinNum = Number(pin) || 2;
+    var sensorType = Number(type) || 11;
     function findInst() {
       var canvas = window.CircuitCanvas;
       if (!canvas || !Array.isArray(canvas.components)) return null;
-      return canvas.components.find(function(c) { return c.type === 'dht11'; }) || null;
+      // 1. Prefer sensor wired directly to the configured pin
+      if (typeof canvas._getConnectedPinNum === 'function') {
+        var byPin = canvas.components.find(function (c) {
+          return (c.type === 'dht11' || c.type === 'dht22') && canvas._getConnectedPinNum(c.id, 'data') === pinNum;
+        });
+        if (byPin) return byPin;
+      }
+      // 2. Match explicit DHT22/AM2302 vs DHT11 model type
+      if (sensorType === 22 || sensorType === 21) {
+        return canvas.components.find(function (c) { return c.type === 'dht22'; })
+          || canvas.components.find(function (c) { return c.type === 'dht11'; })
+          || null;
+      }
+      return canvas.components.find(function (c) { return c.type === 'dht11'; })
+        || canvas.components.find(function (c) { return c.type === 'dht22'; })
+        || null;
     }
     return {
       __dht: true,
-      _pin: Number(pin) || 2,
-      _type: Number(type) || 11,
+      _pin: pinNum,
+      _type: sensorType,
       begin() { },
       readTemperature(scale) {
         var inst = findInst();
         if (!inst) return NaN;
         var t = (inst.runtimeState && inst.runtimeState.temperature !== undefined)
-          ? inst.runtimeState.temperature : (inst.props ? inst.props.temperature : 25);
+          ? Number(inst.runtimeState.temperature)
+          : Number(inst.props && inst.props.temperature !== undefined ? inst.props.temperature : 25);
         if (scale === 'F' || scale === 1) t = t * 9.0 / 5.0 + 32;
-        return t;
+        return inst.type === 'dht22' || sensorType === 22 ? Math.round(t * 10) / 10 : Math.round(t);
       },
       readHumidity() {
         var inst = findInst();
         if (!inst) return NaN;
-        return (inst.runtimeState && inst.runtimeState.humidity !== undefined)
-          ? inst.runtimeState.humidity : (inst.props ? inst.props.humidity : 60);
+        var h = (inst.runtimeState && inst.runtimeState.humidity !== undefined)
+          ? Number(inst.runtimeState.humidity)
+          : Number(inst.props && inst.props.humidity !== undefined ? inst.props.humidity : 60);
+        return inst.type === 'dht22' || sensorType === 22 ? Math.round(h * 10) / 10 : Math.round(h);
       },
       convertCtoF(c) { return c * 9.0 / 5.0 + 32; },
       convertFtoC(f) { return (f - 32) * 5.0 / 9.0; },

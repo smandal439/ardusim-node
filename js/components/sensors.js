@@ -2680,14 +2680,22 @@ defComp({
       label: "Send '1' (Turn LED ON)",
       icon: '💡',
       action: (inst) => {
-        window.BluetoothPhoneModal?.sendData('1');
+        if (window.BluetoothPhoneModal?.sendDataFor) {
+          window.BluetoothPhoneModal.sendDataFor(inst, '1');
+        } else {
+          window.BluetoothPhoneModal?.sendData('1');
+        }
       },
     },
     {
       label: "Send '0' (Turn LED OFF)",
       icon: '🌑',
       action: (inst) => {
-        window.BluetoothPhoneModal?.sendData('0');
+        if (window.BluetoothPhoneModal?.sendDataFor) {
+          window.BluetoothPhoneModal.sendDataFor(inst, '0');
+        } else {
+          window.BluetoothPhoneModal?.sendData('0');
+        }
       },
     },
     {
@@ -5058,33 +5066,145 @@ class BH1750Component extends Component {
 }
 registerComponent('bh1750', BH1750Component);
 
-/* ═══════════════════════ INA219 Current/Power Monitor (I2C @ 0x40) ═══════════════════════ */
+/* ═══════════════════════ INA219 Current/Power Monitor (I2C @ 0x40..0x45) ═══════════════════════ */
+
+const INA219_CAL_PROFILES = {
+  '32V_2A':    { maxV: 32, maxShuntMv: 320, calVal: 4096,  currentLsbMa: 0.1,  powerLsbMw: 2.0 },
+  '32V_1A':    { maxV: 32, maxShuntMv: 320, calVal: 10240, currentLsbMa: 0.04, powerLsbMw: 0.8 },
+  '16V_400mA': { maxV: 16, maxShuntMv: 40,  calVal: 8192,  currentLsbMa: 0.05, powerLsbMw: 1.0 },
+};
+
+function _ina219ParseAddr(raw) {
+  if (typeof raw === 'string') {
+    const s = raw.trim();
+    const parsed = s.startsWith('0x') || s.startsWith('0X') ? parseInt(s, 16) : Number(s);
+    if ([0x40, 0x41, 0x44, 0x45].includes(parsed)) return parsed;
+  }
+  const n = Number(raw);
+  return [0x40, 0x41, 0x44, 0x45].includes(n) ? n : 0x40;
+}
 
 defComp({
   id: 'ina219',
   name: 'INA219 Power Monitor',
   category: 'Sensors',
   icon: '⚡',
-  desc: 'INA219 bidirectional current/power monitor module (I2C @ 0x40). Measures bus voltage, shunt voltage, current, and power.',
+  desc: 'INA219 high-side bidirectional current/power monitor (I2C 0x40–0x45). Wire VIN+/VIN− in series with a load or adjust sliders manually.',
   width: 60,
   height: 78,
-  defaultProps: { voltage: 5.0, current: 100, power: 500 },
+  defaultProps: {
+    voltage: 5.0,
+    current: 100,
+    shuntResistance: 0.1,
+    address: 0x40,
+    calibration: '32V_2A',
+  },
   interactive: [
-    { field: 'voltage', label: 'Voltage', min: 0, max: 26, step: 0.1, unit: ' V' },
-    { field: 'current', label: 'Current', min: 0, max: 800, step: 1, unit: ' mA' },
-    { field: 'power', label: 'Power', min: 0, max: 21000, step: 10, unit: ' mW' },
+    { field: 'voltage', label: 'Bus Voltage', min: 0, max: 32, step: 0.1, unit: ' V' },
+    { field: 'current', label: 'Current', min: -3200, max: 3200, step: 5, unit: ' mA' },
+    { field: 'shuntResistance', label: 'Shunt R', type: 'number', min: 0.01, max: 1.0, step: 0.01, unit: ' Ω' },
+    {
+      field: 'address',
+      label: 'I2C Address',
+      type: 'select',
+      options: [
+        { value: 0x40, label: '0x40 (Default)' },
+        { value: 0x41, label: '0x41 (A0 Bridged)' },
+        { value: 0x44, label: '0x44 (A1 Bridged)' },
+        { value: 0x45, label: '0x45 (A0+A1 Bridged)' },
+      ],
+    },
+    {
+      field: 'calibration',
+      label: 'Calibration',
+      type: 'select',
+      options: [
+        { value: '32V_2A', label: '32V / 2A (3.2A Max)' },
+        { value: '32V_1A', label: '32V / 1A (High-Res)' },
+        { value: '16V_400mA', label: '16V / 400mA (Precision)' },
+      ],
+    },
   ],
   pins: [
+    { id: 'VIN+', label: 'VIN+', type: PIN_TYPE.SIGNAL, x: 18, y: 0, side: 'top' },
+    { id: 'VIN-', label: 'VIN-', type: PIN_TYPE.SIGNAL, x: 42, y: 0, side: 'top' },
     { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 10, y: 78, side: 'bottom' },
     { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 22, y: 78, side: 'bottom' },
     { id: 'SCL', label: 'SCL', type: PIN_TYPE.DIGITAL, x: 34, y: 78, side: 'bottom' },
     { id: 'SDA', label: 'SDA', type: PIN_TYPE.DIGITAL, x: 46, y: 78, side: 'bottom' },
   ],
+  contextMenu: [
+    {
+      label: 'Cycle I2C Address (0x40..0x45)',
+      icon: '🔀',
+      action: (inst) => {
+        const order = [0x40, 0x41, 0x44, 0x45];
+        const cur = _ina219ParseAddr(inst.props?.address);
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        inst.props = inst.props || {};
+        inst.props.address = next;
+        if (inst.runtimeState) inst.runtimeState.address = next;
+        window.CircuitCanvas?._onChanged?.();
+        window.App?.showToast?.(`INA219 I2C Address: 0x${next.toString(16).toUpperCase()}`, 'info');
+      },
+    },
+    {
+      label: 'Cycle Calibration (32V_2A / 32V_1A / 16V_400mA)',
+      icon: '🎚️',
+      action: (inst) => {
+        const order = ['32V_2A', '32V_1A', '16V_400mA'];
+        const cur = inst.props?.calibration || '32V_2A';
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        inst.props = inst.props || {};
+        inst.props.calibration = next;
+        if (inst.runtimeState) inst.runtimeState.calibration = next;
+        window.CircuitCanvas?._onChanged?.();
+        window.App?.showToast?.(`INA219 Calibration: ${next}`, 'info');
+      },
+    },
+    {
+      label: 'Reverse Current Polarity (+/−)',
+      icon: '🔁',
+      action: (inst) => {
+        inst.props = inst.props || {};
+        const cur = Number(inst.runtimeState?.current ?? inst.props.current ?? 100);
+        inst.props.current = -cur;
+        if (inst.runtimeState) inst.runtimeState.current = -cur;
+        window.CircuitCanvas?._onChanged?.();
+      },
+    },
+    {
+      label: 'Reset Energy & Charge Counters',
+      icon: '🔄',
+      action: (inst) => {
+        if (inst.runtimeState) {
+          inst.runtimeState.energy_mWh = 0;
+          inst.runtimeState.charge_mAh = 0;
+        }
+        window.CircuitCanvas?._render?.();
+        window.App?.showToast?.('INA219 Energy/Charge counters cleared', 'info');
+      },
+    },
+    {
+      label: 'Component Properties...',
+      icon: '⚙️',
+      action: (inst) => window.App?._openPropsModal?.(inst),
+    },
+  ],
   draw(ctx, inst, sim) {
     const { x, y } = inst;
-    const voltage = (inst.runtimeState && inst.runtimeState.voltage !== undefined) ? inst.runtimeState.voltage : (inst.props.voltage ?? 5.0);
-    const current = (inst.runtimeState && inst.runtimeState.current !== undefined) ? inst.runtimeState.current : (inst.props.current ?? 100);
-    const power = (inst.runtimeState && inst.runtimeState.power !== undefined) ? inst.runtimeState.power : (inst.props.power ?? 500);
+    const rs = inst.runtimeState || {};
+    const pr = inst.props || {};
+    const voltage = Number(rs.voltage !== undefined ? rs.voltage : (pr.voltage ?? 5.0));
+    const current = Number(rs.current !== undefined ? rs.current : (pr.current ?? 100));
+    const shuntR = Math.max(0.001, Number(rs.shuntResistance ?? pr.shuntResistance ?? 0.1) || 0.1);
+    const shuntMv = rs.shuntVoltage !== undefined ? Number(rs.shuntVoltage) : (current * shuntR);
+    const power = rs.power !== undefined ? Number(rs.power) : (voltage * Math.abs(current));
+    const addr = _ina219ParseAddr(rs.address !== undefined ? rs.address : pr.address);
+    const overflow = Boolean(rs.overflow);
+    const powerSave = Boolean(rs.powerSave);
+    const powered = rs.powered !== false;
+    const wiredSense = Boolean(rs.wiredSense);
     const isRunning = !!(sim && sim.isRunning);
 
     ctx.save();
@@ -5098,75 +5218,146 @@ defComp({
     };
 
     // 1. Blue PCB
-    const pcbGrad = ctx.createLinearGradient(0, 0, 60, 62);
+    const pcbGrad = ctx.createLinearGradient(0, 4, 60, 64);
     pcbGrad.addColorStop(0, '#0c2340');
     pcbGrad.addColorStop(0.5, '#133863');
     pcbGrad.addColorStop(1, '#0b1d36');
     ctx.fillStyle = pcbGrad;
-    drawRR(0, 0, 60, 62, 3);
+    drawRR(0, 4, 60, 60, 3);
     ctx.fill();
     ctx.strokeStyle = '#2d588c'; ctx.lineWidth = 0.8; ctx.stroke();
 
-    // Corner holes
-    [[4, 4], [56, 4]].forEach(([hx, hy]) => {
+    // Mounting holes (bottom corners)
+    [[4, 8], [56, 8]].forEach(([hx, hy]) => {
       ctx.fillStyle = '#060f1c';
-      ctx.beginPath(); ctx.arc(hx, hy, 2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(hx, hy, 1.8, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = '#c5a059'; ctx.lineWidth = 0.6; ctx.stroke();
     });
 
-    // 2. INA219 IC (SOIC-8)
-    ctx.fillStyle = '#1a1a1a';
-    drawRR(20, 6, 20, 12, 1);
-    ctx.fill();
-    ctx.fillStyle = '#aaa';
-    ctx.font = 'bold 3.5px "JetBrains Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('INA219', 30, 14);
-
-    // Shunt resistor (big)
-    ctx.fillStyle = '#444';
-    drawRR(8, 22, 44, 6, 1);
-    ctx.fill();
-    ctx.fillStyle = '#ddd';
-    ctx.font = 'bold 3px monospace';
-    ctx.fillText('0.1Ω SHUNT', 30, 27);
-
-    // 3. Screw terminals
+    // 2. Top Screw Terminal Block (VIN+ / VIN-)
     ctx.fillStyle = '#1565c0';
-    drawRR(6, 32, 48, 10, 2);
+    drawRR(10, 0, 40, 11, 1.5);
     ctx.fill();
-    ctx.fillStyle = '#888';
-    ctx.font = '3px monospace';
-    ctx.textAlign = 'center';
-    ['IN+', 'IN-', 'GND', 'VCC'].forEach((lbl, i) => {
-      ctx.fillText(lbl, 12 + i * 12, 39);
+    ctx.strokeStyle = '#0d47a1'; ctx.lineWidth = 0.6; ctx.stroke();
+    [18, 42].forEach((sx, idx) => {
+      ctx.fillStyle = '#b0bec5';
+      ctx.beginPath(); ctx.arc(sx, 5, 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#546e7a'; ctx.lineWidth = 0.5; ctx.stroke();
+      ctx.strokeStyle = '#455a64'; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(sx - 2, 3.8); ctx.lineTo(sx + 2, 6.2); ctx.stroke();
+      ctx.fillStyle = '#e3f2fd'; ctx.font = 'bold 3px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(idx === 0 ? 'IN+' : 'IN-', sx, 14.5);
     });
 
-    // 4. Power LED
-    ctx.fillStyle = isRunning ? '#00ff44' : '#223322';
-    ctx.beginPath(); ctx.arc(50, 28, 1.5, 0, Math.PI * 2); ctx.fill();
-    if (isRunning) { ctx.shadowColor = '#00ff44'; ctx.shadowBlur = 4; ctx.fill(); ctx.shadowBlur = 0; }
-
-    // 5. Data display
-    ctx.fillStyle = '#050e1a';
-    drawRR(4, 46, 52, 14, 2);
+    // 3. Precision Shunt Resistor (R100) + INA219 IC (SOIC-8)
+    ctx.fillStyle = '#263238';
+    drawRR(7, 17, 21, 9, 1);
     ctx.fill();
-    ctx.strokeStyle = isRunning ? 'rgba(0,200,255,0.3)' : 'rgba(40,60,90,0.5)';
-    ctx.lineWidth = 0.5; ctx.stroke();
+    ctx.strokeStyle = '#90a4ae'; ctx.lineWidth = 0.5; ctx.stroke();
+    ctx.fillStyle = '#e0f7fa';
+    ctx.font = 'bold 3.2px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(shuntR === 0.1 ? 'R100' : `${shuntR}Ω`, 17.5, 22.7);
 
-    ctx.fillStyle = isRunning ? '#ffab40' : '#546e7a';
+    // INA219 IC
+    ctx.fillStyle = '#1a1a1a';
+    drawRR(32, 17, 19, 10, 1);
+    ctx.fill();
+    ctx.fillStyle = '#bbb';
+    for (let i = 0; i < 4; i++) {
+      ctx.fillRect(34 + i * 4.2, 15.5, 1.8, 1.5);
+      ctx.fillRect(34 + i * 4.2, 27, 1.8, 1.5);
+    }
+    ctx.fillStyle = '#ccc';
+    ctx.font = 'bold 3.2px "JetBrains Mono", monospace';
+    ctx.fillText('INA219', 41.5, 23.2);
+
+    // 4. A0 / A1 Address Jumpers + Power/Status LED
+    const a0Set = Boolean((addr - 0x40) & 0x01);
+    const a1Set = Boolean((addr - 0x40) & 0x04);
+    const drawJumper = (jx, jy, lbl, bridged) => {
+      ctx.fillStyle = '#cfd8dc'; ctx.font = '2.6px monospace'; ctx.textAlign = 'center';
+      ctx.fillText(lbl, jx + 2.5, jy - 1);
+      ctx.fillStyle = '#d4af37';
+      ctx.fillRect(jx, jy, 2, 2.5);
+      ctx.fillRect(jx + 3, jy, 2, 2.5);
+      if (bridged) {
+        ctx.fillStyle = '#e0e0e0';
+        ctx.fillRect(jx + 1.2, jy + 0.3, 2.6, 1.9);
+      }
+    };
+    drawJumper(7, 32, 'A0', a0Set);
+    drawJumper(15, 32, 'A1', a1Set);
+
+    // I2C Address & Mode Tag
+    ctx.fillStyle = '#90caf9';
+    ctx.font = 'bold 3.4px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`0x${addr.toString(16).toUpperCase()}`, 33, 34);
+    if (wiredSense) {
+      ctx.fillStyle = '#80cbc4';
+      ctx.font = 'bold 2.8px monospace';
+      ctx.fillText('LIVE', 46, 34);
+    }
+
+    // Status LED
+    const shortCircuit = Boolean(rs.shortCircuit);
+    let ledColor = '#223322';
+    if (isRunning && powered) {
+      ledColor = (overflow || shortCircuit) ? '#ff1744' : (powerSave ? '#ffab00' : '#00ff44');
+    }
+    ctx.fillStyle = ledColor;
+    ctx.beginPath(); ctx.arc(54.5, 32.5, 1.6, 0, Math.PI * 2); ctx.fill();
+    if (isRunning && powered) {
+      ctx.shadowColor = ledColor; ctx.shadowBlur = 4; ctx.fill(); ctx.shadowBlur = 0;
+    }
+
+    // 5. OLED Telemetry Readout Box
+    ctx.fillStyle = '#050e1a';
+    drawRR(3.5, 38, 53, 21, 2);
+    ctx.fill();
+    ctx.strokeStyle = (overflow || shortCircuit) ? '#ff5252' : (isRunning && powered ? 'rgba(0,200,255,0.4)' : 'rgba(40,60,90,0.5)');
+    ctx.lineWidth = (overflow || shortCircuit) ? 0.8 : 0.5; ctx.stroke();
+
+    const active = isRunning && powered && !powerSave;
+    const dirArrow = current > 0.5 ? '→' : (current < -0.5 ? '←' : '');
+    const curAbs = Math.abs(current);
+    const curStr = curAbs >= 1000 ? `${(current / 1000).toFixed(2)}A` : `${current.toFixed(curAbs < 10 ? 1 : 0)}mA`;
+    const pwrStr = power >= 1000 ? `${(power / 1000).toFixed(2)}W` : `${power.toFixed(0)}mW`;
+
+    ctx.font = 'bold 4.2px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = active ? '#ffab40' : '#546e7a';
+    ctx.fillText(`${voltage.toFixed(2)}V`, 5.5, 45.5);
+
+    ctx.textAlign = 'right';
+    if (shortCircuit && isRunning) {
+      ctx.fillStyle = '#ff5252';
+      ctx.fillText('SHORT!', 54.5, 45.5);
+    } else if (overflow && isRunning) {
+      ctx.fillStyle = '#ff5252';
+      ctx.fillText('OVF!', 54.5, 45.5);
+    } else if (powerSave && isRunning) {
+      ctx.fillStyle = '#ffca28';
+      ctx.fillText('SLEEP', 54.5, 45.5);
+    } else {
+      ctx.fillStyle = active ? '#69f0ae' : '#546e7a';
+      ctx.fillText(pwrStr, 54.5, 45.5);
+    }
+
     ctx.font = 'bold 4px "JetBrains Mono", monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(`${voltage.toFixed(1)}V`, 6, 53);
-    ctx.fillStyle = isRunning ? '#00e5ff' : '#546e7a';
-    ctx.fillText(`${current.toFixed(0)}mA`, 6, 58);
-    ctx.fillStyle = isRunning ? '#69f0ae' : '#546e7a';
-    ctx.textAlign = 'right';
-    ctx.fillText(`${power.toFixed(0)}mW`, 54, 55);
+    ctx.fillStyle = active ? (current < -0.5 ? '#ff80ab' : '#00e5ff') : '#546e7a';
+    ctx.fillText(`${dirArrow}${curStr}`, 5.5, 55);
 
-    // 6. Pin labels & leads
+    ctx.textAlign = 'right';
+    ctx.font = '3.2px "JetBrains Mono", monospace';
+    ctx.fillStyle = active ? '#b0bec5' : '#455a64';
+    ctx.fillText(`${shuntMv.toFixed(1)}mV`, 54.5, 55);
+
+    // 6. Bottom Pin Labels & Header Leads
     ctx.fillStyle = '#fff'; ctx.font = 'bold 3px monospace'; ctx.textAlign = 'center';
-    ['VCC', 'GND', 'SCL', 'SDA'].forEach((lbl, i) => ctx.fillText(lbl, 10 + i * 12, 64));
+    ['VCC', 'GND', 'SCL', 'SDA'].forEach((lbl, i) => ctx.fillText(lbl, 10 + i * 12, 63));
 
     ctx.fillStyle = '#111'; drawRR(4, 64, 52, 3, 1); ctx.fill();
     [10, 22, 34, 46].forEach(px => {
@@ -5184,16 +5375,112 @@ defComp({
 class INA219Component extends Component {
   getPins() {
     return [
+      { id: 'VIN+', label: 'VIN+', type: PIN_TYPE.SIGNAL, x: 18, y: 0, side: 'top' },
+      { id: 'VIN-', label: 'VIN-', type: PIN_TYPE.SIGNAL, x: 42, y: 0, side: 'top' },
       { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 10, y: 78, side: 'bottom' },
       { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 22, y: 78, side: 'bottom' },
       { id: 'SCL', label: 'SCL', type: PIN_TYPE.DIGITAL, x: 34, y: 78, side: 'bottom' },
       { id: 'SDA', label: 'SDA', type: PIN_TYPE.DIGITAL, x: 46, y: 78, side: 'bottom' },
     ];
   }
-  update() {
-    this.runtimeState.voltage = this.runtimeState.voltage ?? this.props.voltage ?? 5.0;
-    this.runtimeState.current = this.runtimeState.current ?? this.props.current ?? 100;
-    this.runtimeState.power = this.runtimeState.power ?? this.props.power ?? 500;
+
+  _hasWire(pinId, canvas) {
+    const wires = (canvas && canvas.wires) || (window.CircuitCanvas && window.CircuitCanvas.wires) || [];
+    for (let i = 0; i < wires.length; i++) {
+      const w = wires[i];
+      if ((w.from.instId === this.id && w.from.pinId === pinId) ||
+          (w.to.instId === this.id && w.to.pinId === pinId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  update(canvas) {
+    const rs = this.runtimeState;
+    const pr = this.props || {};
+    const addr = _ina219ParseAddr(rs.address !== undefined ? rs.address : pr.address);
+    const calName = (rs._i2cCalWritten !== undefined) ? (rs.calibration || 'CUSTOM') : (rs.calibration || pr.calibration || '32V_2A');
+    const profile = INA219_CAL_PROFILES[calName] || INA219_CAL_PROFILES['32V_2A'];
+    const rShunt = Math.max(0.001, Number(rs.shuntResistance ?? pr.shuntResistance ?? 0.1) || 0.1);
+
+    // Power check: if neither VCC nor GND is wired, treat as standalone powered for quick sketches
+    const vccWired = this._hasWire('VCC', canvas);
+    const gndWired = this._hasWire('GND', canvas);
+    let powered = true;
+    if (vccWired || gndWired) {
+      const vccV = this.getVoltage('VCC');
+      const gndOk = gndWired ? this.hasGround('GND') : true;
+      powered = (vccV >= 2.7) && gndOk;
+    }
+
+    const vinPlusWired = this._hasWire('VIN+', canvas);
+    const vinMinusWired = this._hasWire('VIN-', canvas);
+    const wiredSense = vinPlusWired || vinMinusWired;
+
+    let busV, currentMa, shuntMv;
+    if (wiredSense && this.engine) {
+      const vMinus = Number(this.getVoltage('VIN-')) || 0;
+      const vPlus = Number(this.getVoltage('VIN+')) || 0;
+      const amps = (canvas && typeof canvas._measureIna219Current === 'function')
+        ? canvas._measureIna219Current(this.inst)
+        : 0;
+      currentMa = amps * 1000;
+      shuntMv = currentMa * rShunt;
+      if (rs.shortCircuit) {
+        // Direct short across shunt: grounded terminal is 0V, supply collapses to I_short * R_shunt
+        busV = rs._shortGroundedSide === 'VIN+' ? Math.abs(shuntMv / 1000) : 0;
+      } else {
+        // Load side voltage is VIN-; if VIN+ is source and VIN- is load, account for IR shunt drop
+        const baseV = vinMinusWired ? vMinus : vPlus;
+        busV = shuntMv > 0 ? Math.max(0, baseV - (shuntMv / 1000)) : Math.max(0, baseV);
+      }
+      rs.wiredSense = true;
+      rs._lastMeasuredV = busV;
+      rs._lastMeasuredI = currentMa;
+    } else {
+      rs.shortCircuit = false;
+      busV = Math.max(0, Number(rs.voltage !== undefined ? rs.voltage : (pr.voltage ?? 5.0)));
+      currentMa = Number(rs.current !== undefined ? rs.current : (pr.current ?? 100));
+      shuntMv = currentMa * rShunt;
+      rs.wiredSense = false;
+    }
+
+    const loadV = Math.max(0, busV + (shuntMv / 1000));
+    const powerMw = busV * Math.abs(currentMa);
+    const overflow = (busV > profile.maxV + 1e-6) || (Math.abs(shuntMv) > profile.maxShuntMv + 1e-6);
+
+    // Energy (mWh) and Charge (mAh) integration over simulation time
+    const sim = window.ArduinoSim;
+    const nowSimMs = (sim && typeof sim.simTime === 'number') ? sim.simTime : null;
+    if (sim && sim.isRunning && !sim.isPaused && powered && !rs.powerSave && nowSimMs !== null) {
+      if (rs._lastAccSimMs !== undefined && nowSimMs > rs._lastAccSimMs) {
+        const dtHr = (nowSimMs - rs._lastAccSimMs) / 3600000;
+        rs.energy_mWh = (rs.energy_mWh || 0) + powerMw * dtHr;
+        rs.charge_mAh = (rs.charge_mAh || 0) + Math.abs(currentMa) * dtHr;
+      }
+      rs._lastAccSimMs = nowSimMs;
+    } else if (nowSimMs === null || !sim?.isRunning) {
+      rs._lastAccSimMs = undefined;
+    }
+
+    rs.address = addr;
+    rs.calibration = calName;
+    rs.calValue = rs._i2cCalWritten !== undefined ? rs._i2cCalWritten : profile.calVal;
+    rs.shuntResistance = rShunt;
+    rs.voltage = busV;
+    rs.busVoltage = busV;
+    rs.loadVoltage = loadV;
+    rs.shuntVoltage = shuntMv;
+    rs.current = currentMa;
+    rs.current_mA = currentMa;
+    rs.power = powerMw;
+    rs.power_mW = powerMw;
+    rs.overflow = overflow;
+    rs.powered = powered;
+    rs.powerSave = Boolean(rs.powerSave);
+    if (rs.energy_mWh === undefined) rs.energy_mWh = 0;
+    if (rs.charge_mAh === undefined) rs.charge_mAh = 0;
   }
 }
 registerComponent('ina219', INA219Component);
@@ -5345,6 +5632,9 @@ defComp({
   draw(ctx, inst, sim) {
     const { x, y } = inst;
     const isRunning = !!(sim && sim.isRunning);
+    const u = inst.runtimeState && inst.runtimeState.u8g2;
+    const powered = Boolean((u && u.power) || isRunning);
+    const hasContent = Boolean(u && (u._version > 0 || (u.texts && u.texts.length)));
 
     ctx.save();
     ctx.translate(x, y);
@@ -5357,47 +5647,59 @@ defComp({
     };
 
     // 1. OLED module PCB (dark blue)
-    const pcbGrad = ctx.createLinearGradient(0, 0, 64, 38);
+    const pcbGrad = ctx.createLinearGradient(0, 0, 64, 39);
     pcbGrad.addColorStop(0, '#0c1a3a');
     pcbGrad.addColorStop(1, '#0a1530');
     ctx.fillStyle = pcbGrad;
-    drawRR(0, 0, 64, 38, 3);
+    drawRR(0, 0, 64, 39, 3);
     ctx.fill();
     ctx.strokeStyle = '#1e3d6e'; ctx.lineWidth = 0.8; ctx.stroke();
 
-    // 2. OLED display screen (black with active pixel glow)
-    ctx.fillStyle = isRunning ? '#0a0a0a' : '#111';
-    drawRR(4, 3, 56, 24, 2);
+    // 2. OLED display bezel & screen (exact 2:1 128x64 aspect ratio)
+    const glassX = 3, glassY = 2, glassW = 58, glassH = 30;
+    ctx.fillStyle = '#05080f';
+    drawRR(glassX, glassY, glassW, glassH, 1.5);
     ctx.fill();
-    ctx.strokeStyle = isRunning ? 'rgba(0,200,255,0.3)' : '#333';
-    ctx.lineWidth = 0.5; ctx.stroke();
+    ctx.strokeStyle = powered ? 'rgba(56, 189, 248, 0.35)' : '#283548';
+    ctx.lineWidth = 0.6; ctx.stroke();
 
-    // Display content area
-    if (isRunning) {
-      ctx.fillStyle = 'rgba(0,200,255,0.15)';
-      drawRR(6, 5, 52, 20, 1);
-      ctx.fill();
+    const screenX = 4, screenY = 3, screenW = 56, screenH = 28;
+    ctx.fillStyle = powered ? '#010306' : '#0a0e14';
+    ctx.fillRect(screenX, screenY, screenW, screenH);
 
-      // Simulated text lines
-      ctx.fillStyle = 'rgba(0,220,255,0.6)';
-      ctx.font = 'bold 4px monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText('U8G2 LIBRARY', 8, 12);
-      ctx.font = '3.5px monospace';
-      ctx.fillText('128x64 OLED', 8, 18);
-      ctx.textAlign = 'right';
-      ctx.fillStyle = 'rgba(0,255,136,0.5)';
-      ctx.fillText('READY', 56, 18);
+    // 3. Display content area (strictly clipped to screen boundary)
+    if (hasContent && typeof drawOledFramebuffer === 'function') {
+      drawOledFramebuffer(ctx, u, screenX, screenY, screenW, screenH, 'cyan');
+    } else if (powered) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(screenX, screenY, screenW, screenH);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.6)';
+      ctx.font = 'bold 5px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('U8G2 OLED', screenX + screenW / 2, screenY + 10);
+      ctx.font = '4.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.65)';
+      ctx.fillText('READY', screenX + screenW / 2, screenY + 19);
+      ctx.restore();
     }
 
-    // 3. I2C address label
-    ctx.fillStyle = 'rgba(255,255,255,0.4)';
-    ctx.font = '3px monospace';
+    // 3. I2C address label (clipped inside PCB width)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(2, 32, 60, 6);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.font = '4px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('SSD1306 0x3C', 32, 32);
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SSD1306 0x3C', 32, 35);
+    ctx.restore();
 
     // 4. Pin leads
-    ctx.fillStyle = '#111'; drawRR(4, 38, 56, 3, 1); ctx.fill();
+    ctx.fillStyle = '#111'; drawRR(4, 38, 56, 4, 1); ctx.fill();
     [10, 22, 34, 46].forEach(px => {
       ctx.fillStyle = '#d4af37'; ctx.fillRect(px - 1.5, 39, 3, 2);
       const g = ctx.createLinearGradient(px - 0.8, 41, px + 0.8, 41);
@@ -5405,7 +5707,7 @@ defComp({
       ctx.fillStyle = g; ctx.fillRect(px - 0.8, 41, 1.6, 9);
     });
 
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 2.8px monospace'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 3.2px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ['VCC', 'GND', 'SCL', 'SDA'].forEach((lbl, i) => ctx.fillText(lbl, 10 + i * 12, 40));
 
     if (inst.selected) drawSelectionRect(ctx, -3, -3, 70, 56);
@@ -7273,4 +7575,967 @@ defineOximeterSensor({
   defaultBpm: 72,
   pcbStops: ['#2c1559', '#3f207d', '#1c0c3b'],
   pcbStroke: '#7e57c2',
+});
+
+/* ═══════════════════════ DHT22 / AM2302 Precision Temp & Humidity Sensor ═══════════════════════ */
+defComp({
+  id: 'dht22',
+  name: 'DHT22 Sensor (AM2302)',
+  category: 'Sensors',
+  icon: '🌡️',
+  desc: 'High-precision digital temperature (-40°C..80°C) and humidity (0–100%) sensor with 0.1 resolution',
+  width: 68,
+  height: 88,
+  defaultProps: { temperature: 24.5, humidity: 62.0 },
+  interactive: [
+    { field: 'temperature', label: 'Temp', min: -40, max: 80, step: 0.5, unit: '°C' },
+    { field: 'humidity', label: 'Hum', min: 0, max: 100, step: 0.5, unit: '%' },
+  ],
+  pins: [
+    { id: 'vcc', label: 'VCC', type: PIN_TYPE.POWER, x: 8.5, y: 88, side: 'bottom' },
+    { id: 'data', label: 'DAT', type: PIN_TYPE.DIGITAL, x: 25.5, y: 88, side: 'bottom' },
+    { id: 'nc', label: 'NC', type: PIN_TYPE.SIGNAL, x: 42.5, y: 88, side: 'bottom' },
+    { id: 'gnd', label: 'GND', type: PIN_TYPE.GND, x: 59.5, y: 88, side: 'bottom' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const rawT = (inst.runtimeState && inst.runtimeState.temperature !== undefined)
+      ? inst.runtimeState.temperature : (inst.props?.temperature ?? 24.5);
+    const rawH = (inst.runtimeState && inst.runtimeState.humidity !== undefined)
+      ? inst.runtimeState.humidity : (inst.props?.humidity ?? 62.0);
+    const temp = Number(rawT).toFixed(1);
+    const hum = Number(rawH).toFixed(1);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Outer white AM2302 casing
+    ctx.fillStyle = '#cbd5e1';
+    roundRect(ctx, 3, 2, 62, 68, 5);
+    ctx.fill();
+
+    const bodyGrad = ctx.createLinearGradient(3, 2, 65, 70);
+    bodyGrad.addColorStop(0, '#ffffff');
+    bodyGrad.addColorStop(0.6, '#f1f5f9');
+    bodyGrad.addColorStop(1, '#dbeafe');
+    ctx.fillStyle = bodyGrad;
+    roundRect(ctx, 4, 3, 60, 66, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Mounting screw hole at top
+    ctx.fillStyle = '#64748b';
+    ctx.beginPath(); ctx.arc(34, 7.5, 2.2, 0, Math.PI * 2); ctx.fill();
+
+    // White lattice vents
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 4; col++) {
+        const vx = 9 + col * 13;
+        const vy = 12 + row * 7;
+        ctx.fillStyle = '#94a3b8';
+        roundRect(ctx, vx, vy, 9, 4.5, 1);
+        ctx.fill();
+      }
+    }
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 6.5px "JetBrains Mono", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('DHT22 AM2302', 34, 31);
+
+    // Live contrast display window
+    ctx.fillStyle = '#09111e';
+    roundRect(ctx, 7, 34, 54, 26, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.fillStyle = '#fb923c';
+    ctx.font = 'bold 5.5px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('T:', 11, 44);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 8px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${temp}°C`, 57, 44.5);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath(); ctx.moveTo(11, 47.5); ctx.lineTo(57, 47.5); ctx.stroke();
+
+    ctx.fillStyle = '#22d3ee';
+    ctx.font = 'bold 5.5px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('H:', 11, 56);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 8px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${hum}%`, 57, 56.5);
+
+    const pinDefs = [
+      { id: 'vcc', label: 'VCC', x: 8.5 },
+      { id: 'data', label: 'DAT', x: 25.5 },
+      { id: 'nc', label: 'NC', x: 42.5 },
+      { id: 'gnd', label: 'GND', x: 59.5 },
+    ];
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(4, 65, 60, 4);
+    pinDefs.forEach(p => {
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 4.2px "JetBrains Mono", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.label, p.x, 68.5);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(p.x - 2, 69, 4, 3);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(p.x - 1.2, 72, 2.4, 16);
+    });
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 74, 94);
+    ctx.restore();
+  }
+});
+
+/* ═══════════════════════ Capacitive Soil Moisture Sensor v1.2 ═══════════════════════ */
+defComp({
+  id: 'soil_moisture',
+  name: 'Soil Moisture Sensor',
+  category: 'Sensors',
+  icon: '🌱',
+  desc: 'Capacitive Soil Moisture Sensor v1.2 with analog moisture readout (AOUT) and comparator alert (DOUT)',
+  width: 64,
+  height: 100,
+  defaultProps: { moisture: 42, dryThreshold: 30 },
+  interactive: [
+    { field: 'moisture', label: 'Moisture', min: 0, max: 100, step: 1, unit: '%' },
+    { field: 'dryThreshold', label: 'Dry Alert', min: 5, max: 95, step: 5, unit: '%' },
+  ],
+  pins: [
+    { id: 'vcc', label: 'VCC', type: PIN_TYPE.POWER, x: 10, y: 0, side: 'top' },
+    { id: 'gnd', label: 'GND', type: PIN_TYPE.GND, x: 24, y: 0, side: 'top' },
+    { id: 'aout', label: 'AOUT', type: PIN_TYPE.ANALOG, x: 39, y: 0, side: 'top' },
+    { id: 'dout', label: 'DOUT', type: PIN_TYPE.DIGITAL, x: 54, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const moisture = Math.max(0, Math.min(100, Number(inst.runtimeState?.moisture ?? inst.props?.moisture ?? 42)));
+    const dryThreshold = Math.max(5, Math.min(95, Number(inst.runtimeState?.dryThreshold ?? inst.props?.dryThreshold ?? 30)));
+    const isDry = moisture < dryThreshold;
+    const isRunning = !!(sim && sim.isRunning !== false);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Metallic top header pins
+    const pinDefs = [
+      { label: 'VCC', x: 10 },
+      { label: 'GND', x: 24 },
+      { label: 'AO', x: 39 },
+      { label: 'DO', x: 54 },
+    ];
+    pinDefs.forEach(p => {
+      ctx.fillStyle = '#cfd8dc';
+      ctx.fillRect(p.x - 1, 0, 2, 10);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(p.x - 2, 9, 4, 3);
+    });
+
+    // Top electronics PCB head
+    const headGrad = ctx.createLinearGradient(2, 12, 62, 48);
+    headGrad.addColorStop(0, '#18222f');
+    headGrad.addColorStop(1, '#0f172a');
+    ctx.fillStyle = headGrad;
+    roundRect(ctx, 2, 12, 60, 36, 4);
+    ctx.fill();
+    ctx.strokeStyle = isDry ? '#f59e0b' : '#22c55e';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Pin silkscreen
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 4px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    pinDefs.forEach(p => ctx.fillText(p.label, p.x, 18));
+
+    // SMT 555 / Comparator IC & status LEDs
+    ctx.fillStyle = '#090d14';
+    ctx.fillRect(22, 22, 14, 10);
+    ctx.fillStyle = isRunning ? '#22c55e' : '#14532d';
+    ctx.beginPath(); ctx.arc(11, 27, 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = isDry ? '#ef4444' : '#450a0a';
+    ctx.beginPath(); ctx.arc(51, 27, 2.2, 0, Math.PI * 2); ctx.fill();
+
+    // Moisture telemetry window
+    ctx.fillStyle = '#060c14';
+    roundRect(ctx, 6, 34, 52, 12, 2);
+    ctx.fill();
+    ctx.fillStyle = isDry ? '#fbbf24' : '#38bdf8';
+    ctx.font = 'bold 7px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${Math.round(moisture)}% ${isDry ? 'DRY' : 'WET'}`, 32, 42.5);
+
+    // Capacitive probe prongs / blade pointing down
+    ctx.fillStyle = '#111827';
+    roundRect(ctx, 14, 48, 36, 48, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Gold capacitive sense strips + live water moisture column
+    ctx.fillStyle = '#d4af37';
+    ctx.fillRect(19, 52, 3, 38);
+    ctx.fillRect(42, 52, 3, 38);
+
+    const fillH = Math.round((moisture / 100) * 38);
+    if (fillH > 0) {
+      const waterGrad = ctx.createLinearGradient(0, 90 - fillH, 0, 90);
+      waterGrad.addColorStop(0, '#38bdf8');
+      waterGrad.addColorStop(1, '#0284c7');
+      ctx.fillStyle = waterGrad;
+      roundRect(ctx, 25, 90 - fillH, 14, fillH, 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 4.5px "JetBrains Mono", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SOIL v1.2', 32, 95);
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 70, 106);
+    ctx.restore();
+  }
+});
+
+/* ═══════════════════════ 1. TDS / Water Quality Sensor Probe ═══════════════════════ */
+defComp({
+  id: 'tds_sensor',
+  name: 'TDS Water Quality Sensor',
+  category: 'Sensors',
+  icon: '💧',
+  desc: 'Total Dissolved Solids (TDS) water quality meter probe (0–1000 ppm) with analog output (AOUT) and temperature compensation',
+  width: 72,
+  height: 100,
+  defaultProps: { tds: 280, waterTemp: 25 },
+  interactive: [
+    { field: 'tds', label: 'TDS', min: 0, max: 1000, step: 10, unit: 'ppm' },
+    { field: 'waterTemp', label: 'Temp', min: 0, max: 60, step: 1, unit: '°C' },
+  ],
+  pins: [
+    { id: 'vcc', label: 'VCC', type: PIN_TYPE.POWER, x: 14, y: 0, side: 'top' },
+    { id: 'gnd', label: 'GND', type: PIN_TYPE.GND, x: 36, y: 0, side: 'top' },
+    { id: 'aout', label: 'AOUT', type: PIN_TYPE.ANALOG, x: 58, y: 0, side: 'top' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const tds = Math.max(0, Math.min(1000, Number(inst.runtimeState?.tds ?? inst.props?.tds ?? 280)));
+    const wTemp = Number(inst.runtimeState?.waterTemp ?? inst.props?.waterTemp ?? 25);
+    const isRunning = !!(sim && sim.isRunning !== false);
+    const qualityCol = tds < 300 ? '#22c55e' : (tds < 600 ? '#fbbf24' : '#ef4444');
+    const qualityTxt = tds < 300 ? 'PURE' : (tds < 600 ? 'FAIR' : 'HARD');
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Top 3-pin header
+    const pinDefs = [{ label: 'VCC', x: 14 }, { label: 'GND', x: 36 }, { label: 'AO', x: 58 }];
+    pinDefs.forEach(p => {
+      ctx.fillStyle = '#cfd8dc'; ctx.fillRect(p.x - 1, 0, 2, 10);
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(p.x - 2, 9, 4, 3);
+    });
+
+    // Dark emerald/teal interface board
+    const pcbGrad = ctx.createLinearGradient(2, 12, 70, 56);
+    pcbGrad.addColorStop(0, '#0f3f3c');
+    pcbGrad.addColorStop(1, '#082524');
+    ctx.fillStyle = pcbGrad;
+    roundRect(ctx, 2, 12, 68, 44, 4);
+    ctx.fill();
+    ctx.strokeStyle = qualityCol;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = 'bold 4px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    pinDefs.forEach(p => ctx.fillText(p.label, p.x, 18));
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 5.5px "JetBrains Mono", sans-serif';
+    ctx.fillText('TDS METER', 36, 26);
+
+    // Telemetry window
+    ctx.fillStyle = '#050b14';
+    roundRect(ctx, 6, 29, 60, 22, 2.5);
+    ctx.fill();
+    ctx.fillStyle = isRunning ? qualityCol : '#94a3b8';
+    ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
+    ctx.fillText(`${Math.round(tds)} ppm`, 36, 40);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 5.5px "JetBrains Mono", monospace';
+    ctx.fillText(`${qualityTxt} · ${Math.round(wTemp)}°C`, 36, 48);
+
+    // Twin waterproof stainless probe rods
+    ctx.fillStyle = '#1e293b';
+    roundRect(ctx, 20, 56, 32, 12, 3);
+    ctx.fill();
+    ctx.fillStyle = '#cbd5e1';
+    roundRect(ctx, 25, 68, 5, 29, 2);
+    ctx.fill();
+    roundRect(ctx, 42, 68, 5, 29, 2);
+    ctx.fill();
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 78, 106);
+    ctx.restore();
+  }
+});
+
+/* ═══════════════════════ 2. Sound / Microphone Sensor (KY-037 / MAX4466) ═══════════════════════ */
+defComp({
+  id: 'sound_sensor',
+  name: 'Sound / Microphone Sensor (KY-037)',
+  category: 'Sensors',
+  icon: '🎙️',
+  desc: 'High-sensitivity condenser microphone module with analog audio envelope (A0) and threshold trigger (D0)',
+  width: 72,
+  height: 88,
+  defaultProps: { soundLevel: 320, threshold: 550 },
+  interactive: [
+    { field: 'soundLevel', label: 'Sound', min: 0, max: 1023, step: 10, unit: '' },
+    { field: 'threshold', label: 'Thresh', min: 50, max: 950, step: 25, unit: '' },
+  ],
+  pins: [
+    { id: 'A0', label: 'A0', type: PIN_TYPE.ANALOG, x: 10.5, y: 88, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 27.5, y: 88, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 44.5, y: 88, side: 'bottom' },
+    { id: 'D0', label: 'D0', type: PIN_TYPE.DIGITAL, x: 61.5, y: 88, side: 'bottom' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const soundLevel = Math.max(0, Math.min(1023, Number(inst.runtimeState?.soundLevel ?? inst.props?.soundLevel ?? 320)));
+    const threshold = Math.max(50, Math.min(950, Number(inst.runtimeState?.threshold ?? inst.props?.threshold ?? 550)));
+    const triggered = soundLevel > threshold;
+    const isRunning = !!(sim && sim.isRunning !== false);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Classic Red KY-037 PCB
+    const pcbGrad = ctx.createLinearGradient(2, 16, 70, 74);
+    pcbGrad.addColorStop(0, '#991b1b');
+    pcbGrad.addColorStop(1, '#450a0a');
+    ctx.fillStyle = pcbGrad;
+    roundRect(ctx, 2, 16, 68, 58, 4);
+    ctx.fill();
+    ctx.strokeStyle = triggered ? '#fbbf24' : '#dc2626';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Electret condenser mic capsule at top
+    ctx.fillStyle = '#cbd5e1';
+    roundRect(ctx, 24, 2, 24, 16, 3);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath(); ctx.arc(36, 9, 5, 0, Math.PI * 2); ctx.fill();
+
+    // Blue trimpot + LEDs
+    ctx.fillStyle = '#0284c7';
+    roundRect(ctx, 8, 22, 14, 14, 2);
+    ctx.fill();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath(); ctx.arc(15, 29, 4, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = isRunning ? '#22c55e' : '#14532d';
+    ctx.beginPath(); ctx.arc(54, 25, 2.3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = triggered ? '#fbbf24' : '#422006';
+    ctx.beginPath(); ctx.arc(62, 25, 2.3, 0, Math.PI * 2); ctx.fill();
+
+    // Sound level meter + dB estimate
+    const db = Math.round(35 + (soundLevel / 1023) * 65);
+    ctx.fillStyle = '#070b12';
+    roundRect(ctx, 6, 40, 60, 22, 2.5);
+    ctx.fill();
+
+    const fillW = Math.round((soundLevel / 1023) * 52);
+    ctx.fillStyle = triggered ? '#f97316' : '#38bdf8';
+    ctx.fillRect(10, 44, fillW, 4);
+
+    ctx.fillStyle = triggered ? '#fcd34d' : '#f1f5f9';
+    ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${db} dB (${Math.round(soundLevel)})`, 36, 58);
+
+    // Bottom 17px pitch header pins
+    const pinDefs = [{ label: 'A0', x: 10.5 }, { label: 'G', x: 27.5 }, { label: '+', x: 44.5 }, { label: 'D0', x: 61.5 }];
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(6, 72, 60, 3);
+    ctx.font = 'bold 4px "JetBrains Mono", monospace';
+    pinDefs.forEach(p => {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillText(p.label, p.x, 70);
+      ctx.fillStyle = '#cfd8dc';
+      ctx.fillRect(p.x - 1, 75, 2, 13);
+    });
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 78, 94);
+    ctx.restore();
+  }
+});
+
+/* ═══════════════════════ 3. TCS34725 RGB Color Sensor (I2C 0x29) ═══════════════════════ */
+defComp({
+  id: 'tcs34725',
+  name: 'TCS34725 RGB Color Sensor (I2C)',
+  category: 'Sensors',
+  icon: '🎨',
+  desc: 'Digital I2C (0x29) RGBC color & lux sensor with IR filter, warm white illuminator LED, and live color swatch',
+  width: 90,
+  height: 84,
+  defaultProps: { red: 210, green: 90, blue: 45, clear: 520, ledOn: 1 },
+  interactive: [
+    { field: 'red', label: 'Red', min: 0, max: 255, step: 5, unit: '' },
+    { field: 'green', label: 'Green', min: 0, max: 255, step: 5, unit: '' },
+    { field: 'blue', label: 'Blue', min: 0, max: 255, step: 5, unit: '' },
+    { field: 'ledOn', label: 'Illum LED', min: 0, max: 1, step: 1, unit: '' },
+  ],
+  pins: [
+    { id: 'VIN', label: 'VIN', type: PIN_TYPE.POWER, x: 11, y: 84, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 28, y: 84, side: 'bottom' },
+    { id: 'SCL', label: 'SCL', type: PIN_TYPE.DIGITAL, x: 45, y: 84, side: 'bottom' },
+    { id: 'SDA', label: 'SDA', type: PIN_TYPE.DIGITAL, x: 62, y: 84, side: 'bottom' },
+    { id: 'LED', label: 'LED', type: PIN_TYPE.DIGITAL, x: 79, y: 84, side: 'bottom' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const r = Math.max(0, Math.min(255, Math.round(Number(inst.runtimeState?.red ?? inst.props?.red ?? 210))));
+    const g = Math.max(0, Math.min(255, Math.round(Number(inst.runtimeState?.green ?? inst.props?.green ?? 90))));
+    const b = Math.max(0, Math.min(255, Math.round(Number(inst.runtimeState?.blue ?? inst.props?.blue ?? 45))));
+    const ledOn = Boolean(inst.runtimeState?.ledOn ?? inst.props?.ledOn ?? 1);
+    const isRunning = !!(sim && sim.isRunning !== false);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Classic purple/violet breakout PCB
+    const pcbGrad = ctx.createLinearGradient(0, 0, 90, 68);
+    pcbGrad.addColorStop(0, '#311b92');
+    pcbGrad.addColorStop(0.6, '#4527a0');
+    pcbGrad.addColorStop(1, '#1a237e');
+    ctx.fillStyle = pcbGrad;
+    roundRect(ctx, 2, 2, 86, 66, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#7c4dff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Mounting holes
+    [[7, 7], [83, 7]].forEach(([hx, hy]) => {
+      ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(hx, hy, 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 0.7; ctx.stroke();
+    });
+
+    // Optical RGB photodiode IC + Warm White Illuminator LED
+    ctx.fillStyle = '#0f172a';
+    roundRect(ctx, 22, 8, 22, 16, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 0.7; ctx.stroke();
+    // Tiny R/G/B/C sub-cells inside optical window
+    ctx.fillStyle = '#ef4444'; ctx.fillRect(25, 11, 4, 4);
+    ctx.fillStyle = '#22c55e'; ctx.fillRect(30, 11, 4, 4);
+    ctx.fillStyle = '#3b82f6'; ctx.fillRect(35, 11, 4, 4);
+    ctx.fillStyle = '#e2e8f0'; ctx.fillRect(25, 16, 14, 4);
+
+    // Warm white LED
+    if (isRunning && ledOn) {
+      ctx.save();
+      ctx.shadowColor = '#fff8dc';
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath(); ctx.arc(58, 16, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath(); ctx.arc(58, 16, 3.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Silkscreen & Live Color Sample Swatch
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 5.5px "JetBrains Mono", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('TCS34725 RGB', 45, 33);
+
+    ctx.fillStyle = '#070b12';
+    roundRect(ctx, 7, 36, 76, 20, 3);
+    ctx.fill();
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    roundRect(ctx, 10, 39, 14, 14, 2.5);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.6; ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 6.8px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`R:${r} G:${g}`, 28, 45);
+    ctx.fillText(`B:${b}`, 28, 53);
+
+    // Pins at 17px pitch
+    const pinDefs = [
+      { label: 'VIN', x: 11 }, { label: 'GND', x: 28 }, { label: 'SCL', x: 45 },
+      { label: 'SDA', x: 62 }, { label: 'LED', x: 79 },
+    ];
+    ctx.fillStyle = '#111827'; ctx.fillRect(5, 68, 80, 3);
+    ctx.font = 'bold 3.8px monospace'; ctx.textAlign = 'center';
+    pinDefs.forEach(p => {
+      ctx.fillStyle = '#f1f5f9'; ctx.fillText(p.label, p.x, 65.5);
+      ctx.fillStyle = '#cfd8dc'; ctx.fillRect(p.x - 1, 71, 2, 13);
+    });
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 96, 90);
+    ctx.restore();
+  }
+});
+
+/* ═══════════════════════ 4. Hall Effect Magnetic Sensor (A3144 / KY-003) ═══════════════════════ */
+defComp({
+  id: 'hall_sensor',
+  name: 'Hall Effect Magnetic Sensor',
+  category: 'Sensors',
+  icon: '🧲',
+  desc: 'A3144 / KY-003 digital magnetic proximity Hall-effect switch module with Gauss sensitivity threshold',
+  width: 70,
+  height: 84,
+  defaultProps: { gauss: 0, threshold: 120, magnet: 0 },
+  interactive: [
+    { field: 'magnet', label: 'Magnet', min: 0, max: 1, step: 1, unit: '' },
+    { field: 'gauss', label: 'Field', min: -500, max: 500, step: 25, unit: 'G' },
+    { field: 'threshold', label: 'Thresh', min: 50, max: 400, step: 25, unit: 'G' },
+  ],
+  pins: [
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 15, y: 84, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 35, y: 84, side: 'bottom' },
+    { id: 'DO', label: 'DO', type: PIN_TYPE.DIGITAL, x: 55, y: 84, side: 'bottom' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const gauss = Number(inst.runtimeState?.gauss ?? inst.props?.gauss ?? 0);
+    const threshold = Number(inst.runtimeState?.threshold ?? inst.props?.threshold ?? 120);
+    const magnetFlag = Boolean(inst.runtimeState?.magnet ?? inst.props?.magnet ?? 0);
+    const detected = magnetFlag || Math.abs(gauss) >= threshold;
+    const isRunning = !!(sim && sim.isRunning !== false);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Matte black KY-003 PCB
+    ctx.fillStyle = '#18181b';
+    roundRect(ctx, 4, 14, 62, 56, 4);
+    ctx.fill();
+    ctx.strokeStyle = detected ? '#38bdf8' : '#3f3f46';
+    ctx.lineWidth = detected ? 1.4 : 1;
+    ctx.stroke();
+
+    // TO-92 Hall sensor element sticking out top
+    ctx.fillStyle = '#71717a';
+    ctx.fillRect(26, 9, 2, 7);
+    ctx.fillRect(34, 9, 2, 7);
+    ctx.fillRect(42, 9, 2, 7);
+    ctx.fillStyle = '#09090b';
+    roundRect(ctx, 23, 2, 24, 9, 2);
+    ctx.fill();
+
+    // Animated magnetic field flux arcs when active
+    if (detected) {
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(35, 6, 12, Math.PI, 0); ctx.stroke();
+      ctx.beginPath(); ctx.arc(35, 6, 16, Math.PI, 0); ctx.stroke();
+    }
+
+    // Status LEDs
+    ctx.fillStyle = isRunning ? '#22c55e' : '#14532d';
+    ctx.beginPath(); ctx.arc(14, 24, 2.3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = detected ? '#38bdf8' : '#1e293b';
+    ctx.beginPath(); ctx.arc(56, 24, 2.5, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = '#e4e4e7';
+    ctx.font = 'bold 5.5px "JetBrains Mono", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('A3144 HALL', 35, 32);
+
+    ctx.fillStyle = '#09090b';
+    roundRect(ctx, 8, 37, 54, 19, 2.5);
+    ctx.fill();
+    ctx.fillStyle = detected ? '#38bdf8' : '#9ca3af';
+    ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
+    ctx.fillText(detected ? 'MAGNET!' : `${Math.round(gauss)} G`, 35, 49.5);
+
+    // Pins
+    const pinDefs = [{ label: '−', x: 15 }, { label: '+', x: 35 }, { label: 'S', x: 55 }];
+    ctx.fillStyle = '#09090b'; ctx.fillRect(10, 68, 50, 3);
+    ctx.font = 'bold 4.5px monospace';
+    pinDefs.forEach(p => {
+      ctx.fillStyle = '#e2e8f0'; ctx.fillText(p.label, p.x, 65.5);
+      ctx.fillStyle = '#cfd8dc'; ctx.fillRect(p.x - 1, 71, 2, 13);
+    });
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 76, 90);
+    ctx.restore();
+  }
+});
+
+/* ═══════════════════════ 5. Capacitive Touch Sensor (TTP223) ═══════════════════════ */
+defComp({
+  id: 'ttp223_touch',
+  name: 'Capacitive Touch Sensor (TTP223)',
+  category: 'Sensors',
+  icon: '👆',
+  desc: 'TTP223 capacitive finger-touch pad module — click pad or toggle slider with momentary/latch modes',
+  width: 70,
+  height: 84,
+  defaultProps: { touched: 0, latchMode: 0 },
+  interactive: [
+    { field: 'touched', label: 'Touch', min: 0, max: 1, step: 1, unit: '' },
+    { field: 'latchMode', label: 'Latch', min: 0, max: 1, step: 1, unit: '' },
+  ],
+  pins: [
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 15, y: 84, side: 'bottom' },
+    { id: 'SIG', label: 'I/O', type: PIN_TYPE.DIGITAL, x: 35, y: 84, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 55, y: 84, side: 'bottom' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const touched = Boolean(inst.runtimeState?.touched ?? inst.props?.touched ?? 0);
+    const latch = Boolean(inst.runtimeState?.latchMode ?? inst.props?.latchMode ?? 0);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Classic Red/Blue TTP223 PCB
+    const pcbGrad = ctx.createLinearGradient(4, 4, 66, 70);
+    pcbGrad.addColorStop(0, '#b91c1c');
+    pcbGrad.addColorStop(1, '#7f1d1d');
+    ctx.fillStyle = pcbGrad;
+    roundRect(ctx, 4, 4, 62, 66, 4);
+    ctx.fill();
+    ctx.strokeStyle = touched ? '#38bdf8' : '#ef4444';
+    ctx.lineWidth = touched ? 1.5 : 1;
+    ctx.stroke();
+
+    // Touch indicator LED
+    if (touched) {
+      ctx.save();
+      ctx.shadowColor = '#ef4444';
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#ff8a80';
+      ctx.beginPath(); ctx.arc(57, 12, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#450a0a';
+      ctx.beginPath(); ctx.arc(57, 12, 2.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Concentric capacitive touch bullseye pad
+    ctx.fillStyle = touched ? 'rgba(56, 189, 248, 0.25)' : 'rgba(255,255,255,0.08)';
+    ctx.beginPath(); ctx.arc(35, 32, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = touched ? '#38bdf8' : '#fca5a5';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(35, 32, 16, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(35, 32, 10, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(35, 32, 4, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 5.5px "JetBrains Mono", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(touched ? 'TOUCHED' : (latch ? 'TTP223 (LATCH)' : 'TTP223 TOUCH'), 35, 58);
+
+    // Pins
+    const pinDefs = [{ label: 'VCC', x: 15 }, { label: 'I/O', x: 35 }, { label: 'GND', x: 55 }];
+    ctx.fillStyle = '#111827'; ctx.fillRect(10, 68, 50, 3);
+    ctx.font = 'bold 4px monospace';
+    pinDefs.forEach(p => {
+      ctx.fillStyle = '#f1f5f9'; ctx.fillText(p.label, p.x, 65.5);
+      ctx.fillStyle = '#cfd8dc'; ctx.fillRect(p.x - 1, 71, 2, 13);
+    });
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 76, 90);
+    ctx.restore();
+  }
+});
+
+/* ═══════════════════════ 6. ACS712 Hall Current Sensor (5A / 20A / 30A) ═══════════════════════ */
+defComp({
+  id: 'acs712',
+  name: 'ACS712 Hall Current Sensor',
+  category: 'Sensors',
+  icon: '⚡',
+  desc: 'Bi-directional Hall-effect series current sensor (5A / 20A / 30A) outputting 2.5V zero-midpoint proportional voltage on OUT',
+  width: 82,
+  height: 90,
+  defaultProps: { rangeAmps: 5, currentA: 0, sensitivityMvA: 185 },
+  interactive: [
+    { field: 'currentA', label: 'Current', min: -30, max: 30, step: 0.1, unit: 'A' },
+  ],
+  properties: [
+    { key: 'rangeAmps', label: 'Model Rating (5 / 20 / 30 A)', type: 'select', options: ['5', '20', '30'] },
+    { key: 'currentA', label: 'Override Test Current (A)', type: 'number', min: -30, max: 30, step: 0.1 },
+  ],
+  pins: [
+    { id: 'IP+', label: 'IP+', type: PIN_TYPE.SIGNAL, x: 24, y: 0, side: 'top' },
+    { id: 'IP-', label: 'IP-', type: PIN_TYPE.SIGNAL, x: 58, y: 0, side: 'top' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 19, y: 90, side: 'bottom' },
+    { id: 'OUT', label: 'OUT', type: PIN_TYPE.ANALOG, x: 41, y: 90, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 63, y: 90, side: 'bottom' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const range = Number(inst.props?.rangeAmps || 5);
+    const rs = inst.runtimeState || {};
+    const amps = rs.measuredCurrentA !== undefined
+      ? Number(rs.measuredCurrentA)
+      : Number(rs.currentA ?? inst.props?.currentA ?? 0);
+    const sens = range === 30 ? 0.066 : (range === 20 ? 0.100 : 0.185);
+    const vOut = Math.max(0, Math.min(5.0, 2.5 + amps * sens));
+    const active = Math.abs(amps) > 0.02;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Classic Sky-Blue ACS712 PCB
+    const pcbGrad = ctx.createLinearGradient(2, 12, 80, 74);
+    pcbGrad.addColorStop(0, '#0369a1');
+    pcbGrad.addColorStop(1, '#0c4a6e');
+    ctx.fillStyle = pcbGrad;
+    roundRect(ctx, 2, 12, 78, 62, 4);
+    ctx.fill();
+    ctx.strokeStyle = active ? '#38bdf8' : '#0284c7';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Top 2-pin green heavy-current screw terminal (IP+ / IP-)
+    ctx.fillStyle = '#15803d';
+    roundRect(ctx, 14, 2, 54, 16, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#166534'; ctx.lineWidth = 0.8; ctx.stroke();
+    [24, 58].forEach(px => {
+      ctx.fillStyle = '#cfd8dc';
+      ctx.beginPath(); ctx.arc(px, 8, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#64748b'; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.moveTo(px - 2.5, 8); ctx.lineTo(px + 2.5, 8); ctx.stroke();
+    });
+
+    // SOIC-8 Hall IC chip
+    ctx.fillStyle = '#0f172a';
+    roundRect(ctx, 30, 24, 22, 12, 1.5);
+    ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 4.5px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`ACS712-${range}A`, 41, 21.5);
+
+    // Live readout
+    ctx.fillStyle = '#050b14';
+    roundRect(ctx, 7, 39, 68, 22, 2.5);
+    ctx.fill();
+    ctx.fillStyle = active ? '#facc15' : '#cbd5e1';
+    ctx.font = 'bold 8px "JetBrains Mono", monospace';
+    ctx.fillText(`${amps >= 0 ? '+' : ''}${amps.toFixed(2)} A`, 41, 49);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 6px "JetBrains Mono", monospace';
+    ctx.fillText(`OUT: ${vOut.toFixed(2)}V`, 41, 58);
+
+    // Bottom 3-pin header
+    const pinDefs = [{ label: 'VCC', x: 19 }, { label: 'OUT', x: 41 }, { label: 'GND', x: 63 }];
+    ctx.fillStyle = '#111827'; ctx.fillRect(12, 72, 58, 3);
+    ctx.font = 'bold 4px monospace';
+    pinDefs.forEach(p => {
+      ctx.fillStyle = '#f1f5f9'; ctx.fillText(p.label, p.x, 70);
+      ctx.fillStyle = '#cfd8dc'; ctx.fillRect(p.x - 1, 75, 2, 15);
+    });
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 88, 96);
+    ctx.restore();
+  }
+});
+
+/* ═══════════════════════ 7. SW-420 Vibration & Tilt Sensor ═══════════════════════ */
+defComp({
+  id: 'vibration_sensor',
+  name: 'SW-420 Vibration & Tilt Sensor',
+  category: 'Sensors',
+  icon: '📳',
+  desc: 'SW-420 normally-closed vibration/shock comparator module with adjustable trigger sensitivity on DO',
+  width: 70,
+  height: 84,
+  defaultProps: { vibration: 0, threshold: 40 },
+  interactive: [
+    { field: 'vibration', label: 'Shake', min: 0, max: 100, step: 5, unit: '%' },
+    { field: 'threshold', label: 'Thresh', min: 10, max: 95, step: 5, unit: '%' },
+  ],
+  pins: [
+    { id: 'DO', label: 'DO', type: PIN_TYPE.DIGITAL, x: 15, y: 84, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 35, y: 84, side: 'bottom' },
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 55, y: 84, side: 'bottom' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const vib = Math.max(0, Math.min(100, Number(inst.runtimeState?.vibration ?? inst.props?.vibration ?? 0)));
+    const thresh = Math.max(10, Math.min(95, Number(inst.runtimeState?.threshold ?? inst.props?.threshold ?? 40)));
+    const active = vib >= thresh;
+    const isRunning = !!(sim && sim.isRunning !== false);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Classic SW-420 Blue PCB
+    const pcbGrad = ctx.createLinearGradient(4, 10, 66, 70);
+    pcbGrad.addColorStop(0, '#1e40af');
+    pcbGrad.addColorStop(1, '#1e3a8a');
+    ctx.fillStyle = pcbGrad;
+    roundRect(ctx, 4, 12, 62, 58, 4);
+    ctx.fill();
+    ctx.strokeStyle = active ? '#f97316' : '#3b82f6';
+    ctx.lineWidth = active ? 1.5 : 1;
+    ctx.stroke();
+
+    // Vibration capsule at top
+    const jitter = active ? Math.sin(Date.now() * 0.05) * 1.5 : 0;
+    ctx.fillStyle = '#0f172a';
+    roundRect(ctx, 18 + jitter, 3, 34, 12, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Blue trimpot + LEDs
+    ctx.fillStyle = '#0284c7';
+    roundRect(ctx, 10, 20, 13, 13, 2);
+    ctx.fill();
+    ctx.fillStyle = isRunning ? '#22c55e' : '#14532d';
+    ctx.beginPath(); ctx.arc(54, 24, 2.3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = active ? '#ef4444' : '#450a0a';
+    ctx.beginPath(); ctx.arc(60, 24, 2.3, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 5.5px "JetBrains Mono", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SW-420 VIB', 35, 39);
+
+    ctx.fillStyle = '#070b12';
+    roundRect(ctx, 8, 43, 54, 17, 2.5);
+    ctx.fill();
+    ctx.fillStyle = active ? '#fb923c' : '#94a3b8';
+    ctx.font = 'bold 7px "JetBrains Mono", monospace';
+    ctx.fillText(active ? `SHAKE ${Math.round(vib)}%` : `IDLE ${Math.round(vib)}%`, 35, 54.5);
+
+    const pinDefs = [{ label: 'DO', x: 15 }, { label: 'GND', x: 35 }, { label: 'VCC', x: 55 }];
+    ctx.fillStyle = '#111827'; ctx.fillRect(10, 68, 50, 3);
+    ctx.font = 'bold 4px monospace';
+    pinDefs.forEach(p => {
+      ctx.fillStyle = '#f1f5f9'; ctx.fillText(p.label, p.x, 65.5);
+      ctx.fillStyle = '#cfd8dc'; ctx.fillRect(p.x - 1, 71, 2, 13);
+    });
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 76, 90);
+    ctx.restore();
+  }
+});
+
+/* ═══════════════════════ 8. 9-DOF IMU & Magnetometer (MPU-9250 / HMC5883L I2C) ═══════════════════════ */
+defComp({
+  id: 'mpu9250',
+  name: 'MPU-9250 9-DOF IMU & Compass',
+  category: 'Sensors',
+  icon: '🧭',
+  desc: '9-Axis I2C (0x68/0x0C) Accelerometer + Gyroscope + AK8963 Magnetometer compass heading sensor',
+  width: 90,
+  height: 88,
+  defaultProps: { heading: 45, accelX: 0, accelY: 0, accelZ: 9.81, gyroZ: 0 },
+  interactive: [
+    { field: 'heading', label: 'Heading', min: 0, max: 359, step: 5, unit: '°' },
+    { field: 'accelX', label: 'AccelX', min: -20, max: 20, step: 0.5, unit: 'm/s²' },
+    { field: 'accelY', label: 'AccelY', min: -20, max: 20, step: 0.5, unit: 'm/s²' },
+    { field: 'gyroZ', label: 'Yaw', min: -250, max: 250, step: 10, unit: '°/s' },
+  ],
+  pins: [
+    { id: 'VCC', label: 'VCC', type: PIN_TYPE.POWER, x: 11, y: 88, side: 'bottom' },
+    { id: 'GND', label: 'GND', type: PIN_TYPE.GND, x: 28, y: 88, side: 'bottom' },
+    { id: 'SCL', label: 'SCL', type: PIN_TYPE.DIGITAL, x: 45, y: 88, side: 'bottom' },
+    { id: 'SDA', label: 'SDA', type: PIN_TYPE.DIGITAL, x: 62, y: 88, side: 'bottom' },
+    { id: 'INT', label: 'INT', type: PIN_TYPE.DIGITAL, x: 79, y: 88, side: 'bottom' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const heading = ((Number(inst.runtimeState?.heading ?? inst.props?.heading ?? 45) % 360) + 360) % 360;
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const dirLabel = dirs[Math.round(heading / 45) % 8];
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    const pcbGrad = ctx.createLinearGradient(0, 0, 90, 72);
+    pcbGrad.addColorStop(0, '#0f172a');
+    pcbGrad.addColorStop(1, '#1e3a8a');
+    ctx.fillStyle = pcbGrad;
+    roundRect(ctx, 2, 2, 86, 70, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Live Compass Dial on left
+    ctx.fillStyle = '#050b14';
+    ctx.beginPath(); ctx.arc(25, 29, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.save();
+    ctx.translate(25, 29);
+    ctx.rotate((heading * Math.PI) / 180);
+    // North Red tip
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath(); ctx.moveTo(0, -13); ctx.lineTo(-3.5, 0); ctx.lineTo(3.5, 0); ctx.closePath(); ctx.fill();
+    // South Silver tail
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath(); ctx.moveTo(0, 13); ctx.lineTo(-3.5, 0); ctx.lineTo(3.5, 0); ctx.closePath(); ctx.fill();
+    ctx.restore();
+
+    // Right-side IMU readout
+    ctx.fillStyle = '#7dd3fc';
+    ctx.font = 'bold 5.5px "JetBrains Mono", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('MPU-9250', 47, 15);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 4.8px "JetBrains Mono", monospace';
+    ctx.fillText('9-DOF IMU', 47, 23);
+
+    ctx.fillStyle = '#050b14';
+    roundRect(ctx, 46, 27, 38, 22, 2.5);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 8px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${Math.round(heading)}°`, 65, 37);
+    ctx.fillStyle = '#4ade80';
+    ctx.font = 'bold 6px "JetBrains Mono", monospace';
+    ctx.fillText(dirLabel, 65, 46);
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 4.5px "JetBrains Mono", monospace';
+    ctx.fillText('MAG + ACC + GYR', 45, 58);
+
+    const pinDefs = [
+      { label: 'VCC', x: 11 }, { label: 'GND', x: 28 }, { label: 'SCL', x: 45 },
+      { label: 'SDA', x: 62 }, { label: 'INT', x: 79 },
+    ];
+    ctx.fillStyle = '#111827'; ctx.fillRect(5, 71, 80, 3);
+    ctx.font = 'bold 3.8px monospace';
+    pinDefs.forEach(p => {
+      ctx.fillStyle = '#f1f5f9'; ctx.fillText(p.label, p.x, 68.5);
+      ctx.fillStyle = '#cfd8dc'; ctx.fillRect(p.x - 1, 74, 2, 14);
+    });
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 96, 94);
+    ctx.restore();
+  }
 });

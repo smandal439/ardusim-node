@@ -134,6 +134,71 @@ function classifyICTags(type, pins) {
 }
 window.classifyICTags = classifyICTags;
 
+const _BOARD_TYPES_SET = new Set([
+  'arduino_uno', 'arduino_nano', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3',
+  'esp32_cam', 'lpc2148', 'stm32f746_disco', 'pico2w', 'teensy41', 'intel_8085',
+  'intel_8051', 'industrial_plc'
+]);
+
+const _EDGE_TRIGGERED_IC_TYPES = new Set([
+  'ic_74hc595', 'ic_74hc74', 'ic_74hc165', 'ic_74hc193',
+  'ic_74hc164', 'ic_74hc4017', 'ic_74hc76',
+  'hx711', 'max6675', 'sd_card', 'u8g2_oled', 'tft_display'
+]);
+
+const _WRITE_DIGITAL_IC_OUT = {
+  ic_555: ['OUT'],
+  ic_74hc00: ['Y1', 'Y2', 'Y3', 'Y4'],
+  ic_74hc04: ['Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6'],
+  ic_74hc08: ['Y1', 'Y2', 'Y3', 'Y4'],
+  ic_74hc32: ['Y1', 'Y2', 'Y3', 'Y4'],
+  ic_74hc595: ['QA', 'QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH', 'QHn'],
+  ic_74hc138: ['Y0', 'Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y7'],
+  ic_74hc245: ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8'],
+  ic_74hc74: ['Q1', 'Q1n', 'Q2', 'Q2n'],
+  ic_74hc165: ['Q7', 'Q7n'],
+  ic_74hc193: ['Q0', 'Q1', 'Q2', 'Q3', 'TCU', 'TCD'],
+  ic_74hc47: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+  ic_74hc148: ['A0', 'A1', 'A2', 'GS', 'EO'],
+  ic_74hc02: ['Y1', 'Y2', 'Y3', 'Y4'],
+  ic_74hc86: ['Y1', 'Y2', 'Y3', 'Y4'],
+  ic_74hc139: ['Y0_1', 'Y1_1', 'Y2_1', 'Y3_1', 'Y0_2', 'Y1_2', 'Y2_2', 'Y3_2'],
+  ic_74hc153: ['Y1', 'Y2'],
+  ic_74hc164: ['Q0', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7'],
+  ic_74hc4017: ['Q0', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8', 'Q9', 'Q59'],
+  lm741: ['OUT'],
+  lm358: ['1OUT', '2OUT'],
+  lm393: ['1OUT', '2OUT'],
+  lm324: ['1OUT', '2OUT', '3OUT', '4OUT'],
+  cd4066: ['SIG1B', 'SIG2B', 'SIG3B', 'SIG4B'],
+  ic_74hc14: ['Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6'],
+  ic_74hc283: ['S1', 'S2', 'S3', 'S4', 'C4'],
+  ic_74hc85: ['QA_GT_B', 'QA_EQ_B', 'QA_LT_B'],
+  ic_74hc151: ['Y', 'W'],
+  ic_74hc76: ['1Q', '1Qn', '2Q', '2Qn'],
+  ic_8255: ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7',
+            'PA0','PA1','PA2','PA3','PA4','PA5','PA6','PA7',
+            'PB0','PB1','PB2','PB3','PB4','PB5','PB6','PB7',
+            'PC0','PC1','PC2','PC3','PC4','PC5','PC6','PC7'],
+  ic_dac0808: ['IOUT'],
+  ic_adc0804: ['DB0', 'DB1', 'DB2', 'DB3', 'DB4', 'DB5', 'DB6', 'DB7', 'INTR'],
+  ic_mcp3008: ['DOUT'],
+  ic_mcp4725: ['VOUT'],
+};
+
+const AUTO_WIRE_SIGNAL_PALETTE = [
+  '#29b6f6', // Sky Blue
+  '#4ade80', // Emerald Green
+  '#fbbf24', // Amber Gold
+  '#fb923c', // Tangerine Orange
+  '#c084fc', // Lavender Purple
+  '#f472b6', // Rose Pink
+  '#2dd4bf', // Mint Teal
+  '#a3e635', // Lime Green
+  '#60a5fa', // Cobalt Blue
+  '#facc15', // Vivid Yellow
+];
+
 class CircuitCanvas {
   constructor(canvasEl, wrapperEl) {
     this.canvas = canvasEl;
@@ -147,6 +212,8 @@ class CircuitCanvas {
     this.selected = null;
     this.selectedPin = null; // { inst, pin } for canvas keyboard navigation
     this.selectedWire = null;
+    this.hoveredWire = null;
+    this.hoveredPin = null;
     this.selectedAnnotation = null;
     this.selectedComponentLabel = null;
     this.wireJumpArcs = true; // CAD-style bridge arcs for crossing orthogonal wires
@@ -213,14 +280,20 @@ class CircuitCanvas {
 
     /* Animated Current / Signal Flow (Phase 3) */
     this.animatedCurrentFlow = false;
+    this.heatmapMode = false;
+    this._thermalProfile = null;
+    this.ercReport = null;
+    this.showErcMarkers = false;
+    this._ercFocusedItem = null;
 
     /* Wireless RF / Network propagation ripples & mesh topology */
     this._wirelessPulses = [];
     this._flyingPackets = [];
-    this.showNetworkTopology = true;
+    this.showNetworkTopology = false;
 
     /* Performance caching flags */
     this._graphDirty = true;
+    this._wireLookupDirty = true;
     this._wireCrossingsCache = null;
     this._minimapDirty = true;
     this._lastMinimapRender = 0;
@@ -234,6 +307,7 @@ class CircuitCanvas {
   }
 
   _invalidateWirePaths() {
+    this._wireLookupDirty = true;
     this._wireCrossingsCache = null;
     this._minimapDirty = true;
     if (this.wires) {
@@ -279,8 +353,9 @@ class CircuitCanvas {
 
     // Refresh active simulation states for live glowing & component updates
     const sim = window.ArduinoSim;
-    if (sim && sim.isRunning && sim.pinStates) {
-      this.updateSimState(sim.pinStates);
+    const sim2 = (window.App && window.App.sim2) || window.ArduinoSim2 || null;
+    if ((sim && sim.isRunning && sim.pinStates) || (sim2 && sim2.isRunning && sim2.pinStates)) {
+      this.updateSimState((sim && sim.pinStates) || {});
     } else if (this._hasStandalonePower) {
       // Without a running sketch, update components that provide their own
       // voltage (bench power supply, MB102, power_5v, function generator, etc.)
@@ -308,17 +383,34 @@ class CircuitCanvas {
     ctx.scale(zoom, zoom);
 
     this._drawGrid(ctx);
+    if (this.heatmapMode) this._drawHeatmapComponentAuras(ctx);
+    this._drawCircuitLayers(ctx, true);
     this._drawLvlTags(ctx);
-    this._drawWires(ctx);
-    this._drawComponents(ctx);
     try { this._drawInteractives(ctx); } catch (_e) { /* guard interactive rendering */ }
     this._drawOverlays(ctx);
+    if (this.mode === 'marquee' && this._marquee) {
+      ctx.save();
+      const mx = Math.min(this._marquee.x1, this._marquee.x2);
+      const my = Math.min(this._marquee.y1, this._marquee.y2);
+      const mw = Math.abs(this._marquee.x2 - this._marquee.x1);
+      const mh = Math.abs(this._marquee.y2 - this._marquee.y1);
+      ctx.fillStyle = 'rgba(0, 229, 255, 0.1)';
+      ctx.strokeStyle = '#00e5ff';
+      ctx.lineWidth = 1.5 / this.zoom;
+      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([4 / this.zoom, 3 / this.zoom]);
+      ctx.fillRect(mx, my, mw, mh);
+      ctx.strokeRect(mx, my, mw, mh);
+      ctx.restore();
+    }
+    if (this.heatmapMode) this._drawThermalHeatmapBadges(ctx);
+    if (this.showErcMarkers && this.ercReport?.issues?.length) this._drawERCMarkers(ctx);
     this._drawNetworkTopology(ctx);
     this._drawWirelessPulses(ctx);
     this._drawFlyingPackets(ctx);
     this._drawPinHighlight(ctx);
 
     ctx.restore();
+    if (this.heatmapMode) this._drawHeatmapLegend(ctx);
     this._renderMinimap();
     this._rafId = requestAnimationFrame(() => this._render());
   }
@@ -371,11 +463,11 @@ class CircuitCanvas {
 
   _getSimForInst(inst) {
     const sim1 = window.ArduinoSim;
-    const sim2 = window.App && window.App.sim2;
+    const sim2 = (window.App && window.App.sim2) || window.ArduinoSim2 || null;
     if (!sim2) return sim1;
     const boards = this.getAllBoardInsts();
     if (boards.length < 2) return sim1;
-    const boardTypes = ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'];
+    const boardTypes = ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'esp32_cam', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'];
     if (boardTypes.includes(inst.type)) {
       const idx = boards.indexOf(inst);
       return idx === 1 ? sim2 : sim1;
@@ -393,7 +485,21 @@ class CircuitCanvas {
     return sim1;
   }
 
-  _drawComponents(ctx) {
+  _isBreadboardType(type) {
+    return type === 'breadboard' || type === 'breadboard_small';
+  }
+
+  _drawCircuitLayers(ctx, includeGhost = false) {
+    // Layer 1: Breadboards form the carrier baseplate beneath mounted parts & jumpers
+    this._drawComponents(ctx, (inst) => this._isBreadboardType(inst.type), false);
+    // Layer 2: Boards, ICs, sensors, actuators, and passives (plus pin headers)
+    this._drawComponents(ctx, (inst) => !this._isBreadboardType(inst.type), includeGhost);
+    // Layer 3: Wires always render ON TOP of breadboards and component bodies
+    // so every jumper across a breadboard or component pin remains visible
+    this._drawWires(ctx);
+  }
+
+  _drawComponents(ctx, filterFn = null, includeGhost = true) {
     const { COMPONENT_DEFS, getComponentClass } = window.ArduinoComponents;
     const sim1 = window.ArduinoSim;
     const sim2 = window.App && window.App.sim2;
@@ -438,6 +544,7 @@ class CircuitCanvas {
     }
 
     for (const inst of this.components) {
+      if (filterFn && !filterFn(inst)) continue;
       const def = COMPONENT_DEFS[inst.type];
       if (!def) continue;
 
@@ -475,7 +582,7 @@ class CircuitCanvas {
     }
 
     // Draw placing ghost
-    if (this.mode === 'placing' && this.placingMouse && this.placingType) {
+    if (includeGhost && this.mode === 'placing' && this.placingMouse && this.placingType) {
       const def = COMPONENT_DEFS[this.placingType];
       if (def) {
         const rawX = this._snap(this.placingMouse.x - def.width / 2);
@@ -493,6 +600,13 @@ class CircuitCanvas {
 
   _drawPins(ctx, inst, def, instSim, wiredPins) {
     const sim = instSim || this._getSimForInst(inst);
+    const isBreadboard = this._isBreadboardType(inst.type);
+    const activeWire = this.selectedWire || this.hoveredWire;
+    const hoveredBbGroup = (isBreadboard && this.hoveredPin && this.hoveredPin.inst?.id === inst.id && this.engine?._breadboardGroup)
+      ? this.engine._breadboardGroup(this.hoveredPin.pin.id)
+      : (isBreadboard && this.wiringFrom && this.wiringFrom.inst?.id === inst.id && this.engine?._breadboardGroup)
+        ? this.engine._breadboardGroup(this.wiringFrom.pin.id)
+        : null;
 
     for (const pin of def.pins) {
       const wx = inst.x + pin.x;
@@ -507,6 +621,25 @@ class CircuitCanvas {
           (w.to.instId === inst.id && w.to.pinId === pin.id)
         ));
 
+      // Wiring / hover highlight
+      const isWiringFrom = this.wiringFrom && this.wiringFrom.inst.id === inst.id && this.wiringFrom.pin.id === pin.id;
+      const isWiringTarget = this.mode === 'wiring';
+      const isHoveredPin = this.hoveredPin && this.hoveredPin.inst?.id === inst.id && this.hoveredPin.pin?.id === pin.id;
+      const isActiveWireEnd = activeWire && (
+        (activeWire.from?.instId === inst.id && activeWire.from?.pinId === pin.id) ||
+        (activeWire.to?.instId === inst.id && activeWire.to?.pinId === pin.id)
+      );
+      const isSelectedPin = this.selectedPin && this.selectedPin.inst.id === inst.id && this.selectedPin.pin.id === pin.id;
+      const sameHoveredBbGroup = Boolean(
+        hoveredBbGroup && !isHoveredPin && this.engine?._breadboardGroup &&
+        this.engine._breadboardGroup(pin.id) === hoveredBbGroup
+      );
+
+      // For breadboards, keep unused tie holes crisp (do not paint opaque grey dots over all 400 holes)
+      if (isBreadboard && !isWired && !isWiringFrom && !isHoveredPin && !isSelectedPin && !isActiveWireEnd && !sameHoveredBbGroup) {
+        continue;
+      }
+
       // Get pin state
       const pinKey = `pin_${this._pinToNumber(pin.id)}`;
       const val = (sim && sim.isRunning) ? (sim.pinStates[pinKey] || 0) : 0;
@@ -519,21 +652,48 @@ class CircuitCanvas {
       else if (pin.type === 'analog') pinColor = '#e8c840';
       else pinColor = val > 0 ? '#ff5555' : '#3388cc';
 
-      // Wiring highlight
-      const isWiringFrom = this.wiringFrom && this.wiringFrom.inst.id === inst.id && this.wiringFrom.pin.id === pin.id;
-      const isWiringTarget = this.mode === 'wiring';
+      // Draw pin or breadboard tie highlight
+      if (isBreadboard) {
+        ctx.beginPath();
+        ctx.arc(wx, wy, (isHoveredPin || isWiringFrom || isActiveWireEnd) ? 5.2 : 4.2, 0, Math.PI * 2);
+        if (isWiringFrom || isHoveredPin || isActiveWireEnd) {
+          ctx.fillStyle = 'rgba(0, 229, 255, 0.35)';
+          ctx.fill();
+          ctx.strokeStyle = '#00e5ff';
+          ctx.lineWidth = 1.6 / this.zoom;
+          ctx.stroke();
+        } else if (sameHoveredBbGroup) {
+          ctx.fillStyle = 'rgba(0, 230, 118, 0.22)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(0, 230, 118, 0.8)';
+          ctx.lineWidth = 1.2 / this.zoom;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = isSocketed ? '#00e676' : pinColor;
+          ctx.fill();
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.2 / this.zoom;
+          ctx.stroke();
+        }
+      } else {
+        ctx.beginPath();
+        ctx.arc(wx, wy, isWired ? 5 : 4, 0, Math.PI * 2);
+        ctx.fillStyle = isWiringFrom ? '#00e5ff' : (isSocketed ? '#00e676' : (isWired ? pinColor : '#3a3a3a'));
+        ctx.fill();
+        ctx.strokeStyle = isWiringTarget ? 'rgba(0,229,255,0.5)' : (isSocketed ? '#00c853' : (isWired ? pinColor : '#555'));
+        ctx.lineWidth = 1.5 / this.zoom;
+        ctx.stroke();
 
-      // Draw pin
-      ctx.beginPath();
-      ctx.arc(wx, wy, isWired ? 5 : 4, 0, Math.PI * 2);
-      ctx.fillStyle = isWiringFrom ? '#00e5ff' : (isSocketed ? '#00e676' : (isWired ? pinColor : '#3a3a3a'));
-      ctx.fill();
-      ctx.strokeStyle = isWiringTarget ? 'rgba(0,229,255,0.5)' : (isSocketed ? '#00c853' : (isWired ? pinColor : '#555'));
-      ctx.lineWidth = 1.5 / this.zoom;
-      ctx.stroke();
+        if (isHoveredPin || isActiveWireEnd) {
+          ctx.beginPath();
+          ctx.arc(wx, wy, 7.5 / Math.max(0.75, this.zoom), 0, Math.PI * 2);
+          ctx.strokeStyle = '#00e5ff';
+          ctx.lineWidth = 1.8 / this.zoom;
+          ctx.stroke();
+        }
+      }
 
       // Selected Pin highlight (Canvas Keyboard Navigation)
-      const isSelectedPin = this.selectedPin && this.selectedPin.inst.id === inst.id && this.selectedPin.pin.id === pin.id;
       if (isSelectedPin) {
         ctx.save();
         ctx.beginPath();
@@ -582,7 +742,7 @@ class CircuitCanvas {
       }
 
       // Pin label (only when zoomed in enough) — boards have baked-in labels
-      const isBoard = inst.type === 'arduino_uno' || inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3' || inst.type === 'arduino_nano' || inst.type === 'stm32f746_disco' || inst.type === 'lpc2148' || inst.type === 'pico2w' || inst.type === 'teensy41' || inst.type === 'intel_8085' || inst.type === 'intel_8051' || inst.type === 'industrial_plc';
+      const isBoard = inst.type === 'arduino_uno' || inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3' || inst.type === 'esp32_cam' || inst.type === 'arduino_nano' || inst.type === 'stm32f746_disco' || inst.type === 'lpc2148' || inst.type === 'pico2w' || inst.type === 'teensy41' || inst.type === 'intel_8085' || inst.type === 'intel_8051' || inst.type === 'industrial_plc';
       if (this.zoom >= 1 && !isBoard && !def.hidePinLabels) {
         ctx.fillStyle = '#888';
         ctx.font = `${8 / this.zoom}px Inter, sans-serif`;
@@ -615,6 +775,8 @@ class CircuitCanvas {
   _getPinExitDir(instId, pinId) {
     const inst = this.components.find(c => c.id === instId);
     if (!inst) return { x: 0, y: 1 };
+    // Breadboard sockets are interior surface tie-holes: enter/exit cleanly without a 24px overshoot stub
+    if (this._isBreadboardType(inst.type)) return { x: 0, y: 0 };
     const def = window.ArduinoComponents && window.ArduinoComponents.COMPONENT_DEFS[inst.type];
     if (!def) return { x: 0, y: 1 };
     const pin = def.pins.find(p => p.id === pinId);
@@ -631,10 +793,13 @@ class CircuitCanvas {
     return d;
   }
 
-  _componentRects() {
+  _componentRects(ignoreInstIds = null) {
     const defs = window.ArduinoComponents && window.ArduinoComponents.COMPONENT_DEFS;
     const rects = [];
     for (const c of this.components) {
+      if (ignoreInstIds && ignoreInstIds.has(c.id)) continue;
+      // Do not route wires miles around a breadboard baseplate when wires plug onto it
+      if (this._isBreadboardType(c.type)) continue;
       const def = defs && defs[c.type];
       if (!def) continue;
       rects.push({ x: c.x - 6, y: c.y - 6, w: (def.width || 40) + 12, h: (def.height || 40) + 12 });
@@ -662,15 +827,17 @@ class CircuitCanvas {
     return tmin <= tmax;
   }
 
-  _scorePath(pts) {
-    const rects = this._componentRects();
+  _scorePath(pts, ignoreInstIds = null) {
+    const rects = this._componentRects(ignoreInstIds);
     let penalty = 0, len = 0;
-    // Score from index 1..len-1 — excludes the pin←stub end segments
-    for (let i = 1; i < pts.length - 1; i++) {
+    // Exclude stub segments only when real directional stubs exist
+    for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1];
       len += Math.hypot(b.x - a.x, b.y - a.y);
-      for (const r of rects) {
-        if (this._segHitsRect(a.x, a.y, b.x, b.y, r)) penalty++;
+      if (i > 0 && i < pts.length - 2) {
+        for (const r of rects) {
+          if (this._segHitsRect(a.x, a.y, b.x, b.y, r)) penalty++;
+        }
       }
     }
     // Penalize wire-to-wire crossings using cached segments (no recursion)
@@ -734,11 +901,13 @@ class CircuitCanvas {
   }
 
   // Build an orthogonal polyline from pin1 (p1, exiting along d1) to pin2 (p2, exiting d2).
-  _routePath(p1, d1, p2, d2, hint) {
+  _routePath(p1, d1, p2, d2, hint, ignoreInstIds = null) {
     this._buildWireSegCache();
     const STUB = 24;
-    const s1 = { x: p1.x + d1.x * STUB, y: p1.y + d1.y * STUB };
-    const s2 = d2 && (d2.x || d2.y) ? { x: p2.x + d2.x * STUB, y: p2.y + d2.y * STUB } : { x: p2.x, y: p2.y };
+    const hasD1 = Boolean(d1 && (d1.x || d1.y));
+    const hasD2 = Boolean(d2 && (d2.x || d2.y));
+    const s1 = hasD1 ? { x: p1.x + d1.x * STUB, y: p1.y + d1.y * STUB } : { x: p1.x, y: p1.y };
+    const s2 = hasD2 ? { x: p2.x + d2.x * STUB, y: p2.y + d2.y * STUB } : { x: p2.x, y: p2.y };
     const a = s1, b = s2;
 
     const candidates = [];
@@ -764,7 +933,7 @@ class CircuitCanvas {
     // Pick the best candidate: least body crossings, then fewest bends, then shortest
     let best = null, bestScore = null;
     for (const cand of candidates) {
-      const sc = this._scorePath(cand);
+      const sc = this._scorePath(cand, ignoreInstIds);
       if (!bestScore ||
         sc.penalty < bestScore.penalty ||
         (sc.penalty === bestScore.penalty && sc.bends < bestScore.bends) ||
@@ -773,7 +942,8 @@ class CircuitCanvas {
         bestScore = sc;
       }
     }
-    return [p1, ...(best || [a, b]), p2];
+    const core = best || [a, b];
+    return [...(hasD1 ? [p1] : []), ...core, ...(hasD2 ? [p2] : [])];
   }
 
   _wirePath(wire) {
@@ -795,7 +965,8 @@ class CircuitCanvas {
       const d2 = this._getPinExitDir(wire.to.instId, wire.to.pinId);
       const off = this._wireOffsets && this._wireOffsets[wire.id];
       const hint = off && Number.isFinite(off.hx) ? { x: off.hx, y: off.hy } : null;
-      pathData = { type: 'orthogonal', pts: this._routePath(p1, d1, p2, d2, hint) };
+      const ignoreInstIds = new Set([wire.from.instId, wire.to.instId]);
+      pathData = { type: 'orthogonal', pts: this._routePath(p1, d1, p2, d2, hint, ignoreInstIds) };
     }
     wire._cachedPath = pathData;
     return pathData;
@@ -835,7 +1006,7 @@ class CircuitCanvas {
   }
 
   _drawWires(ctx) {
-    const sim = window.ArduinoSim;
+    let fallbackSignalIdx = 0;
 
     for (const wire of this.wires) {
       const p1 = this._getPinWorldPos(wire.from.instId, wire.from.pinId);
@@ -843,42 +1014,44 @@ class CircuitCanvas {
       if (!p1 || !p2) continue;
 
       const isSelected = this.selectedWire && this.selectedWire.id === wire.id;
+      const isHovered = !isSelected && this.hoveredWire && this.hoveredWire.id === wire.id;
 
-      // Determine color: custom color takes priority, then dynamic sim state
+      // Determine color: explicit/assigned color takes priority, otherwise deterministic semantic/colorful auto-color
       let color;
       if (wire.color) {
         color = wire.color;
       } else {
-        const pinKey = this._getPinKey(wire.from.instId, wire.from.pinId);
-        const val = sim?.isRunning ? (sim.pinStates[pinKey] || 0) : 0;
-        const pinType = this._getPinType(wire.from.instId, wire.from.pinId);
-        if (pinType === 'gnd') color = '#444';
-        else if (pinType === 'power') color = '#994444';
-        else if (val > 1 && val <= 255) color = `rgba(247,201,72,${0.6 + val / 255 * 0.4})`;
-        else color = val > 0 ? '#cc3333' : '#2266aa';
+        color = this._getSemanticWireColor(wire.from.instId, wire.from.pinId, wire.to.instId, wire.to.pinId);
+        if (!color) {
+          color = AUTO_WIRE_SIGNAL_PALETTE[fallbackSignalIdx % AUTO_WIRE_SIGNAL_PALETTE.length];
+          fallbackSignalIdx++;
+        }
       }
 
       const pathData = this._wirePath(wire);
-      if (pathData) this._drawWire(ctx, pathData, color, isSelected, wire);
+      if (pathData) this._drawWire(ctx, pathData, color, isSelected, wire, isHovered);
     }
 
     // Active wire preview (always orthogonal during wiring)
     if (this.mode === 'wiring' && this.wiringFrom && this.wireMouse) {
+      const fromInstId = this.wiringFrom.inst?.id || this.wiringFrom.instId;
+      const fromPinId = this.wiringFrom.pin?.id || this.wiringFrom.pinId;
       const p1 = { x: this.wiringFrom.wx, y: this.wiringFrom.wy };
-      const d1 = this._getPinExitDir(this.wiringFrom.instId, this.wiringFrom.pinId);
+      const d1 = this._getPinExitDir(fromInstId, fromPinId);
       const pts = this._routePath(p1, d1, this.wireMouse, null, this.wireMouse);
-      this._drawWire(ctx, { type: 'orthogonal', pts }, '#00e5ff', true, null);
+      const previewColor = this._pickAutoWireColor(fromInstId, fromPinId, null, null);
+      this._drawWire(ctx, { type: 'orthogonal', pts }, previewColor, true, null, false);
     }
   }
 
-  _drawWire(ctx, pathData, color, highlighted, wire) {
+  _drawWire(ctx, pathData, color, highlighted, wire, hovered = false) {
     if (!pathData) return;
     ctx.save();
 
     if (pathData.type === 'bezier') {
-      this._drawBezierWire(ctx, pathData, color, highlighted, wire);
+      this._drawBezierWire(ctx, pathData, color, highlighted, wire, hovered);
     } else {
-      this._drawOrthogonalWire(ctx, pathData.pts, color, highlighted, wire);
+      this._drawOrthogonalWire(ctx, pathData.pts, color, highlighted, wire, hovered);
     }
 
     ctx.restore();
@@ -991,33 +1164,111 @@ class CircuitCanvas {
     }
   }
 
-  _drawOrthogonalWire(ctx, pts, color, highlighted, wire) {
-    if (!pts || pts.length < 2) return;
+  _isDarkWireColor(color) {
+    if (!color || typeof color !== 'string') return false;
+    const c = color.trim().toLowerCase();
+    if (c === 'black') return true;
+    const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(c);
+    if (!m) return false;
+    let hex = m[1];
+    if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    return (0.299 * r + 0.587 * g + 0.114 * b) < 88;
+  }
 
-    // Selection glow behind wire
+  _strokeWireGeometry(ctx, buildPathFn, startPt, endPt, color, highlighted, hovered, wire) {
+    const isHovered = !!hovered && !highlighted;
+    const baseWidth = highlighted ? (4.2 / this.zoom) : (isHovered ? (3.8 / this.zoom) : (3.0 / this.zoom));
+    const isDark = this._isDarkWireColor(color);
+
+    // Selection or hover halo behind wire
     if (highlighted) {
-      ctx.strokeStyle = 'rgba(0,229,255,0.25)';
-      ctx.lineWidth = 8 / this.zoom;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(0,229,255,0.32)';
+      ctx.lineWidth = 10 / this.zoom;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      this._buildOrthogonalPath(ctx, pts, wire);
+      buildPathFn();
       ctx.stroke();
+      ctx.restore();
+
+      // Crisp cyan selection outline ring around the colored wire
+      ctx.save();
+      ctx.strokeStyle = '#00e5ff';
+      ctx.lineWidth = baseWidth + (2.4 / this.zoom);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = '#00e5ff';
+      ctx.shadowBlur = 7;
+      buildPathFn();
+      ctx.stroke();
+      ctx.restore();
+    } else if (isHovered) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 8.5 / this.zoom;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      buildPathFn();
+      ctx.stroke();
+      ctx.restore();
     }
 
-    // Main wire stroke
-    ctx.strokeStyle = highlighted ? '#00e5ff' : color;
-    ctx.lineWidth = highlighted ? 3 / this.zoom : 2 / this.zoom;
+    // Outer insulation contrast casing so dark & bright wires stay distinct on crossings
+    if (!highlighted) {
+      ctx.save();
+      ctx.strokeStyle = isDark ? 'rgba(148,163,184,0.52)' : 'rgba(9,13,20,0.72)';
+      ctx.lineWidth = baseWidth + (1.8 / this.zoom);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      buildPathFn();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Main insulated wire stroke (keeps true color even when selected/hovered)
+    ctx.strokeStyle = color;
+    ctx.lineWidth = baseWidth;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    if (highlighted) {
-      ctx.shadowColor = '#00e5ff';
-      ctx.shadowBlur = 6;
-    }
-
-    this._buildOrthogonalPath(ctx, pts, wire);
+    buildPathFn();
     ctx.stroke();
 
+    // Subtle specular sheen along top edge for 3D cable depth
+    if (!isDark) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = Math.max(0.75 / this.zoom, baseWidth * 0.26);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      buildPathFn();
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Animated marching current / signal flow (Phase 3)
+    const wireMetric = (this.heatmapMode && wire && this._thermalProfile?.wires)
+      ? this._thermalProfile.wires.get(wire.id)
+      : null;
+
+    if (wireMetric && (wireMetric.current_mA > 0.05 || wireMetric.overloaded)) {
+      const heatCol = this._heatmapColor(wireMetric.current_mA, wireMetric.overloaded);
+      ctx.save();
+      ctx.strokeStyle = heatCol;
+      ctx.globalAlpha = wireMetric.overloaded ? 0.55 : Math.min(0.48, 0.22 + (wireMetric.heatLevel || 0) * 0.2);
+      ctx.lineWidth = (wireMetric.overloaded ? 11.5 : 8.5) / this.zoom;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = heatCol;
+      ctx.shadowBlur = (wireMetric.overloaded ? 14 : 9) / this.zoom;
+      buildPathFn();
+      ctx.stroke();
+      ctx.restore();
+    }
+
     if (this._isWireConducting(wire)) {
       ctx.save();
       const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -1028,7 +1279,7 @@ class CircuitCanvas {
       const offset = -((now * speed) % period);
 
       ctx.strokeStyle = '#fff59d';
-      ctx.lineWidth = Math.max(1.5, 2.0 / this.zoom);
+      ctx.lineWidth = Math.max(1.5, 2.2 / this.zoom);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.shadowColor = '#ffee58';
@@ -1037,16 +1288,79 @@ class CircuitCanvas {
         ctx.setLineDash([dash, gap]);
         ctx.lineDashOffset = offset;
       }
-      this._buildOrthogonalPath(ctx, pts, wire);
+      buildPathFn();
       ctx.stroke();
       ctx.restore();
     }
 
-    // Junction dots at the pins
+    // Terminal junction dots with contrast ring at pin sockets
+    const dotRadius = (highlighted || isHovered) ? (4.6 / this.zoom) : (3.6 / this.zoom);
+    ctx.save();
     ctx.shadowBlur = 0;
-    ctx.fillStyle = highlighted ? '#00e5ff' : color;
-    ctx.beginPath(); ctx.arc(pts[0].x, pts[0].y, 3 / this.zoom, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(pts[pts.length - 1].x, pts[pts.length - 1].y, 3 / this.zoom, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = color;
+    ctx.strokeStyle = (highlighted || isHovered) ? '#00e5ff' : (isDark ? 'rgba(148,163,184,0.7)' : 'rgba(9,13,20,0.82)');
+    ctx.lineWidth = ((highlighted || isHovered) ? 1.8 : 1.1) / this.zoom;
+    ctx.beginPath(); ctx.arc(startPt.x, startPt.y, dotRadius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(endPt.x, endPt.y, dotRadius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    // When hovered or selected, display crisp endpoint pin callouts so connections are unmistakable
+    if ((highlighted || isHovered) && wire) {
+      const defs = window.ArduinoComponents?.COMPONENT_DEFS || {};
+      const formatEnd = (ep) => {
+        if (!ep) return '';
+        const comp = (this.components || []).find(c => c.id === ep.instId);
+        const def = comp && defs[comp.type];
+        const pinObj = def?.pins?.find(p => p.id === ep.pinId);
+        const shortPin = pinObj?.label || ep.pinId || '';
+        const shortComp = comp?.props?.label || '';
+        return shortComp ? `${shortComp}:${shortPin}` : shortPin;
+      };
+      const drawBadge = (pt, text) => {
+        if (!text || typeof ctx.measureText !== 'function') return;
+        const fontSize = Math.max(8, 10 / this.zoom);
+        ctx.font = `bold ${fontSize}px 'JetBrains Mono', monospace`;
+        const tw = ctx.measureText(text).width;
+        const px = 5 / this.zoom;
+        const bh = 15 / this.zoom;
+        const bw = tw + px * 2;
+        const bx = pt.x - bw / 2;
+        const by = pt.y - 11 / this.zoom - bh;
+        ctx.fillStyle = 'rgba(10, 15, 24, 0.92)';
+        ctx.strokeStyle = highlighted ? '#00e5ff' : color;
+        ctx.lineWidth = 1.1 / this.zoom;
+        if (typeof ctx.roundRect === 'function') {
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, bh, 3.5 / this.zoom);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.strokeRect(bx, by, bw, bh);
+        }
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, pt.x, by + bh / 2);
+      };
+      drawBadge(startPt, formatEnd(wire.from));
+      drawBadge(endPt, formatEnd(wire.to));
+    }
+    ctx.restore();
+  }
+
+  _drawOrthogonalWire(ctx, pts, color, highlighted, wire, hovered = false) {
+    if (!pts || pts.length < 2) return;
+
+    this._strokeWireGeometry(
+      ctx,
+      () => this._buildOrthogonalPath(ctx, pts, wire),
+      pts[0],
+      pts[pts.length - 1],
+      color,
+      highlighted,
+      hovered,
+      wire
+    );
 
     // Draw bend-point handles on selected wire
     if (highlighted && wire && Array.isArray(wire.waypoints) && wire.waypoints.length > 0) {
@@ -1061,65 +1375,15 @@ class CircuitCanvas {
     }
   }
 
-  _drawBezierWire(ctx, data, color, highlighted, wire) {
+  _drawBezierWire(ctx, data, color, highlighted, wire, hovered = false) {
     const { p1, c1, c2, p2 } = data;
-
-    // Selection glow behind wire
-    if (highlighted) {
-      ctx.strokeStyle = 'rgba(0,229,255,0.25)';
-      ctx.lineWidth = 8 / this.zoom;
-      ctx.lineCap = 'round';
+    const drawCurve = () => {
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y);
-      ctx.stroke();
-    }
+    };
 
-    // Main wire stroke
-    ctx.strokeStyle = highlighted ? '#00e5ff' : color;
-    ctx.lineWidth = highlighted ? 3 / this.zoom : 2 / this.zoom;
-    ctx.lineCap = 'round';
-    if (highlighted) {
-      ctx.shadowColor = '#00e5ff';
-      ctx.shadowBlur = 6;
-    }
-
-    ctx.beginPath();
-    ctx.moveTo(p1.x, p1.y);
-    ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y);
-    ctx.stroke();
-
-    // Animated marching current / signal flow (Phase 3)
-    if (this._isWireConducting(wire)) {
-      ctx.save();
-      const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-      const speed = 0.035;
-      const dash = 5 / this.zoom;
-      const gap = 7 / this.zoom;
-      const period = dash + gap;
-      const offset = -((now * speed) % period);
-
-      ctx.strokeStyle = '#fff59d';
-      ctx.lineWidth = Math.max(1.5, 2.0 / this.zoom);
-      ctx.lineCap = 'round';
-      ctx.shadowColor = '#ffee58';
-      ctx.shadowBlur = 4 / this.zoom;
-      if (typeof ctx.setLineDash === 'function') {
-        ctx.setLineDash([dash, gap]);
-        ctx.lineDashOffset = offset;
-      }
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Junction dots at the pins
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = highlighted ? '#00e5ff' : color;
-    ctx.beginPath(); ctx.arc(p1.x, p1.y, 3 / this.zoom, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(p2.x, p2.y, 3 / this.zoom, 0, Math.PI * 2); ctx.fill();
+    this._strokeWireGeometry(ctx, drawCurve, p1, p2, color, highlighted, hovered, wire);
 
     // Draw control point handles on selected bezier wire
     if (highlighted && wire) {
@@ -1742,7 +2006,7 @@ class CircuitCanvas {
         if (lx >= 26 && lx <= 42 && ly >= 31 && ly <= 49) {
           return { inst, boardType: 'arduino_nano' };
         }
-      } else if (inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3') {
+      } else if (inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3' || inst.type === 'esp32_cam') {
         const { lx, ly } = this._getLocalCoords(inst, wx, wy);
         const h = inst.height || 272;
         if (lx >= 18 && lx <= 38 && ly >= h - 34 && ly <= h - 6) {
@@ -1781,7 +2045,7 @@ class CircuitCanvas {
         if (lx >= 208 && lx <= 236 && ly >= 286 && ly <= 305) {
           return { inst, boardType: 'stm32f746_disco' };
         }
-      } else if (inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3') {
+      } else if (inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3' || inst.type === 'esp32_cam') {
         const { lx, ly } = this._getLocalCoords(inst, wx, wy);
         const w = inst.width || 170;
         const h = inst.height || 272;
@@ -2289,7 +2553,13 @@ class CircuitCanvas {
   // outside the canvas element (the canvas never sees that mouseup).
   _releasePointerHeldButton() {
     if (this._pointerHeldButton) {
-      this._setPushButton(this._pointerHeldButton, false);
+      if (this._pointerHeldButton.type === 'ttp223_touch') {
+        this._pointerHeldButton.runtimeState = this._pointerHeldButton.runtimeState || {};
+        this._pointerHeldButton.runtimeState.touched = 0;
+        if (this._pointerHeldButton.props) this._pointerHeldButton.props.touched = 0;
+      } else {
+        this._setPushButton(this._pointerHeldButton, false);
+      }
       this._pointerHeldButton = null;
     }
     if (this._activeUserButton) {
@@ -2336,8 +2606,8 @@ class CircuitCanvas {
     const wy = Number.isFinite(Number(worldY)) ? Number(worldY) : 0;
 
     const props = { ...(def.defaultProps || {}) };
-    if (type === 'esp32_devkit_v1' || type === 'esp32_s3' || type === 'esp32_c3') {
-      const existingEsp32 = this.components.filter(c => c.type === 'esp32_devkit_v1' || c.type === 'esp32_s3' || c.type === 'esp32_c3');
+    if (type === 'esp32_devkit_v1' || type === 'esp32_s3' || type === 'esp32_c3' || type === 'esp32_cam') {
+      const existingEsp32 = this.components.filter(c => c.type === 'esp32_devkit_v1' || c.type === 'esp32_s3' || c.type === 'esp32_c3' || c.type === 'esp32_cam');
       if (existingEsp32.length > 0) {
         props.mac = '24:0A:C4:11:22:' + (0x33 + existingEsp32.length).toString(16).toUpperCase().padStart(2, '0');
       }
@@ -2368,10 +2638,131 @@ class CircuitCanvas {
 
   removeComponent(id) {
     this._pushHistory();
+    const sim = typeof window !== 'undefined' ? window.ArduinoSim : null;
+    if (sim && typeof sim._stopTone === 'function') {
+      sim._stopTone(`comp_${id}`);
+    }
+    if (typeof window !== 'undefined' && window._dfplayerBus && window._dfplayerBus[id]) {
+      try { window._dfplayerBus[id].stopAudio?.(); } catch (e) { }
+    }
+    if (typeof window !== 'undefined' && window._tea5767Bus && window._tea5767Bus[id]) {
+      try { window._tea5767Bus[id].stopAudio?.(); } catch (e) { }
+      delete window._tea5767Bus[id];
+    }
+    if (typeof window !== 'undefined' && window._fmTransmitterBus && window._fmTransmitterBus[id]) {
+      try { window._fmTransmitterBus[id].stopTx?.(); } catch (e) { }
+      delete window._fmTransmitterBus[id];
+    }
     this.wires = this.wires.filter(w => w.from.instId !== id && w.to.instId !== id);
     this.components = this.components.filter(c => c.id !== id);
     if (this.selected && this.selected.id === id) this.selected = null;
     this._onChanged();
+  }
+
+  _getSemanticWireColor(fromInstId, fromPinId, toInstId, toPinId) {
+    const endpoints = [
+      { instId: fromInstId, pinId: fromPinId },
+      { instId: toInstId, pinId: toPinId },
+    ].filter(e => e.instId && e.pinId);
+
+    const isGpioOrSignalPin = (ep) => {
+      const t = this._getPinType(ep.instId, ep.pinId);
+      const id = String(ep.pinId || '').trim();
+      return (
+        t === 'digital' || t === 'analog' || t === 'pwm' ||
+        /^(d\d+|a\d+|io\d+|gpio\d+|p[0-9a-c][._]?\d+)$/i.test(id)
+      );
+    };
+
+    const hasSignalPin = endpoints.some(isGpioOrSignalPin);
+
+    for (const ep of endpoints) {
+      const pType = this._getPinType(ep.instId, ep.pinId);
+      const pid = String(ep.pinId || '').trim();
+      if (/^(gnd\d*|vss|neg)$/i.test(pid) || (pType === 'gnd' && !hasSignalPin)) {
+        return '#212121';
+      }
+    }
+    for (const ep of endpoints) {
+      const pid = String(ep.pinId || '').trim();
+      if (/^(3v3|3\.3v|v3v3)/i.test(pid)) {
+        return '#fb8c00';
+      }
+    }
+    for (const ep of endpoints) {
+      const pType = this._getPinType(ep.instId, ep.pinId);
+      const pid = String(ep.pinId || '').trim();
+      if (/^(5v|vcc|vin|vbat|vbus|vsys|24v|12v|vs|vdd|pos)$/i.test(pid) || (pType === 'power' && !hasSignalPin)) {
+        return '#e53935';
+      }
+    }
+    for (const ep of endpoints) {
+      const pid = String(ep.pinId || '').trim();
+      if (/^sda$/i.test(pid)) return '#ab47bc';
+      if (/^scl$/i.test(pid)) return '#26c6da';
+      if (/^tx\d*$/i.test(pid)) return '#fb923c';
+      if (/^rx\d*$/i.test(pid)) return '#4ade80';
+    }
+    return null;
+  }
+
+  _pickAutoWireColor(fromInstId, fromPinId, toInstId, toPinId, existingWires = null) {
+    const semantic = this._getSemanticWireColor(fromInstId, fromPinId, toInstId, toPinId);
+    if (semantic) return semantic;
+
+    const wires = Array.isArray(existingWires) ? existingWires : this.wires;
+    const counts = new Map();
+    for (const col of AUTO_WIRE_SIGNAL_PALETTE) counts.set(col, 0);
+
+    const adjacentColors = new Set();
+    let lastSignalColor = null;
+
+    for (const w of wires) {
+      const wc = w?.color ? String(w.color).toLowerCase() : null;
+      if (!wc) continue;
+      for (const palCol of AUTO_WIRE_SIGNAL_PALETTE) {
+        if (palCol.toLowerCase() === wc) {
+          counts.set(palCol, (counts.get(palCol) || 0) + 1);
+          lastSignalColor = palCol;
+        }
+      }
+      if (
+        (fromInstId && (w.from?.instId === fromInstId || w.to?.instId === fromInstId)) ||
+        (toInstId && (w.from?.instId === toInstId || w.to?.instId === toInstId))
+      ) {
+        adjacentColors.add(wc);
+      }
+    }
+
+    let bestCol = AUTO_WIRE_SIGNAL_PALETTE[0];
+    let bestScore = Infinity;
+    const offset = wires.length % AUTO_WIRE_SIGNAL_PALETTE.length;
+
+    for (let i = 0; i < AUTO_WIRE_SIGNAL_PALETTE.length; i++) {
+      const col = AUTO_WIRE_SIGNAL_PALETTE[(offset + i) % AUTO_WIRE_SIGNAL_PALETTE.length];
+      const count = counts.get(col) || 0;
+      const isLast = lastSignalColor && col.toLowerCase() === lastSignalColor.toLowerCase() ? 1 : 0;
+      const isAdj = adjacentColors.has(col.toLowerCase()) ? 1 : 0;
+      const score = count * 100 + isLast * 50 + isAdj * 10;
+      if (score < bestScore) {
+        bestScore = score;
+        bestCol = col;
+      }
+    }
+    return bestCol;
+  }
+
+  autoColorWires() {
+    if (!this.wires.length) return 0;
+    this._pushHistory();
+    const assigned = [];
+    for (const w of this.wires) {
+      w.color = this._pickAutoWireColor(w.from.instId, w.from.pinId, w.to.instId, w.to.pinId, assigned);
+      assigned.push(w);
+    }
+    this._onChanged();
+    this._render();
+    return this.wires.length;
   }
 
   addWire(fromInstId, fromPinId, toInstId, toPinId, color = null, waypoints = [], opts = {}) {
@@ -2386,11 +2777,12 @@ class CircuitCanvas {
     if (exists) return null;
 
     this._pushHistory();
+    const resolvedColor = color || this._pickAutoWireColor(fromInstId, fromPinId, toInstId, toPinId);
     const wire = {
       id: `wire_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
       from: { instId: fromInstId, pinId: fromPinId },
       to: { instId: toInstId, pinId: toPinId },
-      color: color || null,
+      color: resolvedColor,
       waypoints: Array.isArray(waypoints) ? waypoints.map(wp => ({ x: wp.x, y: wp.y })) : [],
       routeStyle: opts.routeStyle || 'orthogonal',
       bezierCtrl: opts.bezierCtrl || null,
@@ -2468,11 +2860,29 @@ class CircuitCanvas {
     this._pushHistory();
     this.wires = this.wires.filter(w => w.id !== id);
     if (this.selectedWire && this.selectedWire.id === id) this.selectedWire = null;
+    if (this.hoveredWire && this.hoveredWire.id === id) this.hoveredWire = null;
     this._onChanged();
   }
 
   clearCanvas() {
     this._pushHistory();
+    const sim = typeof window !== 'undefined' ? window.ArduinoSim : null;
+    if (sim && typeof sim._stopTone === 'function') {
+      for (const c of this.components) {
+        if (c && c.runtimeState && c.runtimeState._activeToneStarted) {
+          sim._stopTone(`comp_${c.id}`);
+        }
+        if (c && c.type === 'dfplayer_mini' && window._dfplayerBus && window._dfplayerBus[c.id]) {
+          try { window._dfplayerBus[c.id].stopAudio?.(); } catch (e) { }
+        }
+        if (c && c.type === 'tea5767' && window._tea5767Bus && window._tea5767Bus[c.id]) {
+          try { window._tea5767Bus[c.id].stopAudio?.(); } catch (e) { }
+        }
+        if (c && c.type === 'fm_transmitter' && window._fmTransmitterBus && window._fmTransmitterBus[c.id]) {
+          try { window._fmTransmitterBus[c.id].stopTx?.(); } catch (e) { }
+        }
+      }
+    }
     this.components = [];
     this.wires = [];
     this.annotations = [];
@@ -3264,6 +3674,11 @@ class CircuitCanvas {
         this._selectAll(false);
         inst.selected = true;
         this.selected = inst;
+        const dipSim = this._getSimForInst(inst);
+        if (dipSim && dipSim.isRunning && dipSim.pinStates) {
+          this.updateSimState(dipSim.pinStates);
+        }
+        this._render();
         return;
       }
 
@@ -3290,6 +3705,9 @@ class CircuitCanvas {
       // IR Remote button click — press on click, send code to all ir_receiver instances
       const irRemoteHit = this._hitTestIrRemoteButton(world.x, world.y);
       if (irRemoteHit) {
+        if (window.ArduinoSim && typeof window.ArduinoSim._resumeAudio === 'function') {
+          window.ArduinoSim._resumeAudio();
+        }
         const { inst, btn } = irRemoteHit;
         inst.runtimeState = inst.runtimeState || {};
         if (inst.runtimeState._irReleaseTimer) clearTimeout(inst.runtimeState._irReleaseTimer);
@@ -3386,7 +3804,7 @@ class CircuitCanvas {
         this.selectedWire = null;
         this._notifySelectionChange();
 
-        // --- push_button: momentary presses while held, latching toggles ---
+        // --- push_button / ttp223_touch interactive pad ---
         if (compHit.type === 'push_button') {
           compHit.runtimeState = compHit.runtimeState || {};
           if (this._isMomentaryButton(compHit)) {
@@ -3394,6 +3812,18 @@ class CircuitCanvas {
             this._pointerHeldButton = compHit;
           } else {
             compHit.runtimeState.pressed = !compHit.runtimeState.pressed;
+          }
+        } else if (compHit.type === 'ttp223_touch') {
+          compHit.runtimeState = compHit.runtimeState || {};
+          const latch = Boolean(compHit.runtimeState.latchMode ?? compHit.props?.latchMode ?? 0);
+          if (latch) {
+            const nextVal = compHit.runtimeState.touched ? 0 : 1;
+            compHit.runtimeState.touched = nextVal;
+            if (compHit.props) compHit.props.touched = nextVal;
+          } else {
+            compHit.runtimeState.touched = 1;
+            if (compHit.props) compHit.props.touched = 1;
+            this._pointerHeldButton = compHit;
           }
         }
         // ------------------------------------------------
@@ -3410,7 +3840,14 @@ class CircuitCanvas {
         return;
       }
 
-      // Click on empty space — deselect
+      // Click on empty space — Shift+Drag marquee box selection, otherwise pan
+      if (e.shiftKey) {
+        this.mode = 'marquee';
+        this._marquee = { x1: world.x, y1: world.y, x2: world.x, y2: world.y };
+        this.canvas.style.cursor = 'crosshair';
+        return;
+      }
+
       this._selectAll(false);
       this.selected = null;
       this.selectedWire = null;
@@ -3425,6 +3862,12 @@ class CircuitCanvas {
   _onMouseMove(e) {
     const world = this._toWorld(e.offsetX, e.offsetY);
     this._updateCoords(e.offsetX, e.offsetY, world);
+
+    if (this.mode === 'marquee' && this._marquee) {
+      this._marquee.x2 = world.x;
+      this._marquee.y2 = world.y;
+      return;
+    }
 
     if (this.mode === 'panning') {
       const dx = e.clientX - this._lastMouse.x;
@@ -3497,6 +3940,31 @@ class CircuitCanvas {
       return;
     }
 
+    if (this.mode === 'marquee' && this._marquee) {
+      const x1 = Math.min(this._marquee.x1, this._marquee.x2);
+      const y1 = Math.min(this._marquee.y1, this._marquee.y2);
+      const x2 = Math.max(this._marquee.x1, this._marquee.x2);
+      const y2 = Math.max(this._marquee.y1, this._marquee.y2);
+      const defs = (typeof window !== 'undefined' && window.ArduinoComponents?.COMPONENT_DEFS) || {};
+      this._selectAll(false);
+      let lastSel = null;
+      for (const c of this.components) {
+        const d = defs[c.type];
+        const cw = d ? d.width : (c.width || 40);
+        const ch = d ? d.height : (c.height || 40);
+        if (c.x + cw >= x1 && c.x <= x2 && c.y + ch >= y1 && c.y <= y2) {
+          c.selected = true;
+          lastSel = c;
+        }
+      }
+      this.selected = lastSel;
+      this.mode = 'idle';
+      this._marquee = null;
+      this.canvas.style.cursor = '';
+      this._notifySelectionChange();
+      this._render();
+      return;
+    }
     if (this.mode === 'wiredrag' && this.draggingWire) {
       const wire = this.wires.find(w => w.id === this.draggingWire.wireId);
       if (!wire) return;
@@ -3663,6 +4131,8 @@ class CircuitCanvas {
 
     if (this.mode === 'wiring') {
       this.wireMouse = world;
+      const hoverPin = this._hitTestPin(world.x, world.y);
+      this.hoveredPin = hoverPin ? { inst: hoverPin.inst, pin: hoverPin.pin } : null;
       this._hidePinTooltip();
       this._hideWireTooltip();
       return;
@@ -3690,6 +4160,22 @@ class CircuitCanvas {
     const comp = this._hitTestComp(world.x, world.y);
     const wireDetail = this._hitTestWireDetails(world.x, world.y);
     const irRemoteHover = this._hitTestIrRemoteHover(world.x, world.y);
+
+    const nextHoveredPin = pin ? { inst: pin.inst, pin: pin.pin } : null;
+    const prevPinKey = this.hoveredPin ? `${this.hoveredPin.inst?.id}:${this.hoveredPin.pin?.id}` : null;
+    const nextPinKey = nextHoveredPin ? `${nextHoveredPin.inst?.id}:${nextHoveredPin.pin?.id}` : null;
+    if (prevPinKey !== nextPinKey) {
+      this.hoveredPin = nextHoveredPin;
+      this._render();
+    }
+
+    const nextHoveredWire = (!tagHover && !pin && !boardResetHover && !boardUserBtnHover && !boardTouchHover && !irRemoteHover && wireDetail)
+      ? wireDetail.wire
+      : null;
+    if ((this.hoveredWire ? this.hoveredWire.id : null) !== (nextHoveredWire ? nextHoveredWire.id : null)) {
+      this.hoveredWire = nextHoveredWire;
+      this._render();
+    }
 
     // Update IR Remote hover state
     for (const inst of this.components) {
@@ -3735,12 +4221,12 @@ class CircuitCanvas {
       } else if (this._hitTestComponentLabel(world.x, world.y)) {
         this.canvas.style.cursor = 'move';
         this._hideWireTooltip();
-      } else if (comp) {
-        this.canvas.style.cursor = 'move';
-        this._hideWireTooltip();
       } else if (wireDetail) {
         this.canvas.style.cursor = 'grab';
         this._showWireTooltip(wireDetail.wire, e);
+      } else if (comp) {
+        this.canvas.style.cursor = 'move';
+        this._hideWireTooltip();
       } else {
         this.canvas.style.cursor = '';
         this._hideWireTooltip();
@@ -3768,6 +4254,13 @@ class CircuitCanvas {
       // A momentary button opens the instant the pointer comes back up.
       if (dragged && dragged.type === 'push_button' && this._isMomentaryButton(dragged)) {
         this._setPushButton(dragged, false);
+      } else if (dragged && dragged.type === 'ttp223_touch') {
+        const latch = Boolean(dragged.runtimeState?.latchMode ?? dragged.props?.latchMode ?? 0);
+        if (!latch) {
+          dragged.runtimeState = dragged.runtimeState || {};
+          dragged.runtimeState.touched = 0;
+          if (dragged.props) dragged.props.touched = 0;
+        }
       }
       this._pointerHeldButton = null;
       if (this.dragging.moved) {
@@ -3821,6 +4314,31 @@ class CircuitCanvas {
           this._render();
         }
       }
+    }
+    if (this.mode === 'marquee' && this._marquee) {
+      const x1 = Math.min(this._marquee.x1, this._marquee.x2);
+      const y1 = Math.min(this._marquee.y1, this._marquee.y2);
+      const x2 = Math.max(this._marquee.x1, this._marquee.x2);
+      const y2 = Math.max(this._marquee.y1, this._marquee.y2);
+      const defs = (typeof window !== 'undefined' && window.ArduinoComponents?.COMPONENT_DEFS) || {};
+      this._selectAll(false);
+      let lastSel = null;
+      for (const c of this.components) {
+        const d = defs[c.type];
+        const cw = d ? d.width : (c.width || 40);
+        const ch = d ? d.height : (c.height || 40);
+        if (c.x + cw >= x1 && c.x <= x2 && c.y + ch >= y1 && c.y <= y2) {
+          c.selected = true;
+          lastSel = c;
+        }
+      }
+      this.selected = lastSel;
+      this.mode = 'idle';
+      this._marquee = null;
+      this.canvas.style.cursor = '';
+      this._notifySelectionChange();
+      this._render();
+      return;
     }
     if (this.mode === 'wiredrag' && this.draggingWire) {
       const wire = this.wires.find(w => w.id === this.draggingWire.wireId);
@@ -3931,6 +4449,12 @@ class CircuitCanvas {
           window.App.openGSMPhoneModal(comp);
         }
         return;
+      }
+      if (comp.type === 'network_hub' || comp.type === 'network_switch' || comp.type === 'network_router' || comp.type === 'network_server' || comp.type === 'network_pc') {
+        if (window.NetworkDeviceModal) {
+          window.NetworkDeviceModal.open(comp);
+          return;
+        }
       }
       window.App.openPropsModal(comp);
     }
@@ -4078,6 +4602,8 @@ class CircuitCanvas {
     if (e.key === 'f' || e.key === 'F') { this.fitView(); }
     if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey) { this.toggleMinimap(); }
     if (e.altKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); this.toggleCurrentAnimation(); }
+    if (e.altKey && (e.key === 'h' || e.key === 'H')) { e.preventDefault(); this.toggleHeatmap(); }
+    if (e.altKey && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); window.App?.openERCCheck?.(); }
     if (e.ctrlKey && e.key.toLowerCase() === 'c') { this.copySelected(); }
     if (e.ctrlKey && e.key.toLowerCase() === 'v') { this.paste(); }
     if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); this.duplicateSelected(); }
@@ -4302,11 +4828,13 @@ class CircuitCanvas {
   _hitTestPin(wx, wy) {
     const { COMPONENT_DEFS } = window.ArduinoComponents;
     const isTouch = this._touchActive || (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches);
-    const radius = isTouch ? Math.max(16, 22 / this.zoom) : Math.max(8, 10 / this.zoom);
+    const baseRadius = isTouch ? Math.max(16, 22 / this.zoom) : Math.max(8, 10 / this.zoom);
+    const bbRadius = isTouch ? Math.max(9, 12 / this.zoom) : Math.max(4.5, 5.5 / this.zoom);
 
     for (const inst of [...this.components].reverse()) {
       const def = COMPONENT_DEFS[inst.type];
       if (!def) continue;
+      const radius = this._isBreadboardType(inst.type) ? bbRadius : baseRadius;
       let nearest = null;
       let nearestDistance = radius;
       for (const pin of def.pins) {
@@ -4392,11 +4920,11 @@ class CircuitCanvas {
         }
       }
       if (inst.type === 'esp32_devkit_v1') {
-        const espAliases = { VP: 36, VN: 39, TX0: 1, RX0: 3, EN: 0 };
-        if (pin.id in espAliases || /^D\d+$/.test(pin.id)) {
+        const espAliases = { VP: 36, VN: 39, TX0: 1, RX0: 3 };
+        if (pinNum !== null && (pin.id in espAliases || /^D\d+$/.test(pin.id))) {
           addRow('GPIO', pinNum);
         }
-      } else if ((inst.type === 'arduino_uno' || inst.type === 'arduino_nano') && /^[AD]\d+$/.test(pin.id)) {
+      } else if ((inst.type === 'arduino_uno' || inst.type === 'arduino_nano') && pinNum !== null && /^[AD]\d+$/.test(pin.id)) {
         addRow('Arduino Pin', pinNum);
       } else if (inst.type === 'npn_transistor' || inst.type === 'pnp_transistor') {
         const rs = inst.runtimeState || {};
@@ -4469,6 +4997,27 @@ class CircuitCanvas {
           const v = this.engine.getVoltageAtPin(inst.id, pin.id);
           if (v != null) addRow('Pin Voltage', v.toFixed(3) + ' V');
         }
+      } else if (inst.type === 'inductor') {
+        const rs = inst.runtimeState || {};
+        const val = Number(inst.props?.value ?? 10);
+        const unit = inst.props?.unit || 'mH';
+        const dcr = Math.max(0.01, Number(inst.props?.dcr ?? 1.0) || 1.0);
+        addRow('Inductance', `${val} ${unit}`);
+        addRow('DC Resistance', `${dcr} Ω`);
+        const cur = rs.current || 0;
+        addRow('Current', Math.abs(cur) >= 1 ? `${cur.toFixed(3)} A` : `${(cur * 1e3).toFixed(2)} mA`);
+      } else if (inst.type === 'transformer') {
+        const rs = inst.runtimeState || {};
+        const np = Math.max(1, Number(inst.props?.primary_turns ?? 200));
+        const ns = Math.max(1, Number(inst.props?.secondary_turns ?? 100));
+        const isPri = pin.id === 'p1' || pin.id === 'p2';
+        addRow('Winding', isPri ? `Primary (${np}T)` : `Secondary (${ns}T)`);
+        addRow('Turns Ratio', `${np}:${ns} (${(ns / np).toFixed(2)}×)`);
+        if (rs.dcBlocked) {
+          addRow('Coupling', 'DC Blocked (0 V induced)', 'pin-tip-low');
+        } else if (rs.isAc) {
+          addRow('Secondary EMF', `${(rs.emf ?? 0).toFixed(3)} V`, 'pin-tip-high');
+        }
       }
       if (running) {
         const val = sim.pinStates ? (sim.pinStates[`pin_${pinNum}`] || 0) : 0;
@@ -4489,7 +5038,7 @@ class CircuitCanvas {
         const numStr = (pinNum !== null && Number.isFinite(pinNum)) ? String(pinNum) : '';
         const aliases = [pinIdStr];
         if (numStr && numStr !== pinIdStr) aliases.push(numStr);
-        const ledBuiltinPin = inst.type === 'esp32_s3' ? 48 : inst.type === 'esp32_c3' ? 8 : inst.type === 'esp32_devkit_v1' ? 2 : inst.type === 'pico2w' ? 25 : 13;
+        const ledBuiltinPin = inst.type === 'esp32_s3' ? 48 : inst.type === 'esp32_c3' ? 8 : inst.type === 'esp32_cam' ? 4 : inst.type === 'esp32_devkit_v1' ? 2 : inst.type === 'pico2w' ? 25 : 13;
         if (pin.id === 'D13' || pinNum === ledBuiltinPin) aliases.push('LED_BUILTIN');
         const pattern = new RegExp(`\\b(${aliases.join('|')})\\b`, 'g');
         const matches = editorCode.match(pattern);
@@ -5052,7 +5601,16 @@ class CircuitCanvas {
   }
 
   _pinToNumber(pinId) {
-    const plcMap = { I0_0: 2, I0_1: 3, I0_2: 4, I0_3: 5, Q0_0: 8, Q0_1: 9, Q0_2: 10, Q0_3: 11 };
+    const upper = String(pinId || '').toUpperCase();
+    if (/^(5V\d*|3V3.*|3\.3V|24V|COM|VCC|VIN|VSYS|VBUS|VUSB|IOREF|AREF|ADCREF|GND\d*|GND_D|AGND|RST\d*|RESET|BOOT\d*|PROGRAM|RUN|EN)$/.test(upper)) {
+      return null;
+    }
+    const plcMap = {
+      I0_0: 2, I0_1: 3, I0_2: 4, I0_3: 5, I0_4: 7, I0_5: 12,
+      Q0_0: 8, Q0_1: 9, Q0_2: 10, Q0_3: 11, Q0_4: 13, AQ0_0: 6,
+      AI0_0: 14, AI0_1: 15, AI0_2: 16, AI0_3: 17,
+      RX: 0, TX: 1,
+    };
     if (pinId in plcMap) return plcMap[pinId];
     const analogMap = {
       A0: 14, A1: 15, A2: 16, A3: 17, A4: 18, A5: 19, A6: 20, A7: 21,
@@ -5062,9 +5620,9 @@ class CircuitCanvas {
     };
     if (pinId in analogMap) return analogMap[pinId];
     // ESP32 DevKit V1 pin aliases
-    const esp32Map = { VP: 36, VN: 39, TX0: 1, RX0: 3, EN: 0 };
+    const esp32Map = { VP: 36, VN: 39, TX0: 1, RX0: 3 };
     // LPC2148 pin aliases
-    const lpcMap = { VCC: -1, VBUS: -2, GND1: -3, GND2: -4, RST: -5, P0_0: 0, P0_1: 1, P0_2: 2, P0_3: 3, P0_4: 4, P0_5: 5, P0_6: 6, P0_7: 7, P0_8: 8, P0_9: 9, P0_10: 10, P0_11: 11, P0_12: 12, P0_13: 13, P0_14: 14, P0_15: 15, P0_16: 16, P0_17: 17, P0_18: 18, P0_19: 19, P0_20: 20, P0_21: 21, P0_22: 22, P0_23: 23, P0_25: 25, P0_26: 26, P0_27: 27, P0_28: 28 };
+    const lpcMap = { P0_0: 0, P0_1: 1, P0_2: 2, P0_3: 3, P0_4: 4, P0_5: 5, P0_6: 6, P0_7: 7, P0_8: 8, P0_9: 9, P0_10: 10, P0_11: 11, P0_12: 12, P0_13: 13, P0_14: 14, P0_15: 15, P0_16: 16, P0_17: 17, P0_18: 18, P0_19: 19, P0_20: 20, P0_21: 21, P0_22: 22, P0_23: 23, P0_25: 25, P0_26: 26, P0_27: 27, P0_28: 28 };
     if (pinId in lpcMap) return lpcMap[pinId];
     if (pinId in esp32Map) return esp32Map[pinId];
     // STM32F746G-DISCO: use Arduino D-number directly (D0-D15 ← 0-15)
@@ -5080,8 +5638,8 @@ class CircuitCanvas {
     if (i8051Match) {
       return 200 + parseInt(i8051Match[1]) * 10 + parseInt(i8051Match[2]);
     }
-    const n = parseInt(pinId.replace(/[^0-9]/g, ''));
-    return isNaN(n) ? 0 : n;
+    const n = parseInt(String(pinId).replace(/[^0-9]/g, ''), 10);
+    return Number.isNaN(n) ? null : n;
   }
 
   /* Match a pin like D7/A3/VP against a group label like "D0—D13",
@@ -5394,7 +5952,7 @@ class CircuitCanvas {
     }
 
     // Components
-    const boardTypes = ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'];
+    const boardTypes = ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'esp32_cam', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'];
     for (const inst of this.components) {
       const def = defs && defs[inst.type];
       const w = Math.max(3, ((def && def.width) || 40) * mmScale);
@@ -5453,7 +6011,7 @@ class CircuitCanvas {
     }
 
     const normPin = String(pinIdentifier).trim();
-    const boardTypes = ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'];
+    const boardTypes = ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'esp32_cam', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'];
     const defs = window.ArduinoComponents && window.ArduinoComponents.COMPONENT_DEFS;
 
     // 1. Identify target component (MCU board if not specified)
@@ -5674,6 +6232,313 @@ class CircuitCanvas {
     return this.animatedCurrentFlow;
   }
 
+  /* -------------- LIVE CURRENT & POWER HEATMAP + ERC OVERLAYS -------------- */
+  _heatmapColor(current_mA, overloaded = false) {
+    if (overloaded || current_mA >= 250) return '#ff1744';
+    if (current_mA >= 60) return '#f97316';
+    if (current_mA >= 20) return '#facc15';
+    if (current_mA >= 2) return '#4ade80';
+    if (current_mA > 0.05) return '#22d3ee';
+    return '#60a5fa';
+  }
+
+  refreshThermalProfile() {
+    if (!this.engine || typeof this.engine.computeThermalProfile !== 'function') return null;
+    if (!this.engine.nets || this.engine.nets.size === 0) {
+      this.engine.buildGraph(this.components, this.wires);
+      this.engine.solve(this);
+    }
+    this._thermalProfile = this.engine.computeThermalProfile(this);
+    return this._thermalProfile;
+  }
+
+  toggleHeatmap(force) {
+    this.heatmapMode = typeof force === 'boolean' ? force : !this.heatmapMode;
+    const btn = typeof document !== 'undefined' ? document.getElementById('btn-toggle-heatmap') : null;
+    if (btn) {
+      btn.classList.toggle('active', this.heatmapMode);
+      btn.setAttribute('aria-pressed', this.heatmapMode ? 'true' : 'false');
+    }
+    if (this.heatmapMode) {
+      this.refreshThermalProfile();
+    }
+    this._render();
+    return this.heatmapMode;
+  }
+
+  runERC(code = '') {
+    if (!this.engine || typeof this.engine.runERC !== 'function') {
+      return { ok: true, errorCount: 0, warningCount: 0, infoCount: 0, issues: [] };
+    }
+    this.ercReport = this.engine.runERC({
+      components: this.components,
+      wires: this.wires,
+      code,
+      canvas: this,
+    });
+    this.showErcMarkers = this.ercReport.issues.length > 0;
+    this._render();
+    return this.ercReport;
+  }
+
+  clearERCMarkers() {
+    this.showErcMarkers = false;
+    this._ercFocusedItem = null;
+    this._render();
+  }
+
+  focusERCItem(issue) {
+    if (!issue) return;
+    this.showErcMarkers = true;
+    this._ercFocusedItem = issue.id || null;
+    this._selectAll(false);
+    const compId = issue.componentIds?.[0];
+    const inst = compId ? this.components.find(c => c.id === compId) : null;
+    if (inst) {
+      inst.selected = true;
+      this.selected = inst;
+      this.selectedWire = null;
+      const def = window.ArduinoComponents?.COMPONENT_DEFS?.[inst.type];
+      const cx = inst.x + (def ? def.width : 60) / 2;
+      const cy = inst.y + (def ? def.height : 60) / 2;
+      const w = this._viewportWidth || this.canvas?.width || 800;
+      const h = this._viewportHeight || this.canvas?.height || 600;
+      this.panX = w / 2 - cx * this.zoom;
+      this.panY = h / 2 - cy * this.zoom;
+      this._notifySelectionChange();
+    } else if (issue.wireIds?.length) {
+      const wObj = this.wires.find(w => w.id === issue.wireIds[0]);
+      if (wObj) {
+        this.selectedWire = wObj;
+        this.selected = null;
+        this._notifySelectionChange();
+      }
+    }
+    this._render();
+  }
+
+  _drawPill(ctx, x, y, text, bg, border, fg = '#ffffff', fontSize = 10) {
+    ctx.save();
+    ctx.font = `700 ${fontSize}px 'JetBrains Mono', Consolas, monospace`;
+    const padX = fontSize * 0.55;
+    const w = ctx.measureText(text).width + padX * 2;
+    const h = fontSize * 1.55;
+    const rx = x - w / 2;
+    const ry = y - h / 2;
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1.2 / Math.max(0.5, this.zoom);
+    if (typeof ctx.roundRect === 'function') {
+      ctx.beginPath();
+      ctx.roundRect(rx, ry, w, h, h * 0.45);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillRect(rx, ry, w, h);
+      ctx.strokeRect(rx, ry, w, h);
+    }
+    ctx.fillStyle = fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y);
+    ctx.restore();
+  }
+
+  _drawHeatmapComponentAuras(ctx) {
+    if (!this._thermalProfile) this.refreshThermalProfile();
+    const prof = this._thermalProfile;
+    if (!prof || !prof.components) return;
+    const defs = window.ArduinoComponents?.COMPONENT_DEFS || {};
+
+    for (const inst of this.components) {
+      const m = prof.components.get(inst.id);
+      if (!m || (m.current_mA < 0.1 && m.power_mW < 0.2 && !m.overloaded)) continue;
+      const def = defs[inst.type];
+      const w = def ? def.width : 50;
+      const h = def ? def.height : 50;
+      const cx = inst.x + w / 2;
+      const cy = inst.y + h / 2;
+      const r = Math.max(w, h) * 0.72 + 12;
+      const col = this._heatmapColor(m.current_mA, m.overloaded);
+
+      ctx.save();
+      const grad = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+      grad.addColorStop(0, col);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = m.overloaded ? 0.48 : Math.min(0.36, 0.14 + (m.stressRatio || 0) * 0.22);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  _drawThermalHeatmapBadges(ctx) {
+    const prof = this._thermalProfile;
+    if (!prof) return;
+    const defs = window.ArduinoComponents?.COMPONENT_DEFS || {};
+    const fontSize = Math.max(8, 10 / this.zoom);
+
+    for (const inst of this.components) {
+      const m = prof.components.get(inst.id);
+      if (!m || (m.current_mA < 0.2 && m.power_mW < 0.5 && !m.overloaded)) continue;
+      const def = defs[inst.type];
+      const w = def ? def.width : 50;
+      const cx = inst.x + w / 2;
+      const topY = inst.y - 11 / this.zoom;
+      const iStr = m.current_mA >= 1000 ? `${(m.current_mA / 1000).toFixed(2)}A` : `${m.current_mA.toFixed(m.current_mA >= 10 ? 0 : 1)}mA`;
+      const pStr = m.power_mW >= 1000 ? `${(m.power_mW / 1000).toFixed(2)}W` : `${m.power_mW.toFixed(m.power_mW >= 10 ? 0 : 1)}mW`;
+      const label = m.overloaded ? `HOT ${iStr} · ${pStr}` : `${iStr} · ${pStr}`;
+      const col = this._heatmapColor(m.current_mA, m.overloaded);
+      this._drawPill(ctx, cx, topY, label, 'rgba(13, 17, 23, 0.9)', col, m.overloaded ? '#ff8a80' : '#f1f5f9', fontSize);
+    }
+
+    // Wire midpoint current tags for significant branch flows
+    if (this.zoom >= 0.7) {
+      for (const w of this.wires) {
+        const wm = prof.wires.get(w.id);
+        if (!wm || (wm.current_mA < 1 && !wm.overloaded)) continue;
+        const path = this._wirePath(w);
+        let mid = null;
+        if (path?.type === 'orthogonal' && path.pts?.length >= 2) {
+          const idx = Math.floor((path.pts.length - 1) / 2);
+          mid = {
+            x: (path.pts[idx].x + path.pts[idx + 1].x) / 2,
+            y: (path.pts[idx].y + path.pts[idx + 1].y) / 2,
+          };
+        } else if (path?.type === 'bezier') {
+          mid = {
+            x: 0.125 * path.p1.x + 0.375 * path.c1.x + 0.375 * path.c2.x + 0.125 * path.p2.x,
+            y: 0.125 * path.p1.y + 0.375 * path.c1.y + 0.375 * path.c2.y + 0.125 * path.p2.y,
+          };
+        }
+        if (!mid) continue;
+        const col = this._heatmapColor(wm.current_mA, wm.overloaded);
+        const tag = wm.overloaded ? `SHORT ${Math.round(wm.current_mA)}mA` : `${wm.current_mA.toFixed(wm.current_mA >= 10 ? 0 : 1)}mA`;
+        this._drawPill(ctx, mid.x, mid.y, tag, 'rgba(13, 17, 23, 0.88)', col, '#e2e8f0', Math.max(7.5, 9 / this.zoom));
+      }
+    }
+  }
+
+  _drawHeatmapLegend(ctx) {
+    const summary = this._thermalProfile?.summary || { totalPower_mW: 0, maxCurrent_mA: 0, overloadedCount: 0 };
+    const cw = this._viewportWidth || this.canvas?.width || 800;
+    const ch = this._viewportHeight || this.canvas?.height || 600;
+    const pTotal = summary.totalPower_mW >= 1000
+      ? `${(summary.totalPower_mW / 1000).toFixed(2)} W`
+      : `${summary.totalPower_mW.toFixed(1)} mW`;
+    const iPeak = summary.maxCurrent_mA >= 1000
+      ? `${(summary.maxCurrent_mA / 1000).toFixed(2)} A`
+      : `${summary.maxCurrent_mA.toFixed(1)} mA`;
+
+    const text = `HEATMAP  Load: ${pTotal}  Peak: ${iPeak}${summary.overloadedCount ? `  ⚠ ${summary.overloadedCount} Overloaded` : ''}`;
+    ctx.save();
+    ctx.font = `600 11px 'JetBrains Mono', Consolas, monospace`;
+    const boxW = Math.min(cw - 24, ctx.measureText(text).width + 92);
+    const boxH = 26;
+    const x = 12;
+    const y = Math.max(12, ch - 38);
+
+    ctx.fillStyle = 'rgba(13, 17, 23, 0.88)';
+    ctx.strokeStyle = summary.overloadedCount ? '#ef4444' : 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 1;
+    if (typeof ctx.roundRect === 'function') {
+      ctx.beginPath();
+      ctx.roundRect(x, y, boxW, boxH, 6);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillRect(x, y, boxW, boxH);
+      ctx.strokeRect(x, y, boxW, boxH);
+    }
+
+    // Mini thermal gradient swatch bar
+    const grad = ctx.createLinearGradient(x + 8, 0, x + 68, 0);
+    grad.addColorStop(0, '#22d3ee');
+    grad.addColorStop(0.35, '#4ade80');
+    grad.addColorStop(0.65, '#facc15');
+    grad.addColorStop(1, '#ff1744');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x + 8, y + 9, 58, 8);
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + 74, y + boxH / 2);
+    ctx.restore();
+  }
+
+  _drawERCMarkers(ctx) {
+    if (!this.ercReport || !Array.isArray(this.ercReport.issues)) return;
+    const defs = window.ArduinoComponents?.COMPONENT_DEFS || {};
+    const flaggedComps = new Map();
+    const flaggedWires = new Map();
+
+    for (const issue of this.ercReport.issues) {
+      const rank = issue.severity === 'error' ? 2 : 1;
+      for (const cid of (issue.componentIds || [])) {
+        if ((flaggedComps.get(cid)?.rank || 0) < rank) {
+          flaggedComps.set(cid, { rank, issue });
+        }
+      }
+      for (const wid of (issue.wireIds || [])) {
+        if ((flaggedWires.get(wid)?.rank || 0) < rank) {
+          flaggedWires.set(wid, { rank, issue });
+        }
+      }
+    }
+
+    for (const [wid, entry] of flaggedWires) {
+      const wire = this.wires.find(w => w.id === wid);
+      if (!wire) continue;
+      const path = this._wirePath(wire);
+      if (!path) continue;
+      const col = entry.rank === 2 ? '#ef4444' : '#f59e0b';
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 9 / this.zoom;
+      ctx.lineCap = 'round';
+      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([6 / this.zoom, 4 / this.zoom]);
+      if (path.type === 'bezier') {
+        ctx.beginPath();
+        ctx.moveTo(path.p1.x, path.p1.y);
+        ctx.bezierCurveTo(path.c1.x, path.c1.y, path.c2.x, path.c2.y, path.p2.x, path.p2.y);
+      } else {
+        this._buildOrthogonalPath(ctx, path.pts, wire);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const [cid, entry] of flaggedComps) {
+      const inst = this.components.find(c => c.id === cid);
+      if (!inst) continue;
+      const def = defs[inst.type];
+      const w = def ? def.width : 50;
+      const h = def ? def.height : 50;
+      const isErr = entry.rank === 2;
+      const col = isErr ? '#ef4444' : '#f59e0b';
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.2 / this.zoom;
+      if (typeof ctx.setLineDash === 'function') ctx.setLineDash([5 / this.zoom, 4 / this.zoom]);
+      ctx.strokeRect(inst.x - 5, inst.y - 5, w + 10, h + 10);
+      ctx.restore();
+      this._drawPill(
+        ctx,
+        inst.x + w,
+        inst.y - 4,
+        isErr ? '! ERR' : '! WARN',
+        col,
+        '#0d1117',
+        '#ffffff',
+        Math.max(8, 9.5 / this.zoom)
+      );
+    }
+  }
+
   toggleNetworkTopology(force) {
     if (typeof force === 'boolean') {
       this.showNetworkTopology = force;
@@ -5743,9 +6608,184 @@ class CircuitCanvas {
     } catch (e) { }
   }
 
+  /* -------------- SUBCIRCUITS / BLACK-BOX MODULES -------------- */
+  _syncSubcircuitRuntimeStates() {
+    const mgr = (typeof window !== 'undefined' && window.SubcircuitManager) ? window.SubcircuitManager : null;
+    for (const inst of this.components) {
+      const subDef = inst.props?.subcircuitDef || (mgr ? mgr.get(inst.type) : null);
+      if (!subDef || !Array.isArray(subDef.components)) continue;
+      inst.runtimeState = inst.runtimeState || {};
+      const leds = [];
+      for (const ic of subDef.components) {
+        if (ic.type && ic.type.startsWith('led')) {
+          const innerId = `${inst.id}__${ic.id}`;
+          const vA = this.engine ? (this.engine.getVoltageAtPin(innerId, 'anode') || 0) : 0;
+          const vC = this.engine ? (this.engine.getVoltageAtPin(innerId, 'cathode') || 0) : 0;
+          leds.push({ id: ic.id, lit: (vA - vC) >= 1.5, color: ic.props?.color || '#4ade80' });
+        }
+      }
+      inst.runtimeState.innerLeds = leds;
+    }
+  }
+
+  packSelectionAsSubcircuit({ name, color, selectedPorts } = {}) {
+    const mgr = (typeof window !== 'undefined' && window.SubcircuitManager) ? window.SubcircuitManager : null;
+    if (!mgr) return null;
+    const analysis = mgr.analyzeSelection(this.components, this.wires);
+    if (!analysis || analysis.components.length === 0) return null;
+
+    const chosenPorts = Array.isArray(selectedPorts) && selectedPorts.length > 0
+      ? selectedPorts
+      : analysis.candidatePorts.filter(p => p.selected);
+
+    const modDef = mgr.createModule({ name, color, analysis, selectedPorts: chosenPorts });
+    if (!modDef) return null;
+
+    const selIds = new Set(this.components.filter(c => c.selected).map(c => c.id));
+    this._pushHistory();
+
+    // Place black-box module at center of packed components
+    const bx = this._snap(analysis.centerX - (modDef.width || 136) / 2);
+    const by = this._snap(analysis.centerY - (modDef.height || 72) / 2);
+    const boxInst = {
+      id: `comp_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+      type: modDef.id,
+      x: bx,
+      y: by,
+      width: modDef.width,
+      height: modDef.height,
+      props: { label: modDef.name, subcircuitDef: modDef },
+      runtimeState: {},
+      selected: true,
+      rotation: 0,
+    };
+
+    // Map old internal endpoint -> new black-box port id
+    const portMap = new Map();
+    for (const p of (modDef.ports || [])) {
+      portMap.set(`${p.targetInstId}:${p.targetPinId}`, p.id);
+    }
+
+    // Update wires: drop internal wires, rewire boundary wires to black-box ports
+    const nextWires = [];
+    for (const w of this.wires) {
+      const fromIn = selIds.has(w.from.instId);
+      const toIn = selIds.has(w.to.instId);
+      if (fromIn && toIn) continue; // now internal to box
+      if (fromIn) {
+        const portId = portMap.get(`${w.from.instId}:${w.from.pinId}`);
+        if (portId) nextWires.push({ ...w, from: { instId: boxInst.id, pinId: portId } });
+      } else if (toIn) {
+        const portId = portMap.get(`${w.to.instId}:${w.to.pinId}`);
+        if (portId) nextWires.push({ ...w, to: { instId: boxInst.id, pinId: portId } });
+      } else {
+        nextWires.push(w);
+      }
+    }
+
+    this.components = this.components.filter(c => !selIds.has(c.id));
+    this.components.push(boxInst);
+    this.wires = nextWires;
+    this.selected = boxInst;
+    this.selectedWire = null;
+    this._onChanged();
+    this._notifySelectionChange();
+    this._render();
+    return { modDef, boxInst };
+  }
+
+  explodeSubcircuit(instId) {
+    const idx = this.components.findIndex(c => c.id === instId);
+    if (idx < 0) return null;
+    const boxInst = this.components[idx];
+    const mgr = (typeof window !== 'undefined' && window.SubcircuitManager) ? window.SubcircuitManager : null;
+    const subDef = boxInst.props?.subcircuitDef || (mgr ? mgr.get(boxInst.type) : null);
+    if (!subDef || !Array.isArray(subDef.components)) return null;
+
+    const defs = (typeof window !== 'undefined' && window.ArduinoComponents?.COMPONENT_DEFS) || {};
+    this._pushHistory();
+    this._selectAll(false);
+
+    const idMap = new Map();
+    const restored = [];
+    for (const ic of subDef.components) {
+      const newId = `comp_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+      idMap.set(ic.id, newId);
+      const def = defs[ic.type];
+      const comp = {
+        id: newId,
+        type: ic.type,
+        x: Math.round(boxInst.x + (ic.x || 0)),
+        y: Math.round(boxInst.y + (ic.y || 0)),
+        width: def ? def.width : (ic.width || 40),
+        height: def ? def.height : (ic.height || 40),
+        props: JSON.parse(JSON.stringify(ic.props || (def ? def.defaultProps : {}))),
+        runtimeState: {},
+        selected: true,
+        rotation: ic.rotation || 0,
+      };
+      restored.push(comp);
+    }
+
+    // Reconnect external wires from box ports to restored internal pins
+    const portLookup = new Map((subDef.ports || []).map(p => [p.id, p]));
+    const nextWires = [];
+    for (const w of this.wires) {
+      const updated = { ...w, from: { ...w.from }, to: { ...w.to } };
+      let valid = true;
+      if (updated.from.instId === boxInst.id) {
+        const port = portLookup.get(updated.from.pinId);
+        const mappedId = port ? idMap.get(port.targetInstId) : null;
+        if (mappedId) { updated.from = { instId: mappedId, pinId: port.targetPinId }; }
+        else valid = false;
+      }
+      if (updated.to.instId === boxInst.id) {
+        const port = portLookup.get(updated.to.pinId);
+        const mappedId = port ? idMap.get(port.targetInstId) : null;
+        if (mappedId) { updated.to = { instId: mappedId, pinId: port.targetPinId }; }
+        else valid = false;
+      }
+      if (valid) nextWires.push(updated);
+    }
+
+    // Restore internal wires
+    for (const iw of (subDef.wires || [])) {
+      const fromId = idMap.get(iw.from.instId);
+      const toId = idMap.get(iw.to.instId);
+      if (fromId && toId) {
+        nextWires.push({
+          id: `wire_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+          from: { instId: fromId, pinId: iw.from.pinId },
+          to: { instId: toId, pinId: iw.to.pinId },
+          color: iw.color || null,
+          waypoints: Array.isArray(iw.waypoints)
+            ? iw.waypoints.map(p => ({ x: Math.round(boxInst.x + p.x), y: Math.round(boxInst.y + p.y) }))
+            : [],
+          routeStyle: iw.routeStyle || 'orthogonal',
+          bezierCtrl: iw.bezierCtrl || null,
+        });
+      }
+    }
+
+    this.components.splice(idx, 1, ...restored);
+    this.wires = nextWires;
+    this.selected = restored[restored.length - 1] || null;
+    this.selectedWire = null;
+    this._onChanged();
+    this._notifySelectionChange();
+    this._render();
+    return restored;
+  }
+
   /* -------------- SERIALIZE -------------- */
   serialize() {
-    return {
+    const mgr = (typeof window !== 'undefined' && window.SubcircuitManager) ? window.SubcircuitManager : null;
+    const subcircuitsMap = new Map();
+    for (const c of this.components) {
+      const sd = c.props?.subcircuitDef || (mgr ? mgr.get(c.type) : null);
+      if (sd && sd.id) subcircuitsMap.set(sd.id, sd);
+    }
+    const out = {
       components: this.components.map(c => ({
         id: c.id,
         type: c.type,
@@ -5774,10 +6814,15 @@ class CircuitCanvas {
         return item;
       }),
     };
+    if (subcircuitsMap.size > 0) {
+      out.subcircuits = Array.from(subcircuitsMap.values());
+    }
+    return out;
   }
 
   deserialize(data) {
     if (!data || typeof data !== 'object') return;
+    window.SubcircuitManager?.hydrateFromCircuit?.(data);
     const defs = window.ArduinoComponents && window.ArduinoComponents.COMPONENT_DEFS
       ? window.ArduinoComponents.COMPONENT_DEFS : {};
 
@@ -5943,13 +6988,10 @@ class CircuitCanvas {
         tc.beginPath(); tc.moveTo(gsX, y); tc.lineTo(geX, y); tc.stroke();
       }
 
-      // Draw wires
-      this._drawWires(tc);
+      // Draw breadboards, components, then wires ON TOP so wires over slots/pins remain visible
+      this._drawCircuitLayers(tc, false);
 
       try { this._drawLvlTags(tc); } catch (_e) { /* guard */ }
-
-      // Draw components
-      this._drawComponents(tc);
 
       try { this._drawInteractives(tc); } catch (_e) { /* guard */ }
       this._drawOverlays(tc, fitZoom, true);
@@ -5974,12 +7016,12 @@ class CircuitCanvas {
 
   // Get whichever microcontroller board instance is placed (first one found)
   getBoardInst() {
-    return this.components.find(c => c.type === 'arduino_uno' || c.type === 'esp32_devkit_v1' || c.type === 'esp32_s3' || c.type === 'esp32_c3' || c.type === 'arduino_nano' || c.type === 'stm32f746_disco' || c.type === 'lpc2148' || c.type === 'pico2w' || c.type === 'teensy41' || c.type === 'intel_8085' || c.type === 'intel_8051' || c.type === 'industrial_plc') || null;
+    return this.components.find(c => c.type === 'arduino_uno' || c.type === 'esp32_devkit_v1' || c.type === 'esp32_s3' || c.type === 'esp32_c3' || c.type === 'esp32_cam' || c.type === 'arduino_nano' || c.type === 'stm32f746_disco' || c.type === 'lpc2148' || c.type === 'pico2w' || c.type === 'teensy41' || c.type === 'intel_8085' || c.type === 'intel_8051' || c.type === 'industrial_plc') || null;
   }
 
   // Get all board instances on the canvas
   getAllBoardInsts() {
-    return this.components.filter(c => c.type === 'arduino_uno' || c.type === 'esp32_devkit_v1' || c.type === 'esp32_s3' || c.type === 'esp32_c3' || c.type === 'arduino_nano' || c.type === 'stm32f746_disco' || c.type === 'lpc2148' || c.type === 'pico2w' || c.type === 'teensy41' || c.type === 'intel_8085' || c.type === 'intel_8051' || c.type === 'industrial_plc');
+    return this.components.filter(c => c.type === 'arduino_uno' || c.type === 'esp32_devkit_v1' || c.type === 'esp32_s3' || c.type === 'esp32_c3' || c.type === 'esp32_cam' || c.type === 'arduino_nano' || c.type === 'stm32f746_disco' || c.type === 'lpc2148' || c.type === 'pico2w' || c.type === 'teensy41' || c.type === 'intel_8085' || c.type === 'intel_8051' || c.type === 'industrial_plc');
   }
 
   // Get board instance by index (0-based)
@@ -5991,18 +7033,20 @@ class CircuitCanvas {
   // Trigger on-canvas animated radio wave ripples and flying packet tokens
   triggerWirelessPulse(boardIdxOrId, protocol, toBoardIdxOrId) {
     let board = null;
-    if (protocol === 'ethernet') {
+    if (typeof boardIdxOrId === 'string') {
+      board = this.components.find(c => c.id === boardIdxOrId) || null;
+    } else if (boardIdxOrId && typeof boardIdxOrId === 'object') {
+      board = boardIdxOrId;
+    }
+    if (!board && protocol === 'ethernet') {
       board = this.components.find(c => c.type === 'w5500_module' || c.type === 'w5500');
     }
     if (!board) {
       if (typeof boardIdxOrId === 'number') {
         board = this.getBoardInstByIndex(boardIdxOrId);
       } else if (typeof boardIdxOrId === 'string') {
-        board = this.components.find(c => c.id === boardIdxOrId) ||
-                this.getBoardInstByIndex(parseInt(boardIdxOrId.replace(/\D/g, '') || '1', 10) - 1) ||
+        board = this.getBoardInstByIndex(parseInt(boardIdxOrId.replace(/\D/g, '') || '1', 10) - 1) ||
                 this.getBoardInstByIndex(0);
-      } else if (boardIdxOrId && typeof boardIdxOrId === 'object') {
-        board = boardIdxOrId;
       }
     }
     if (!board) {
@@ -6314,6 +7358,35 @@ class CircuitCanvas {
       }
     }
 
+    // E. Wired LAN / Router / Switch / Hub / Server Topology Badges
+    const netNodes = this.components.filter(c =>
+      c.type === 'network_hub' || c.type === 'network_switch' ||
+      c.type === 'network_router' || c.type === 'network_server' || c.type === 'network_pc'
+    );
+    for (const nd of netNodes) {
+      const { cx } = getCenter(nd);
+      let badgeTxt = nd.props?.label || nd.type;
+      let col = '#38bdf8';
+      if (nd.type === 'network_router') {
+        badgeTxt = `GW ${nd.props?.lanIp || '192.168.1.1'}`;
+        col = '#a78bfa';
+      } else if (nd.type === 'network_server') {
+        badgeTxt = `${nd.props?.ipAddress || '192.168.1.10'}:${nd.props?.port || 80}`;
+        col = '#34d399';
+      } else if (nd.type === 'network_pc') {
+        badgeTxt = `${nd.props?.hostname || 'PC'} (${nd.props?.ipAddress || '192.168.1.50'})`;
+        col = '#60a5fa';
+      } else if (nd.type === 'network_switch') {
+        const st = window.NetworkTopology?.getState(nd.id);
+        badgeTxt = `L2 Switch (${st ? Object.keys(st.macTable || {}).length : 0} MACs)`;
+        col = '#22d3ee';
+      } else if (nd.type === 'network_hub') {
+        badgeTxt = 'L1 Hub (Broadcast)';
+        col = '#fbbf24';
+      }
+      drawBadge(badgeTxt, cx, nd.y - 12, 'rgba(15, 23, 42, 0.90)', col);
+    }
+
     ctx.restore();
   }
 
@@ -6362,7 +7435,17 @@ class CircuitCanvas {
   updateSimState(pinStates) {
     if (this._updatingSimState) return;
     this._updatingSimState = true;
-    try { this._updateSimStateInner(pinStates); } finally { this._updatingSimState = false; }
+    try {
+      this._updateSimStateInner(pinStates);
+      if (typeof this._syncSubcircuitRuntimeStates === 'function') {
+        this._syncSubcircuitRuntimeStates();
+      }
+      if (this.heatmapMode && typeof this.refreshThermalProfile === 'function') {
+        this.refreshThermalProfile();
+      }
+    } finally {
+      this._updatingSimState = false;
+    }
   }
 
   _updateSimStateInner(pinStates) {
@@ -6384,8 +7467,15 @@ class CircuitCanvas {
 
     // Rebuild electrical graph with current relay states
     this.engine.buildGraph(this.components, this.wires);
-    // Pre-update DAC0808 / MCP4725 so their analog output voltages are solved into downstream nets in this pass
+    // Pre-update DAC0808 / MCP4725 / Function Generator so their output voltages are solved into downstream nets in this pass
     for (const inst of this.components) {
+      if (inst.type === 'func_gen') {
+        const def = window.ArduinoComponents?.COMPONENT_DEFS?.func_gen;
+        if (def && typeof def.step === 'function') {
+          def.step(inst, window.ArduinoSim);
+        }
+        continue;
+      }
       if (inst.type === 'ic_dac0808' || inst.type === 'ic_mcp4725') {
         const CompClass = getComponentClass(inst.type);
         if (CompClass) {
@@ -6431,19 +7521,27 @@ class CircuitCanvas {
     // Feed back solved voltages for Arduino input pins so external signals
     // (func_gen, sensors, etc.) propagate to pinStates ← _emitPinChange ← interrupts
     const sim = window.ArduinoSim;
-    if (sim && this.engine.pinToNet) {
-      const arduinoTypes = ['arduino_uno', 'arduino_nano', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'];
+    if (this.engine.pinToNet) {
+      const arduinoTypes = ['arduino_uno', 'arduino_nano', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'esp32_cam', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'];
       for (const inst of this.components) {
         if (!arduinoTypes.includes(inst.type)) continue;
-        const maxV = (inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3' || inst.type === 'stm32f746_disco' || inst.type === 'lpc2148' || inst.type === 'pico2w' || inst.type === 'teensy41') ? 3.3 : 5.0;
+        const boardSim = this._getSimForInst(inst);
+        if (!boardSim) continue;
+        const maxV = (inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3' || inst.type === 'esp32_cam' || inst.type === 'stm32f746_disco' || inst.type === 'lpc2148' || inst.type === 'pico2w' || inst.type === 'teensy41') ? 3.3 : 5.0;
+        const managedEdgePins = (typeof boardSim._pumpExternalEdges === 'function' && boardSim.isRunning)
+          ? boardSim._pumpExternalEdges(boardSim._lastCanvasEdgeMs ?? 0, boardSim.simTime || 0)
+          : null;
+        if (boardSim.isRunning) boardSim._lastCanvasEdgeMs = boardSim.simTime || 0;
         for (const [pinKey, net] of this.engine.pinToNet) {
           if (!pinKey.startsWith(inst.id + ':')) continue;
           const pinId = pinKey.slice(inst.id.length + 1);
           const pinNum = this._pinToNumber(pinId);
           if (pinNum == null) continue;
-          const mode = sim.pinModes?.[`pin_${pinNum}`];
+          const mode = boardSim.pinModes?.[`pin_${pinNum}`];
           if (mode !== 'INPUT' && mode !== 'INPUT_PULLUP' && mode !== 'INPUT_PULLDOWN') continue;
 
+          const key = `pin_${pinNum}`;
+          if (managedEdgePins && managedEdgePins.has(key)) continue;
           let voltage = net.voltage || 0;
           if (mode === 'INPUT_PULLUP'
             && (!net.sources || net.sources.length === 0)
@@ -6451,11 +7549,10 @@ class CircuitCanvas {
             voltage = maxV;
           }
           const digitalVal = voltage >= maxV / 2 ? 1 : 0;
-          const key = `pin_${pinNum}`;
-          const currentVal = sim.pinStates?.[key];
+          const currentVal = boardSim.pinStates?.[key];
           const defaultVal = mode === 'INPUT_PULLUP' ? 1 : 0;
           if (digitalVal !== (currentVal ?? defaultVal)) {
-            sim.setPinState(key, digitalVal);
+            boardSim.setPinState(key, digitalVal);
           }
         }
       }
@@ -6825,51 +7922,6 @@ class CircuitCanvas {
           inst.runtimeState.iAux_mA = Math.round(iAuxA * 1000 * 10) / 10;
           break;
         }
-        case 'buzzer': {
-          const vccNet = this._tracePinNet(inst.id, 'vcc');
-          const gndNet = this._tracePinNet(inst.id, 'gnd');
-          const hasGnd = gndNet.grounds.length > 0;
-          const bestSource = vccNet.sources.find(s => s.voltage > 1.5) || null;
-          const hasVcc = Boolean(bestSource);
-          const active = hasVcc && hasGnd;
-          if (!inst.runtimeState) inst.runtimeState = {};
-          inst.runtimeState.active = active;
-
-          const sim = window.ArduinoSim;
-          const mode = (inst.props && inst.props.mode) || 'auto';
-          const toneKey = `comp_${inst.id}`;
-
-          if (active && sim) {
-            const hasMicroTone = bestSource && (bestSource.isTone || (bestSource.pinKey && typeof sim.isToneActive === 'function' && sim.isToneActive(bestSource.pinKey)));
-            if (hasMicroTone) {
-              inst.runtimeState.frequency = (bestSource.pinKey && typeof sim.getActiveToneFreq === 'function') ? sim.getActiveToneFreq(bestSource.pinKey) : (inst.props?.frequency || 1000);
-              if (inst.runtimeState._activeToneStarted && typeof sim._stopTone === 'function') {
-                sim._stopTone(toneKey);
-                inst.runtimeState._activeToneStarted = false;
-              }
-            } else if (mode === 'active' || mode === 'auto') {
-              const freq = Number(inst.props && inst.props.frequency) || 2300;
-              inst.runtimeState.frequency = freq;
-              if (!inst.runtimeState._activeToneStarted && typeof sim._startTone === 'function') {
-                sim._startTone(toneKey, freq);
-                inst.runtimeState._activeToneStarted = true;
-              }
-            } else {
-              inst.runtimeState.frequency = 0;
-              if (inst.runtimeState._activeToneStarted && typeof sim._stopTone === 'function') {
-                sim._stopTone(toneKey);
-                inst.runtimeState._activeToneStarted = false;
-              }
-            }
-          } else {
-            inst.runtimeState.frequency = 0;
-            if (inst.runtimeState && inst.runtimeState._activeToneStarted && sim && typeof sim._stopTone === 'function') {
-              sim._stopTone(toneKey);
-              inst.runtimeState._activeToneStarted = false;
-            }
-          }
-          break;
-        }
         case 'tm1637': {
           const hasVccWire = this.wires.some(w =>
             (w.from && w.from.instId === inst.id && w.from.pinId === 'VCC') ||
@@ -6910,13 +7962,14 @@ class CircuitCanvas {
             const comNet = this._tracePinNet(inst.id, 'com');
             powered = commonAnode ? comNet.sources.length > 0 : comNet.grounds.length > 0;
           }
+          const segSim = this._getSimForInst(inst);
           const segments = {};
           segPins.forEach((pinId, i) => {
             let bright = 0;
             const pinNum = this._getConnectedPinNum(inst.id, pinId);
-            if (powered && pinNum !== null && sim && sim.pinStates) {
-              const raw = sim.pinStates[`pin_${pinNum}`];
-              const mode = sim.pinModes ? sim.pinModes[`pin_${pinNum}`] : undefined;
+            if (powered && pinNum !== null && segSim && segSim.pinStates) {
+              const raw = segSim.pinStates[`pin_${pinNum}`];
+              const mode = segSim.pinModes ? segSim.pinModes[`pin_${pinNum}`] : undefined;
               const isInput = mode === 'INPUT' || mode === 'INPUT_PULLUP';
               if (raw !== undefined && raw !== null) {
                 if (commonAnode) {
@@ -6930,14 +7983,14 @@ class CircuitCanvas {
                   bright = raw <= 1 ? 1 : Math.min(raw / 255, 1);
                 }
               }
-            } else if (powered && pinNum === null && sim && typeof sim.getPinVoltage === 'function'
+            } else if (powered && pinNum === null && segSim && typeof segSim.getPinVoltage === 'function'
               && this.wires.some(w =>
                 (w.from.instId === inst.id && w.from.pinId === pinId) ||
                 (w.to.instId === inst.id && w.to.pinId === pinId))) {
               // No Arduino pin on this net — resolve the far end (IC output,
               // sensor, power rail) through the wire-graph voltage walk and
               // map 0–5 V onto the 0–255 raw scale used above.
-              const volts = Number(sim.getPinVoltage(inst, pinId)) || 0;
+              const volts = Number(segSim.getPinVoltage(inst, pinId)) || 0;
               const raw = Math.max(0, Math.min(255, Math.round(volts * 51)));
               if (commonAnode) bright = raw === 0 ? 1 : 1 - Math.min(raw / 255, 1);
               else if (raw > 0) bright = Math.min(raw / 255, 1);
@@ -6945,6 +7998,43 @@ class CircuitCanvas {
             segments[segKeys[i]] = bright;
           });
           inst.runtimeState.segments = segments;
+          break;
+        }
+        case 'multi_led_array': {
+          inst.runtimeState = inst.runtimeState || {};
+          const ledSim = this._getSimForInst(inst);
+          const gndWired = this.wires.some(w =>
+            (w.from.instId === inst.id && w.from.pinId === 'gnd') ||
+            (w.to.instId === inst.id && w.to.pinId === 'gnd'));
+          let powered = true;
+          if (gndWired) {
+            const gndNet = this._tracePinNet(inst.id, 'gnd');
+            powered = gndNet.grounds.length > 0;
+          }
+          const ledPins = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8'];
+          for (const pinId of ledPins) {
+            let val = 0;
+            if (powered) {
+              const pinNum = this._getConnectedPinNum(inst.id, pinId);
+              if (pinNum !== null && ledSim && ledSim.pinStates) {
+                const raw = ledSim.pinStates[`pin_${pinNum}`];
+                const mode = ledSim.pinModes ? ledSim.pinModes[`pin_${pinNum}`] : undefined;
+                const isInput = mode === 'INPUT' || mode === 'INPUT_PULLUP';
+                if (!isInput && raw > 0) {
+                  val = raw <= 1 ? 255 : Math.min(255, Number(raw) || 0);
+                }
+              } else {
+                const net = this._tracePinNet(inst.id, pinId);
+                const bestSource = net.sources.sort((a, b) => b.voltage - a.voltage)[0] || null;
+                if (bestSource && bestSource.voltage >= 1.8) {
+                  val = bestSource.rawVal > 1
+                    ? Math.min(255, bestSource.rawVal)
+                    : Math.min(255, Math.round((bestSource.voltage / 5.0) * 255));
+                }
+              }
+            }
+            inst.runtimeState[pinId] = val;
+          }
           break;
         }
         case 'potentiometer': {
@@ -7001,31 +8091,34 @@ class CircuitCanvas {
           break;
         }
         case 'push_button': {
+          const btnSim = this._getSimForInst(inst);
           const pressed = inst.runtimeState.pressed;
           const p1 = this._getConnectedPinNum(inst.id, 'p1');
           const p3 = this._getConnectedPinNum(inst.id, 'p3');
-          if (p1 !== null && window.ArduinoSim) {
+          if (p1 !== null && btnSim) {
             const newVal = pressed ? 0 : 1;
-            const curVal = window.ArduinoSim.pinStates ? (window.ArduinoSim.pinStates[`pin_${p1}`] ?? (window.ArduinoSim.pinModes?.[`pin_${p1}`] === 'INPUT_PULLUP' ? 1 : 0)) : 0;
-            if (curVal !== newVal) window.ArduinoSim.setPinState(`pin_${p1}`, newVal);
+            const curVal = btnSim.pinStates ? (btnSim.pinStates[`pin_${p1}`] ?? (btnSim.pinModes?.[`pin_${p1}`] === 'INPUT_PULLUP' ? 1 : 0)) : 0;
+            if (curVal !== newVal) btnSim.setPinState(`pin_${p1}`, newVal);
           }
           break;
         }
         case 'servo': {
           if (inst.runtimeState._servoDriven) break;
+          const srvSim = this._getSimForInst(inst);
           const sigPin = this._getConnectedPinNum(inst.id, 'signal');
           let pwm = 0;
-          if (sigPin !== null && window.ArduinoSim && window.ArduinoSim.pinStates) {
-            pwm = window.ArduinoSim.pinStates[`pin_${sigPin}`] || 0;
+          if (sigPin !== null && srvSim && srvSim.pinStates) {
+            pwm = srvSim.pinStates[`pin_${sigPin}`] || 0;
           }
           inst.runtimeState.angle = Math.round((pwm / 255) * 180);
           break;
         }
         case 'servo_continuous': {
+          const srvSim = this._getSimForInst(inst);
           const sigPin = this._getConnectedPinNum(inst.id, 'signal');
           let pwm = 0;
-          if (sigPin !== null && window.ArduinoSim && window.ArduinoSim.pinStates) {
-            pwm = window.ArduinoSim.pinStates[`pin_${sigPin}`] || 0;
+          if (sigPin !== null && srvSim && srvSim.pinStates) {
+            pwm = srvSim.pinStates[`pin_${sigPin}`] || 0;
           }
           const center = 127;
           const speed = Math.max(-100, Math.min(100, Math.round(((pwm - center) / center) * 100)));
@@ -7033,13 +8126,13 @@ class CircuitCanvas {
           break;
         }
         case 'dip_switch': {
-          const sim = window.ArduinoSim;
-          if (!sim || !sim.pinStates) break;
+          const dipSim = this._getSimForInst(inst);
+          if (!dipSim || !dipSim.pinStates) break;
           const switches = inst.runtimeState?.switches ?? inst.props.switches ?? 0;
           for (let i = 0; i < 8; i++) {
             const pinNum = this._getConnectedPinNum(inst.id, String(i + 1));
             if (pinNum !== null) {
-              sim.pinStates[`pin_${pinNum}`] = (switches >> i) & 1 ? 1 : 0;
+              dipSim.pinStates[`pin_${pinNum}`] = (switches >> i) & 1 ? 1 : 0;
             }
           }
           break;
@@ -7082,27 +8175,39 @@ class CircuitCanvas {
           break;
         }
         case 'dc_motor': {
-          let pwm = 0;
+          const sim = window.ArduinoSim;
+          const simRunning = !!(sim && sim.isRunning !== false && sim.pinStates);
+          let speed = 0;
+          let driveSource = 'none';
 
-          // 1. Try Arduino PWM pin
-          const inPin = this._getConnectedPinNum(inst.id, 'in');
-          if (inPin !== null && window.ArduinoSim && window.ArduinoSim.pinStates) {
-            pwm = window.ArduinoSim.pinStates[`pin_${inPin}`] || 0;
+          // 1. Try Arduino / PLC pin
+          if (simRunning) {
+            const inPin = this._getConnectedPinNum(inst.id, 'in');
+            if (inPin !== null) {
+              const key = `pin_${inPin}`;
+              const raw = Number(sim.pinStates[key] || 0);
+              if (raw > 0) {
+                speed = (raw === 1 && sim.pinModes?.[key] !== 'PWM') ? 1 : Math.min(1, raw / 255);
+                driveSource = 'sim';
+              }
+            }
           }
 
-          // 2. Try L298N motor driver output
-          if (pwm === 0) {
+          // 2. Try L298N motor driver output (preserving direction)
+          if (speed === 0 && simRunning) {
             const target = this._getWireTarget(inst.id, 'in');
             if (target && target.inst.type === 'l298n') {
               const l298 = target.inst;
               const pinId = target.pinId;
-              if (pinId === 'OUT1' || pinId === 'OUT2') pwm = Math.abs((l298.runtimeState?.motorA || 0)) * 255;
-              else if (pinId === 'OUT3' || pinId === 'OUT4') pwm = Math.abs((l298.runtimeState?.motorB || 0)) * 255;
+              if (pinId === 'OUT1') speed = Number(l298.runtimeState?.motorA || 0);
+              else if (pinId === 'OUT2') speed = -Number(l298.runtimeState?.motorA || 0);
+              else if (pinId === 'OUT3') speed = Number(l298.runtimeState?.motorB || 0);
+              else if (pinId === 'OUT4') speed = -Number(l298.runtimeState?.motorB || 0);
+              if (speed !== 0) driveSource = 'l298n';
             }
           }
 
           // 3. Direct DC power (bench supply, power_5v, battery, etc.)
-          let speed = Math.max(0, Math.min(1, (Number(pwm) || 0) / 255));
           if (speed === 0) {
             const inNet = this._tracePinNet(inst.id, 'in');
             const gndNet = this._tracePinNet(inst.id, 'gnd');
@@ -7111,12 +8216,14 @@ class CircuitCanvas {
               const bestSource = inNet.sources.sort((a, b) => b.voltage - a.voltage)[0];
               if (bestSource && bestSource.voltage > 0) {
                 speed = Math.min(1, bestSource.voltage / 12);
+                driveSource = 'power';
               }
             }
           }
 
-          inst.runtimeState.speed = speed;
-          inst.runtimeState.rpm = Math.round(speed * 120);
+          inst.runtimeState.speed = Math.max(-1, Math.min(1, speed));
+          inst.runtimeState.rpm = Math.round(Math.abs(inst.runtimeState.speed) * 3000);
+          inst.runtimeState._driveSource = driveSource;
           break;
         }
         case 'l298n': {
@@ -7146,6 +8253,90 @@ class CircuitCanvas {
             if (window.ArduinoSim && window.ArduinoSim.pinStates) {
               window.ArduinoSim.pinStates[`pin_${aPin}`] = val;
             }
+          }
+          break;
+        }
+        case 'soil_moisture': {
+          const moisture = Math.max(0, Math.min(100, Number(inst.runtimeState.moisture ?? inst.props?.moisture ?? 42)));
+          const dryThreshold = Math.max(5, Math.min(95, Number(inst.runtimeState.dryThreshold ?? inst.props?.dryThreshold ?? 30)));
+          const adcVal = Math.max(0, Math.min(1023, Math.round(850 - (moisture / 100) * 570)));
+          const dryAlert = moisture < dryThreshold ? 1 : 0;
+          if (window.ArduinoSim && window.ArduinoSim.pinStates) {
+            const aPin = this._getConnectedPinNum(inst.id, 'aout');
+            const dPin = this._getConnectedPinNum(inst.id, 'dout');
+            if (aPin !== null) window.ArduinoSim.pinStates[`pin_${aPin}`] = adcVal;
+            if (dPin !== null) window.ArduinoSim.pinStates[`pin_${dPin}`] = dryAlert;
+          }
+          break;
+        }
+        case 'tds_sensor': {
+          const tds = Math.max(0, Math.min(2000, Number(inst.runtimeState.tds ?? inst.props?.tds ?? 280)));
+          const waterTemp = Math.max(0, Math.min(50, Number(inst.runtimeState.waterTemp ?? inst.props?.waterTemp ?? 25)));
+          const adcVal = this._tdsToAdc(tds, waterTemp, inst.id, 'aout');
+          if (window.ArduinoSim && window.ArduinoSim.pinStates) {
+            const aPin = this._getConnectedPinNum(inst.id, 'aout');
+            if (aPin !== null) window.ArduinoSim.pinStates[`pin_${aPin}`] = adcVal;
+          }
+          break;
+        }
+        case 'sound_sensor': {
+          const soundLevel = Math.max(0, Math.min(1023, Number(inst.runtimeState.soundLevel ?? inst.props?.soundLevel ?? 320)));
+          const threshold = Math.max(0, Math.min(1023, Number(inst.runtimeState.threshold ?? inst.props?.threshold ?? 550)));
+          const triggered = soundLevel >= threshold ? 1 : 0;
+          if (window.ArduinoSim && window.ArduinoSim.pinStates) {
+            const aPin = this._getConnectedPinNum(inst.id, 'A0');
+            const dPin = this._getConnectedPinNum(inst.id, 'D0');
+            if (aPin !== null) window.ArduinoSim.pinStates[`pin_${aPin}`] = Math.round(soundLevel);
+            if (dPin !== null) window.ArduinoSim.pinStates[`pin_${dPin}`] = triggered;
+          }
+          break;
+        }
+        case 'hall_sensor': {
+          const gauss = Number(inst.runtimeState.gauss ?? inst.props?.gauss ?? 0);
+          const threshold = Number(inst.runtimeState.threshold ?? inst.props?.threshold ?? 120);
+          const magnetFlag = Boolean(inst.runtimeState.magnet ?? inst.props?.magnet ?? 0);
+          const detected = (magnetFlag || Math.abs(gauss) >= threshold) ? 1 : 0;
+          if (window.ArduinoSim && window.ArduinoSim.pinStates) {
+            const dPin = this._getConnectedPinNum(inst.id, 'DO');
+            if (dPin !== null) window.ArduinoSim.pinStates[`pin_${dPin}`] = detected;
+          }
+          break;
+        }
+        case 'ttp223_touch': {
+          const touched = Boolean(inst.runtimeState.touched ?? inst.props?.touched ?? 0) ? 1 : 0;
+          if (window.ArduinoSim && window.ArduinoSim.pinStates) {
+            const dPin = this._getConnectedPinNum(inst.id, 'SIG');
+            if (dPin !== null) window.ArduinoSim.pinStates[`pin_${dPin}`] = touched;
+          }
+          break;
+        }
+        case 'acs712': {
+          const circI = this._measureShuntCurrent(inst, 'IP+', 'IP-', 0.002);
+          const hasIpWires = (this.wires || []).some(w =>
+            (w.from?.instId === inst.id && (w.from.pinId === 'IP+' || w.from.pinId === 'IP-')) ||
+            (w.to?.instId === inst.id && (w.to.pinId === 'IP+' || w.to.pinId === 'IP-'))
+          );
+          if (hasIpWires && Math.abs(circI) > 1e-4) {
+            inst.runtimeState.measuredCurrentA = circI;
+            inst.runtimeState.current_mA = Math.abs(circI) * 1000;
+          } else {
+            delete inst.runtimeState.measuredCurrentA;
+            inst.runtimeState.current_mA = Math.abs(Number(inst.runtimeState.currentA ?? inst.props?.currentA ?? 0)) * 1000;
+          }
+          const adcVal = this._acs712ToAdc(inst);
+          if (window.ArduinoSim && window.ArduinoSim.pinStates) {
+            const aPin = this._getConnectedPinNum(inst.id, 'OUT');
+            if (aPin !== null) window.ArduinoSim.pinStates[`pin_${aPin}`] = adcVal;
+          }
+          break;
+        }
+        case 'vibration_sensor': {
+          const vib = Math.max(0, Math.min(100, Number(inst.runtimeState.vibration ?? inst.props?.vibration ?? 0)));
+          const thresh = Math.max(5, Math.min(95, Number(inst.runtimeState.threshold ?? inst.props?.threshold ?? 40)));
+          const active = vib >= thresh ? 1 : 0;
+          if (window.ArduinoSim && window.ArduinoSim.pinStates) {
+            const dPin = this._getConnectedPinNum(inst.id, 'DO');
+            if (dPin !== null) window.ArduinoSim.pinStates[`pin_${dPin}`] = active;
           }
           break;
         }
@@ -7574,11 +8765,16 @@ class CircuitCanvas {
         case 'lm741': {
           const sim = window.ArduinoSim;
           const ps = (sim && sim.pinStates) || {};
-          // Read analog voltages at IN+ and IN-
+          if (this.engine && this.engine._solved) {
+            const vOut = inst.runtimeState?.vOut ?? 0;
+            const pn = this._getConnectedPinNum(inst.id, 'OUT');
+            if (pn !== null) ps[`pin_${pn}`] = Math.max(0, Math.min(1023, Math.round((vOut / 5.0) * 1023)));
+            break;
+          }
+          // Fallback when ElectricalEngine has not solved
           const readAnalog = (id) => {
             const pn = this._getConnectedPinNum(inst.id, id);
             if (pn !== null) return (ps[`pin_${pn}`] || 0) * 5.0 / 1023.0;
-            // Check for IC output sources
             const wireTarget = this._getWireTarget(inst.id, id);
             if (wireTarget) {
               const other = wireTarget.inst;
@@ -7593,63 +8789,9 @@ class CircuitCanvas {
           };
           const vInp = readAnalog('INP');
           const vInn = readAnalog('INN');
-          const vccpNet = this.engine?.getNetForPin?.(inst.id, 'VCCP');
-          const vccp = (vccpNet && vccpNet.voltage > 1) ? vccpNet.voltage : 5.0;
-          const vccn = 0;
-
-          // Check for DAC0808 I-to-V converter topology: DAC0808.IOUT -> INN with feedback Rf (OUT -> INN)
-          let dacVOut = null;
-          const innNet = this.engine?.getNetForPin?.(inst.id, 'INN');
-          const outNet = this.engine?.getNetForPin?.(inst.id, 'OUT');
-          if (innNet && outNet) {
-            let dacInst = null;
-            for (const p of innNet.pins.values()) {
-              const c = this.components.find(x => x.id === p.instId);
-              if (c && c.type === 'ic_dac0808' && p.pinId === 'IOUT') { dacInst = c; break; }
-            }
-            if (dacInst) {
-              for (const rComp of this.components) {
-                if (rComp.type !== 'resistor') continue;
-                const n1 = this.engine.getNetForPin(rComp.id, 'p1');
-                const n2 = this.engine.getNetForPin(rComp.id, 'p2');
-                if ((n1 === innNet && n2 === outNet) || (n2 === innNet && n1 === outNet)) {
-                  const rf = (Number(rComp.props?.value) || 220) *
-                    (rComp.props?.unit === 'MΩ' ? 1e6 : rComp.props?.unit === 'kΩ' ? 1e3 : 1);
-                  const iOutA = ((dacInst.runtimeState?.iOut_mA) || 0) / 1000;
-                  dacVOut = Math.max(vccn, Math.min(vccp, iOutA * rf));
-                  break;
-                }
-              }
-            }
-          }
-
-          let vOut;
-          if (dacVOut !== null) {
-            vOut = dacVOut;
-          } else {
-            const diff = vInp - vInn;
-            vOut = diff * 100000; // High open-loop gain
-            vOut = Math.max(vccn, Math.min(vccp, vOut)); // Clamp to supply rails
-          }
+          const diff = vInp - vInn;
+          const vOut = Math.max(0, Math.min(5.0, diff * 100000));
           inst.runtimeState.vOut = vOut;
-          if (dacVOut !== null && outNet) {
-            outNet.sources = (outNet.sources || []).filter(s => !(s.type === 'ic_out' && s.instId === inst.id && s.pinId === 'OUT'));
-            outNet.grounds = (outNet.grounds || []).filter(g => !(g.instId === inst.id && g.pinId === 'OUT'));
-            if (vOut > 0) {
-              outNet.sources.push({
-                type: 'ic_out',
-                voltage: vOut,
-                rawVal: Math.max(0, Math.min(255, Math.round((vOut / 5.0) * 255))),
-                resistance: 0,
-                instId: inst.id,
-                pinId: 'OUT',
-              });
-            } else {
-              outNet.grounds.push({ instId: inst.id, pinId: 'OUT', resistance: 0 });
-            }
-            outNet.voltage = vOut;
-          }
-          // Write output voltage scaled to pin state (0-1023 for 0-5V)
           const pn = this._getConnectedPinNum(inst.id, 'OUT');
           if (pn !== null) ps[`pin_${pn}`] = Math.round((vOut / 5.0) * 1023);
           break;
@@ -8373,18 +9515,64 @@ class CircuitCanvas {
    * Returns the largest group sum, which makes the reading independent of
    * which jacks the circuit uses (V/Ω + COM, 10A + COM) and of polarity.
    */
-  _mmMeasureCurrent(inst) {
+  /**
+   * Collect all component pins reachable from `inst.id:pinId` via wires (and breadboard strips),
+   * without crossing `inst`'s own internal shunt/short.
+   */
+  _collectWireGroup(inst, pinId) {
+    const group = new Set();
+    const queue = [`${inst.id}:${pinId}`];
+    const compMap = new Map();
+    for (const c of this.components) compMap.set(c.id, c);
+
+    while (queue.length > 0) {
+      const key = queue.shift();
+      if (group.has(key)) continue;
+      group.add(key);
+      const sep = key.indexOf(':');
+      const cInstId = key.slice(0, sep);
+      const cPinId = key.slice(sep + 1);
+      for (const w of this.wires) {
+        let ni, np;
+        if (w.from.instId === cInstId && w.from.pinId === cPinId) { ni = w.to.instId; np = w.to.pinId; }
+        else if (w.to.instId === cInstId && w.to.pinId === cPinId) { ni = w.from.instId; np = w.from.pinId; }
+        else continue;
+        queue.push(`${ni}:${np}`);
+      }
+      // Also follow breadboard row/rail continuity if connected to a breadboard
+      const comp = compMap.get(cInstId);
+      if (comp && (comp.type === 'breadboard' || comp.type === 'breadboard_small') && this.engine?._breadboardGroup) {
+        const grp = this.engine._breadboardGroup(cPinId);
+        if (grp) {
+          const defs = window.ArduinoComponents?.COMPONENT_DEFS || {};
+          const bbPins = defs[comp.type]?.pins || [];
+          for (const p of bbPins) {
+            if (p.id !== cPinId && this.engine._breadboardGroup(p.id) === grp) {
+              queue.push(`${cInstId}:${p.id}`);
+            }
+          }
+        }
+      }
+    }
+    return group;
+  }
+
+  /**
+   * Compute net current (amps) leaving `pinId` of a series instrument/shunt into external branches.
+   * Positive return value means current flows OUT of `pinId` into the circuit.
+   */
+  _measurePinGroupCurrent(inst, refNet, pinId, precomputedGroup = null) {
     const engine = this.engine;
-    const meterNet = engine.getNetForPin(inst.id, 'probe_red')
-      || engine.getNetForPin(inst.id, 'probe_com');
-    if (!meterNet) return 0;
-    const vNet = meterNet.voltage;
+    if (!engine || !refNet) return 0;
+    const vNet = refNet.voltage;
 
     const branchResistance = (comp) => {
       switch (comp.type) {
         case 'resistor':
           return (Number(comp.props?.value) || 220)
             * (comp.props?.unit === 'kΩ' ? 1e3 : comp.props?.unit === 'MΩ' ? 1e6 : 1);
+        case 'inductor':
+          return Math.max(0.01, Number(comp.props?.dcr ?? 1.0) || 1.0);
         case 'bulb_12v': return 12;
         case 'led': case 'led_green': case 'led_blue':
         case 'led_yellow': case 'led_orange': case 'led_white': return 20;
@@ -8394,105 +9582,284 @@ class CircuitCanvas {
       }
     };
 
-    // All pins reachable from a jack through wires only
-    const wireGroup = (pinId) => {
-      const group = new Set();
-      const queue = [`${inst.id}:${pinId}`];
-      while (queue.length > 0) {
-        const key = queue.shift();
-        if (group.has(key)) continue;
-        group.add(key);
-        const sep = key.indexOf(':');
-        const cInstId = key.slice(0, sep);
-        const cPinId = key.slice(sep + 1);
-        for (const w of this.wires) {
-          let ni, np;
-          if (w.from.instId === cInstId && w.from.pinId === cPinId) { ni = w.to.instId; np = w.to.pinId; }
-          else if (w.to.instId === cInstId && w.to.pinId === cPinId) { ni = w.from.instId; np = w.from.pinId; }
-          else continue;
-          queue.push(`${ni}:${np}`);
-        }
+    const group = precomputedGroup || this._collectWireGroup(inst, pinId);
+
+    const defs = window.ArduinoComponents?.COMPONENT_DEFS || {};
+    let sum = 0;
+    for (const comp of this.components) {
+      if (comp.type === 'npn_transistor' || comp.type === 'pnp_transistor') {
+        const rs = comp.runtimeState || {};
+        const cIn = group.has(`${comp.id}:collector`);
+        const bIn = group.has(`${comp.id}:base`);
+        const eIn = group.has(`${comp.id}:emitter`);
+        if (cIn && !bIn && !eIn) sum += (rs.ic || 0);
+        else if (bIn && !cIn && !eIn) sum += (rs.ib || 0);
+        else if (eIn && !cIn && !bIn) sum += (rs.ie || 0);
+        continue;
       }
-      return group;
-    };
-
-    // Sum of (V_meter − V_outside)/R over 2-terminal passives straddling the group
-    const groupAmps = (group) => {
-      const defs = window.ArduinoComponents?.COMPONENT_DEFS || {};
-      let sum = 0;
-      for (const comp of this.components) {
-        if (comp.type === 'npn_transistor' || comp.type === 'pnp_transistor') {
-          const rs = comp.runtimeState || {};
-          const cIn = group.has(`${comp.id}:collector`);
-          const bIn = group.has(`${comp.id}:base`);
-          const eIn = group.has(`${comp.id}:emitter`);
-          if (cIn && !bIn && !eIn) sum += (rs.ic || 0);
-          else if (bIn && !cIn && !eIn) sum += (rs.ib || 0);
-          else if (eIn && !cIn && !bIn) sum += (rs.ie || 0);
-          continue;
-        }
-        if (comp.type === 'n_mosfet' || comp.type === 'p_mosfet' || comp.type === 'n_channel_mosfet' || comp.type === 'p_channel_mosfet'
-          || comp.type === 'n_jfet' || comp.type === 'p_jfet' || comp.type === 'n_channel_jfet' || comp.type === 'p_channel_jfet') {
-          const rs = comp.runtimeState || {};
-          const dIn = group.has(`${comp.id}:drain`);
-          const sIn = group.has(`${comp.id}:source`);
-          const gIn = group.has(`${comp.id}:gate`);
-          if (dIn && !sIn && !gIn) sum += (rs.id || 0);
-          else if (sIn && !dIn && !gIn) sum += (rs.is_current ?? rs.id ?? 0);
-          else if (gIn && !dIn && !sIn) sum += (rs.ig || 0);
-          continue;
-        }
-        if (comp.type === 'potentiometer') {
-          const rs = comp.runtimeState || {};
-          const r1W = rs.r_1w || 5000;
-          const rW2 = rs.r_w2 || 5000;
-          const in1 = group.has(`${comp.id}:vcc`) || group.has(`${comp.id}:p1`) || group.has(`${comp.id}:cw`) || group.has(`${comp.id}:t1`);
-          const inW = group.has(`${comp.id}:wiper`) || group.has(`${comp.id}:p2`) || group.has(`${comp.id}:out`) || group.has(`${comp.id}:w`);
-          const in2 = group.has(`${comp.id}:gnd`) || group.has(`${comp.id}:p3`) || group.has(`${comp.id}:ccw`) || group.has(`${comp.id}:t2`);
-
-          const net1 = engine.getNetForPin(comp.id, 'vcc');
-          const netW = engine.getNetForPin(comp.id, 'wiper');
-          const net2 = engine.getNetForPin(comp.id, 'gnd');
-
-          if (in1 !== inW && net1 && netW) {
-            const outNet = in1 ? netW : net1;
-            sum += (vNet - outNet.voltage) / r1W;
-          }
-          if (inW !== in2 && netW && net2) {
-            const outNet = inW ? net2 : netW;
-            sum += (vNet - outNet.voltage) / rW2;
-          }
-          if (!netW && in1 !== in2 && net1 && net2) {
-            const rTot = rs.r_total || (r1W + rW2);
-            const outNet = in1 ? net2 : net1;
-            sum += (vNet - outNet.voltage) / rTot;
-          }
-          continue;
-        }
-        const r = branchResistance(comp);
-        if (r == null || r <= 0) continue;
-        const pins = defs[comp.type]?.pins;
-        if (!pins || pins.length !== 2) continue;
-        const key1 = `${comp.id}:${pins[0].id}`;
-        const key2 = `${comp.id}:${pins[1].id}`;
-        const in1 = group.has(key1);
-        const in2 = group.has(key2);
-        if (in1 === in2) continue; // both sides inside or outside
-        const net1 = engine.getNetForPin(comp.id, pins[0].id);
-        const net2 = engine.getNetForPin(comp.id, pins[1].id);
-        if (!net1 || !net2) continue;
-        const outsideNet = in1 ? net2 : net1;
-        sum += (vNet - outsideNet.voltage) / r;
+      if (comp.type === 'n_mosfet' || comp.type === 'p_mosfet' || comp.type === 'n_channel_mosfet' || comp.type === 'p_channel_mosfet'
+        || comp.type === 'n_jfet' || comp.type === 'p_jfet' || comp.type === 'n_channel_jfet' || comp.type === 'p_channel_jfet') {
+        const rs = comp.runtimeState || {};
+        const dIn = group.has(`${comp.id}:drain`);
+        const sIn = group.has(`${comp.id}:source`);
+        const gIn = group.has(`${comp.id}:gate`);
+        if (dIn && !sIn && !gIn) sum += (rs.id || 0);
+        else if (sIn && !dIn && !gIn) sum += (rs.is_current ?? rs.id ?? 0);
+        else if (gIn && !dIn && !sIn) sum += (rs.ig || 0);
+        continue;
       }
-      return sum;
-    };
+      if (comp.type === 'dc_motor') {
+        const inPin = group.has(`${comp.id}:in`);
+        const gndPin = group.has(`${comp.id}:gnd`);
+        if (inPin !== gndPin) {
+          const speed = Number(comp.runtimeState?.speed || 0);
+          if (Math.abs(speed) > 0) {
+            const motorAmps = Math.abs(speed) * 0.25;
+            sum += inPin ? motorAmps : -motorAmps;
+          }
+        }
+        continue;
+      }
+      if (comp.type === 'potentiometer') {
+        const rs = comp.runtimeState || {};
+        const r1W = rs.r_1w || 5000;
+        const rW2 = rs.r_w2 || 5000;
+        const in1 = group.has(`${comp.id}:vcc`) || group.has(`${comp.id}:p1`) || group.has(`${comp.id}:cw`) || group.has(`${comp.id}:t1`);
+        const inW = group.has(`${comp.id}:wiper`) || group.has(`${comp.id}:p2`) || group.has(`${comp.id}:out`) || group.has(`${comp.id}:w`);
+        const in2 = group.has(`${comp.id}:gnd`) || group.has(`${comp.id}:p3`) || group.has(`${comp.id}:ccw`) || group.has(`${comp.id}:t2`);
+
+        const net1 = engine.getNetForPin(comp.id, 'vcc');
+        const netW = engine.getNetForPin(comp.id, 'wiper');
+        const net2 = engine.getNetForPin(comp.id, 'gnd');
+
+        if (in1 !== inW && net1 && netW) {
+          const outNet = in1 ? netW : net1;
+          sum += (vNet - outNet.voltage) / r1W;
+        }
+        if (inW !== in2 && netW && net2) {
+          const outNet = inW ? net2 : netW;
+          sum += (vNet - outNet.voltage) / rW2;
+        }
+        if (!netW && in1 !== in2 && net1 && net2) {
+          const rTot = rs.r_total || (r1W + rW2);
+          const outNet = in1 ? net2 : net1;
+          sum += (vNet - outNet.voltage) / rTot;
+        }
+        continue;
+      }
+      if (comp.type === 'transformer') {
+        const rs = comp.runtimeState || {};
+        const rWinding = Math.max(0.05, Number(comp.props?.winding_r ?? 2.0) || 2.0);
+        const p1In = group.has(`${comp.id}:p1`);
+        const p2In = group.has(`${comp.id}:p2`);
+        if (p1In !== p2In) {
+          const netP1 = engine.getNetForPin(comp.id, 'p1');
+          const netP2 = engine.getNetForPin(comp.id, 'p2');
+          if (netP1 && netP2) {
+            const outNet = p1In ? netP2 : netP1;
+            sum += (vNet - outNet.voltage) / rWinding;
+          }
+        }
+        const s1In = group.has(`${comp.id}:s1`);
+        const s2In = group.has(`${comp.id}:s2`);
+        if (s1In !== s2In) {
+          const netS1 = engine.getNetForPin(comp.id, 's1');
+          const netS2 = engine.getNetForPin(comp.id, 's2');
+          if (netS1 && netS2) {
+            const emf = Number(rs.emf || 0);
+            if (s1In) sum += (vNet - (netS2.voltage + emf)) / rWinding;
+            else sum += (vNet - (netS1.voltage - emf)) / rWinding;
+          }
+        }
+        continue;
+      }
+      const r = branchResistance(comp);
+      if (r == null || r <= 0) continue;
+      const pins = defs[comp.type]?.pins;
+      if (!pins || pins.length !== 2) continue;
+      const key1 = `${comp.id}:${pins[0].id}`;
+      const key2 = `${comp.id}:${pins[1].id}`;
+      const in1 = group.has(key1);
+      const in2 = group.has(key2);
+      if (in1 === in2) continue; // both sides inside or outside
+      const net1 = engine.getNetForPin(comp.id, pins[0].id);
+      const net2 = engine.getNetForPin(comp.id, pins[1].id);
+      if (!net1 || !net2) continue;
+      const outsideNet = in1 ? net2 : net1;
+      // If a resistor feeds an LED (no solve() edge on LED), use the LED's solved branch current
+      if (comp.type === 'resistor' && Math.abs(vNet - outsideNet.voltage) < 1e-4
+        && outsideNet.grounds.length === 0 && outsideNet.sources.length === 0) {
+        let ledFound = false;
+        for (const c2 of this.components) {
+          if (!/^led/.test(c2.type) || !c2.runtimeState?.lit) continue;
+          if (outsideNet.hasPin && (outsideNet.hasPin(c2.id, 'anode') || outsideNet.hasPin(c2.id, 'cathode'))) {
+            const sign = outsideNet.hasPin(c2.id, 'anode') ? 1 : -1;
+            sum += sign * ((c2.runtimeState.current_mA || 0) / 1000);
+            ledFound = true;
+            break;
+          }
+        }
+        if (ledFound) continue;
+      }
+      sum += (vNet - outsideNet.voltage) / r;
+    }
+    return sum;
+  }
+
+  _mmMeasureCurrent(inst) {
+    const engine = this.engine;
+    const meterNet = engine.getNetForPin(inst.id, 'probe_red')
+      || engine.getNetForPin(inst.id, 'probe_com');
+    if (!meterNet) return 0;
 
     let best = 0;
     for (const pinId of ['probe_com', 'probe_red', 'probe_amp']) {
-      const amps = Math.abs(groupAmps(wireGroup(pinId)));
+      const amps = Math.abs(this._measurePinGroupCurrent(inst, meterNet, pinId));
       if (amps > best) best = amps;
     }
     return best;
+  }
+
+  _tdsToAdc(tdsPpm, waterTempC, instId, pinId) {
+    const compCoeff = 1.0 + 0.02 * (Number(waterTempC ?? 25) - 25.0);
+    const tds25 = Math.max(0, Number(tdsPpm || 0) / Math.max(0.2, compCoeff));
+    // Invert DFRobot TDS formula: TDS = (133.42*V^3 - 255.86*V^2 + 857.39*V) * 0.5
+    let lo = 0, hi = 2.6;
+    for (let i = 0; i < 16; i++) {
+      const mid = (lo + hi) * 0.5;
+      const calc = (133.42 * mid * mid * mid - 255.86 * mid * mid + 857.39 * mid) * 0.5;
+      if (calc < tds25) lo = mid;
+      else hi = mid;
+    }
+    const vOut = Math.max(0, Math.min(2.6, (lo + hi) * 0.5));
+    const vRef = this._resolveAnalogVRef(instId, pinId);
+    return Math.max(0, Math.min(1023, Math.round((vOut / vRef) * 1023)));
+  }
+
+  _acs712ToAdc(inst, boardInstId = null) {
+    const range = Number(inst.props?.rangeAmps || 5);
+    const rs = inst.runtimeState || {};
+    const amps = rs.measuredCurrentA !== undefined
+      ? Number(rs.measuredCurrentA)
+      : Number(rs.currentA ?? inst.props?.currentA ?? 0);
+    const sens = range === 30 ? 0.066 : (range === 20 ? 0.100 : 0.185);
+    const vOut = Math.max(0, Math.min(5.0, 2.5 + amps * sens));
+    const vRef = boardInstId
+      ? this._getBoardAnalogRef(boardInstId)
+      : this._resolveAnalogVRef(inst.id, 'OUT');
+    return Math.max(0, Math.min(1023, Math.round((vOut / vRef) * 1023)));
+  }
+
+  _getBoardAnalogRef(boardInstId) {
+    const src = (this.components || []).find(c => c.id === boardInstId);
+    return (src && (src.type === 'esp32_devkit_v1' || src.type === 'esp32_s3' || src.type === 'esp32_c3'
+      || src.type === 'stm32f746_disco' || src.type === 'lpc2148' || src.type === 'pico2w' || src.type === 'teensy41'))
+      ? 3.3 : 5.0;
+  }
+
+  _resolveAnalogVRef(sensorInstId, sensorPinId) {
+    const wt = this._getWireTarget(sensorInstId, sensorPinId);
+    if (wt && wt.inst) return this._getBoardAnalogRef(wt.inst.id);
+    return 5.0;
+  }
+
+  /**
+   * Signed current (amps, positive = pinPlus → pinMinus) through a series shunt (INA219 / ACS712).
+   * Also detects direct supply-to-ground shorts across the terminals (clamped by Bench PSU CC limit).
+   */
+  _measureIna219Current(inst) {
+    return this._measureShuntCurrent(inst, 'VIN+', 'VIN-', Math.max(0.001, Number(inst.props?.shuntResistance ?? 0.1) || 0.1));
+  }
+
+  _measureShuntCurrent(inst, pinPlus = 'VIN+', pinMinus = 'VIN-', rShuntDefault = 0.1) {
+    const engine = this.engine;
+    if (!engine) return 0;
+    const netInM = engine.getNetForPin(inst.id, pinMinus);
+    const netInP = engine.getNetForPin(inst.id, pinPlus);
+    const refNet = netInM || netInP;
+    if (!refNet) return 0;
+
+    const groupMinus = this._collectWireGroup(inst, pinMinus);
+    const groupPlus = this._collectWireGroup(inst, pinPlus);
+    if (inst.runtimeState) inst.runtimeState.shortCircuit = false;
+
+    const iOutMinus = this._measurePinGroupCurrent(inst, refNet, pinMinus, groupMinus);
+    const iOutPlus = this._measurePinGroupCurrent(inst, refNet, pinPlus, groupPlus);
+    if (Math.abs(iOutMinus) > 1e-6 || Math.abs(iOutPlus) > 1e-6) {
+      return Math.abs(iOutMinus) >= Math.abs(iOutPlus) ? iOutMinus : -iOutPlus;
+    }
+
+    // Check for a direct short across the shunt (voltage source on one terminal, 0Ω ground on the other)
+    const inspectDirectPower = (grp) => {
+      let bestSourceV = null;
+      let currentLimitA = null;
+      let hasDirectGnd = false;
+      for (const comp of this.components) {
+        if (comp.type === 'bench_power_supply') {
+          const powered = Boolean(comp.runtimeState?.powered ?? comp.props?.powered ?? 1);
+          const outOn = powered && Boolean(comp.runtimeState?.outputEnabled ?? comp.props?.outputEnabled ?? 1);
+          const vSet = Number(comp.runtimeState?.voltageSet ?? comp.props?.voltageSet ?? 12.0);
+          const iLim = Number(comp.runtimeState?.currentLimit ?? comp.props?.currentLimit ?? 2.5);
+          if (outOn && grp.has(`${comp.id}:POS`) && vSet > 0) {
+            bestSourceV = Math.max(bestSourceV ?? -Infinity, vSet);
+            currentLimitA = currentLimitA === null ? iLim : Math.min(currentLimitA, iLim);
+          }
+          if (outOn && grp.has(`${comp.id}:NEG`) && vSet > 0) {
+            bestSourceV = Math.max(bestSourceV ?? -Infinity, -vSet);
+            currentLimitA = currentLimitA === null ? iLim : Math.min(currentLimitA, iLim);
+          }
+          if (powered && grp.has(`${comp.id}:VCC_5V`)) {
+            bestSourceV = Math.max(bestSourceV ?? -Infinity, 5.0);
+            currentLimitA = currentLimitA === null ? 5.0 : Math.min(currentLimitA, 5.0);
+          }
+          if (grp.has(`${comp.id}:GND`) || grp.has(`${comp.id}:GND_5V`)) hasDirectGnd = true;
+        } else if (comp.type === 'battery') {
+          if (grp.has(`${comp.id}:pos`)) {
+            const v = Number(comp.runtimeState?.voltage ?? comp.props?.voltage ?? 3.7);
+            bestSourceV = Math.max(bestSourceV ?? -Infinity, v);
+          }
+          if (grp.has(`${comp.id}:neg`)) hasDirectGnd = true;
+        } else if (comp.type === 'power_5v') {
+          if (grp.has(`${comp.id}:vcc`)) bestSourceV = Math.max(bestSourceV ?? -Infinity, 5.0);
+        } else if (comp.type === 'power_gnd') {
+          if (grp.has(`${comp.id}:gnd`)) hasDirectGnd = true;
+        } else if (comp.type === 'mb102_power') {
+          const powered = Boolean(comp.runtimeState?.powered ?? comp.props?.powered ?? 1);
+          if (powered && (grp.has(`${comp.id}:aux_5v`) || grp.has(`${comp.id}:vcc_t`) || grp.has(`${comp.id}:vcc_b`))) {
+            bestSourceV = Math.max(bestSourceV ?? -Infinity, 5.0);
+          }
+          if (grp.has(`${comp.id}:aux_gnd`) || grp.has(`${comp.id}:gnd_t`) || grp.has(`${comp.id}:gnd_b`)) {
+            hasDirectGnd = true;
+          }
+        }
+      }
+      return { bestSourceV, currentLimitA, hasDirectGnd };
+    };
+
+    const pInfo = inspectDirectPower(groupPlus);
+    const mInfo = inspectDirectPower(groupMinus);
+    const rShunt = rShuntDefault;
+
+    if (pInfo.bestSourceV !== null && mInfo.hasDirectGnd) {
+      const rawA = Math.abs(pInfo.bestSourceV) / rShunt;
+      const limitedA = pInfo.currentLimitA !== null ? Math.min(rawA, pInfo.currentLimitA) : rawA;
+      if (inst.runtimeState) {
+        inst.runtimeState.shortCircuit = true;
+        inst.runtimeState._shortGroundedSide = pinMinus;
+      }
+      return pInfo.bestSourceV >= 0 ? limitedA : -limitedA;
+    }
+    if (mInfo.bestSourceV !== null && pInfo.hasDirectGnd) {
+      const rawA = Math.abs(mInfo.bestSourceV) / rShunt;
+      const limitedA = mInfo.currentLimitA !== null ? Math.min(rawA, mInfo.currentLimitA) : rawA;
+      if (inst.runtimeState) {
+        inst.runtimeState.shortCircuit = true;
+        inst.runtimeState._shortGroundedSide = pinPlus;
+      }
+      return mInfo.bestSourceV >= 0 ? -limitedA : limitedA;
+    }
+
+    return 0;
   }
 
   /* ── 555 timer ──────────────────────────────────────────────────
@@ -8876,7 +10243,7 @@ class CircuitCanvas {
           // Digital or Analog pin (D0—D13, A0—A5)
           const pinNum = this._pinToNumber(pinId);
           const pinKey = `pin_${pinNum}`;
-          const sim = window.ArduinoSim;
+          const sim = this._getSimForInst(inst);
           const rawVal = sim && sim.pinStates ? (sim.pinStates[pinKey] || 0) : 0;
           const isTone = Boolean(sim && typeof sim.isToneActive === 'function' && sim.isToneActive(pinKey));
 
@@ -8891,12 +10258,12 @@ class CircuitCanvas {
         continue;
       }
 
-      // 1b. ESP32 Family Pins (DevKit V1 / S3 / C3)
-      if (inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3') {
+      // 1b. ESP32 Family Pins (DevKit V1 / S3 / C3 / CAM)
+      if (inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3' || inst.type === 'esp32_cam') {
         const pinId = current.pinId;
         if (pinId === 'GND1' || pinId === 'GND2' || pinId === 'GND3' || pinId === 'GND') {
           grounds.push({ type: 'gnd', instId: inst.id, pinId, resistance: current.resistance });
-        } else if (pinId === 'VIN' || pinId === '5V') {
+        } else if (pinId === 'VIN' || pinId === '5V' || pinId === 'VCC') {
           sources.push({ type: '5v', voltage: 5.0, rawVal: 255, resistance: current.resistance });
         } else if (pinId === '3V3') {
           sources.push({ type: '3v3', voltage: 3.3, rawVal: 168, resistance: current.resistance });
@@ -8906,7 +10273,7 @@ class CircuitCanvas {
           // GPIO (D0—D35), analog ADC pins (VP/VN/D32—D35), UART (TX0/RX0)
           const pinNum = this._pinToNumber(pinId);
           const pinKey = `pin_${pinNum}`;
-          const sim = window.ArduinoSim;
+          const sim = this._getSimForInst(inst);
           const rawVal = sim && sim.pinStates ? (sim.pinStates[pinKey] || 0) : 0;
           const isTone = Boolean(sim && typeof sim.isToneActive === 'function' && sim.isToneActive(pinKey));
 
@@ -8935,7 +10302,7 @@ class CircuitCanvas {
           // GPIO (GP0—GP28)
           const pinNum = this._pinToNumber(pinId);
           const pinKey = `pin_${pinNum}`;
-          const sim = window.ArduinoSim;
+          const sim = this._getSimForInst(inst);
           const rawVal = sim && sim.pinStates ? (sim.pinStates[pinKey] || 0) : 0;
           const isTone = Boolean(sim && typeof sim.isToneActive === 'function' && sim.isToneActive(pinKey));
 
@@ -8964,7 +10331,7 @@ class CircuitCanvas {
           // GPIO (0—41 / A0—A17)
           const pinNum = this._pinToNumber(pinId);
           const pinKey = `pin_${pinNum}`;
-          const sim = window.ArduinoSim;
+          const sim = this._getSimForInst(inst);
           const rawVal = sim && sim.pinStates ? (sim.pinStates[pinKey] || 0) : 0;
           const isTone = Boolean(sim && typeof sim.isToneActive === 'function' && sim.isToneActive(pinKey));
 
@@ -8992,7 +10359,7 @@ class CircuitCanvas {
         } else {
           const pinNum = this._pinToNumber(pinId);
           const pinKey = `pin_${pinNum}`;
-          const sim = window.ArduinoSim;
+          const sim = this._getSimForInst(inst);
           const dacV = sim?._dacVoltages?.[pinKey];
           if (dacV !== undefined) {
             if (dacV > 0) {
@@ -9023,13 +10390,37 @@ class CircuitCanvas {
         } else {
           const pinNum = this._pinToNumber(pinId);
           const pinKey = `pin_${pinNum}`;
-          const sim = window.ArduinoSim;
+          const sim = this._getSimForInst(inst);
           const rawVal = sim && sim.pinStates ? (sim.pinStates[pinKey] || 0) : 0;
           if (rawVal > 0) {
             const voltage = 5.0 * (rawVal > 1 ? (rawVal / 255) : 1.0);
             sources.push({ type: 'digital', pinNum, pinKey, voltage, rawVal, resistance: current.resistance });
           } else {
             grounds.push({ type: 'digital_low', pinNum, pinKey, resistance: current.resistance });
+          }
+        }
+        continue;
+      }
+
+      // 1c2. Industrial PLC Pins (5V Arduino-backed I/O + 24V/COM rails)
+      if (inst.type === 'industrial_plc') {
+        const pinId = current.pinId;
+        if (pinId === 'COM') {
+          grounds.push({ type: 'gnd', instId: inst.id, pinId, resistance: current.resistance });
+        } else if (pinId === '24V') {
+          sources.push({ type: '24v', voltage: 24.0, rawVal: 255, resistance: current.resistance });
+        } else if (!/^I0_\d+$/.test(pinId) && !/^AI0_\d+$/.test(pinId)) {
+          const pinNum = this._pinToNumber(pinId);
+          if (pinNum != null) {
+            const pinKey = `pin_${pinNum}`;
+            const sim = this._getSimForInst(inst);
+            const rawVal = sim && sim.pinStates ? (sim.pinStates[pinKey] || 0) : 0;
+            if (rawVal > 0) {
+              const voltage = 5.0 * (rawVal > 1 ? (rawVal / 255) : 1.0);
+              sources.push({ type: 'digital', pinNum, pinKey, voltage, rawVal, resistance: current.resistance });
+            } else {
+              grounds.push({ type: 'digital_low', pinNum, pinKey, resistance: current.resistance });
+            }
           }
         }
         continue;
@@ -9112,7 +10503,7 @@ class CircuitCanvas {
         // so the trace can leave the bench_supply through connected wires
       }
 
-      // 3. Resistor internal pass-through (p1 <-> p2)
+      // 3. Resistor & Inductor internal pass-through (p1 <-> p2)
       if (inst.type === 'resistor') {
         const rVal = (Number(inst.props.value) || 220) * (inst.props.unit === 'kΩ' ? 1e3 : inst.props.unit === 'MΩ' ? 1e6 : 1);
         const otherPin = current.pinId === 'p1' ? 'p2' : 'p1';
@@ -9120,6 +10511,15 @@ class CircuitCanvas {
           instId: inst.id,
           pinId: otherPin,
           resistance: current.resistance + rVal,
+        });
+      }
+      if (inst.type === 'inductor') {
+        const rDc = Math.max(0.01, Number(inst.props?.dcr ?? 1.0) || 1.0);
+        const otherPin = current.pinId === 'p1' ? 'p2' : 'p1';
+        queue.push({
+          instId: inst.id,
+          pinId: otherPin,
+          resistance: current.resistance + rDc,
         });
       }
 
@@ -9213,6 +10613,23 @@ class CircuitCanvas {
         }
       }
 
+      // 4b0b. INA219 / ACS712 series shunt pass-through
+      if (inst.type === 'ina219') {
+        const rShunt = Math.max(0.001, Number(inst.props?.shuntResistance ?? 0.1) || 0.1);
+        if (current.pinId === 'VIN+') {
+          queue.push({ instId: inst.id, pinId: 'VIN-', resistance: current.resistance + rShunt });
+        } else if (current.pinId === 'VIN-') {
+          queue.push({ instId: inst.id, pinId: 'VIN+', resistance: current.resistance + rShunt });
+        }
+      } else if (inst.type === 'acs712') {
+        const rShunt = 0.002;
+        if (current.pinId === 'IP+') {
+          queue.push({ instId: inst.id, pinId: 'IP-', resistance: current.resistance + rShunt });
+        } else if (current.pinId === 'IP-') {
+          queue.push({ instId: inst.id, pinId: 'IP+', resistance: current.resistance + rShunt });
+        }
+      }
+
       // 4b1. Digital IC output pins act as voltage sources
       if (inst.type === 'ic_555') {
         const rs = inst.runtimeState || {};
@@ -9280,22 +10697,27 @@ class CircuitCanvas {
             grounds.push({ type: 'ic_out_low', resistance: current.resistance });
           }
         } else {
-        let rawVal;
-        if (inst.type === 'lm741') {
-          rawVal = inst.runtimeState && inst.runtimeState.vOut != null
-            ? Math.round((inst.runtimeState.vOut / 5.0) * 255) : 0;
-        } else if (inst.type === 'lm358' || inst.type === 'lm324') {
-          const v = inst.runtimeState?.[current.pinId] ?? 0;
-          rawVal = Math.max(0, Math.min(255, Math.round((v / 5.0) * 255)));
+        if (inst.type === 'lm741' || inst.type === 'lm358' || inst.type === 'lm324') {
+          const vOut = inst.type === 'lm741'
+            ? (inst.runtimeState?.vOut ?? 0)
+            : (inst.runtimeState?.[current.pinId] ?? 0);
+          if (vOut > 0) {
+            const rawVal = Math.max(0, Math.min(255, Math.round((vOut / 5.0) * 255)));
+            sources.push({ type: 'ic_out', voltage: vOut, rawVal, resistance: current.resistance });
+          } else if (vOut < 0) {
+            sources.push({ type: 'ic_out', voltage: vOut, rawVal: 0, resistance: current.resistance });
+          } else {
+            grounds.push({ type: 'ic_out_low', resistance: current.resistance });
+          }
         } else {
-          rawVal = inst.runtimeState && inst.runtimeState[current.pinId] != null
+          const rawVal = inst.runtimeState && inst.runtimeState[current.pinId] != null
             ? inst.runtimeState[current.pinId] : 0;
-        }
-        if (rawVal > 0) {
-          const voltage = 5.0 * (rawVal > 1 ? (rawVal / 255) : 1.0);
-          sources.push({ type: 'ic_out', voltage, rawVal, resistance: current.resistance });
-        } else {
-          grounds.push({ type: 'ic_out_low', resistance: current.resistance });
+          if (rawVal > 0) {
+            const voltage = 5.0 * (rawVal > 1 ? (rawVal / 255) : 1.0);
+            sources.push({ type: 'ic_out', voltage, rawVal, resistance: current.resistance });
+          } else {
+            grounds.push({ type: 'ic_out_low', resistance: current.resistance });
+          }
         }
         }
       }
@@ -9435,7 +10857,7 @@ class CircuitCanvas {
     if (inst.type === 'arduino_uno' || inst.type === 'arduino_nano') {
       return pinId === 'GND1' || pinId === 'GND2' || pinId === 'GND_D' || pinId === 'GND' || pinId === 'GND3';
     }
-    if (inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3') {
+    if (inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3' || inst.type === 'esp32_cam') {
       return pinId === 'GND1' || pinId === 'GND2' || pinId === 'GND3' || pinId === 'GND';
     }
     if (inst.type === 'pico2w') {
@@ -9455,7 +10877,7 @@ class CircuitCanvas {
     if (inst.type === 'mb102_power') return pinId === 'gnd_t' || pinId === 'gnd_b' || pinId === 'aux_gnd';
     if (inst.type === 'battery') return pinId === 'neg';
     // Arduino / LPC2148 digital pin LOW acts as ground
-    if (inst.type === 'arduino_uno' || inst.type === 'arduino_nano' || inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3' || inst.type === 'lpc2148' || inst.type === 'pico2w' || inst.type === 'teensy41' || inst.type === 'intel_8085' || inst.type === 'intel_8051' || inst.type === 'industrial_plc') {
+    if (inst.type === 'arduino_uno' || inst.type === 'arduino_nano' || inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3' || inst.type === 'esp32_cam' || inst.type === 'lpc2148' || inst.type === 'pico2w' || inst.type === 'teensy41' || inst.type === 'intel_8085' || inst.type === 'intel_8051' || inst.type === 'industrial_plc') {
       const pinNum = this._pinToNumber(pinId);
       if (pinNum != null) {
         const sim = window.ArduinoSim;
@@ -9592,6 +11014,13 @@ class CircuitCanvas {
         addEdge(key('ac2'), key('pos'), 0.7);
         addEdge(key('neg'), key('ac1'), 0.7);
         addEdge(key('neg'), key('ac2'), 0.7);
+      } else if (inst.type === 'inductor') {
+        const rDc = Math.max(0.01, Number(inst.props?.dcr ?? 1.0) || 1.0);
+        addEdge(key('p1'), key('p2'), rDc);
+      } else if (inst.type === 'transformer') {
+        const rWinding = Math.max(0.05, Number(inst.props?.winding_r ?? 2.0) || 2.0);
+        addEdge(key('p1'), key('p2'), rWinding);
+        addEdge(key('s1'), key('s2'), rWinding);
       } else if (inst.type === 'potentiometer') {
         const rawRes = Number(inst.props?.resistance ?? inst.props?.value_res ?? 10000);
         const unitMult = inst.props?.unit === 'MΩ' ? 1e6 : (inst.props?.unit === 'kΩ' ? 1e3 : 1);
@@ -9663,32 +11092,79 @@ class CircuitCanvas {
     return totalConductance > 0 ? 1 / totalConductance : Infinity;
   }
 
-  _getWireTarget(instId, pinId) {
-    for (const wire of this.wires) {
-      if (wire.from.instId === instId && wire.from.pinId === pinId) {
-        const inst = this.components.find(c => c.id === wire.to.instId);
-        return inst ? { inst, pinId: wire.to.pinId } : null;
+  /** Rebuild O(1) wire endpoint and component lookup caches when topology changes. */
+  _ensureWireLookup() {
+    const wires = this.wires || [];
+    const comps = this.components || [];
+    if (!this._wireLookupDirty
+      && this._wireLookupWiresRef === wires
+      && this._wireLookupWiresLen === wires.length
+      && this._wireLookupCompsRef === comps
+      && this._wireLookupCompsLen === comps.length) {
+      return;
+    }
+    const compById = new Map();
+    const dacList = [];
+    let hasEdgeICs = false;
+    for (let i = 0; i < comps.length; i++) {
+      const c = comps[i];
+      compById.set(c.id, c);
+      if (c.type === 'ic_dac0808') dacList.push(c);
+      if (!hasEdgeICs && _EDGE_TRIGGERED_IC_TYPES.has(c.type)) hasEdgeICs = true;
+    }
+    const wireTargetMap = new Map();
+    const connectedPinMap = new Map();
+    for (let i = 0; i < wires.length; i++) {
+      const w = wires[i];
+      if (!w || !w.from || !w.to) continue;
+      const fromInst = compById.get(w.from.instId);
+      const toInst = compById.get(w.to.instId);
+      const fromKey = `${w.from.instId}:${w.from.pinId}`;
+      const toKey = `${w.to.instId}:${w.to.pinId}`;
+      if (toInst && !wireTargetMap.has(fromKey)) {
+        wireTargetMap.set(fromKey, { inst: toInst, pinId: w.to.pinId });
       }
-      if (wire.to.instId === instId && wire.to.pinId === pinId) {
-        const inst = this.components.find(c => c.id === wire.from.instId);
-        return inst ? { inst, pinId: wire.from.pinId } : null;
+      if (fromInst && !wireTargetMap.has(toKey)) {
+        wireTargetMap.set(toKey, { inst: fromInst, pinId: w.from.pinId });
+      }
+      if (toInst && _BOARD_TYPES_SET.has(toInst.type) && !connectedPinMap.has(fromKey)) {
+        const pn = this._pinToNumber(w.to.pinId);
+        if (pn !== null && pn >= 0) connectedPinMap.set(fromKey, pn);
+      }
+      if (fromInst && _BOARD_TYPES_SET.has(fromInst.type) && !connectedPinMap.has(toKey)) {
+        const pn = this._pinToNumber(w.from.pinId);
+        if (pn !== null && pn >= 0) connectedPinMap.set(toKey, pn);
       }
     }
+    this._compByIdCache = compById;
+    this._wireTargetMapCache = wireTargetMap;
+    this._connectedPinMapCache = connectedPinMap;
+    this._dac0808List = dacList;
+    this._hasDac0808 = dacList.length > 0;
+    this._hasEdgeICsCache = hasEdgeICs;
+    this._wireLookupWiresRef = wires;
+    this._wireLookupWiresLen = wires.length;
+    this._wireLookupCompsRef = comps;
+    this._wireLookupCompsLen = comps.length;
+    this._wireLookupDirty = false;
+  }
+
+  _hasEdgeTriggeredICs() {
+    this._ensureWireLookup();
+    return this._hasEdgeICsCache;
+  }
+
+  _getWireTarget(instId, pinId) {
+    this._ensureWireLookup();
+    const direct = this._wireTargetMapCache.get(`${instId}:${pinId}`);
+    if (direct) return direct;
     // Check aliases if board is Teensy 4.1 (e.g. 14 <-> A0, 13 <-> D13, 3V3_1 <-> 3V3)
-    const inst = this.components.find(c => c.id === instId);
+    const inst = this._compByIdCache.get(instId);
     if (inst && inst.type === 'teensy41') {
       const aliases = this._getTeensyPinAliases(pinId);
       for (const alias of aliases) {
-        for (const wire of this.wires) {
-          if (wire.from.instId === instId && wire.from.pinId === alias) {
-            const other = this.components.find(c => c.id === wire.to.instId);
-            return other ? { inst: other, pinId: wire.to.pinId } : null;
-          }
-          if (wire.to.instId === instId && wire.to.pinId === alias) {
-            const other = this.components.find(c => c.id === wire.from.instId);
-            return other ? { inst: other, pinId: wire.from.pinId } : null;
-          }
-        }
+        const hit = this._wireTargetMapCache.get(`${instId}:${alias}`);
+        if (hit) return hit;
       }
     }
     return null;
@@ -9732,28 +11208,13 @@ class CircuitCanvas {
   }
 
   _getConnectedPinNum(instId, pinId) {
-    const BOARD_TYPES = new Set(['arduino_uno', 'arduino_nano', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'lpc2148', 'stm32f746_disco', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc']);
-    const inst = this.components.find(c => c.id === instId);
-    if (inst && BOARD_TYPES.has(inst.type)) {
+    this._ensureWireLookup();
+    const inst = this._compByIdCache.get(instId);
+    if (inst && _BOARD_TYPES_SET.has(inst.type)) {
       return this._pinToNumber(pinId);
     }
-    for (const wire of this.wires) {
-      let otherInstId, otherPinId;
-      if (wire.from.instId === instId && wire.from.pinId === pinId) {
-        otherInstId = wire.to.instId;
-        otherPinId = wire.to.pinId;
-      } else if (wire.to.instId === instId && wire.to.pinId === pinId) {
-        otherInstId = wire.from.instId;
-        otherPinId = wire.from.pinId;
-      } else continue;
-
-      const otherInst = this.components.find(c => c.id === otherInstId);
-      if (!otherInst) continue;
-      if (otherInst.type === 'arduino_uno' || otherInst.type === 'arduino_nano' || otherInst.type === 'esp32_devkit_v1' || otherInst.type === 'esp32_s3' || otherInst.type === 'esp32_c3' || otherInst.type === 'lpc2148' || otherInst.type === 'pico2w' || otherInst.type === 'teensy41' || otherInst.type === 'intel_8085' || otherInst.type === 'intel_8051' || otherInst.type === 'industrial_plc') {
-        return this._pinToNumber(otherPinId);
-      }
-    }
-    return null;
+    const cached = this._connectedPinMapCache.get(`${instId}:${pinId}`);
+    return cached !== undefined ? cached : null;
   }
 
   // _readDigitalInput(fromInstId, pinId) {
@@ -9901,6 +11362,35 @@ class CircuitCanvas {
       return gasLevel > threshold ? 1 : 0;
     }
 
+    if (other.type === 'soil_moisture' && targetPin === 'dout') {
+      const moisture = Number(other.runtimeState?.moisture ?? other.props?.moisture ?? 42);
+      const dryThreshold = Number(other.runtimeState?.dryThreshold ?? other.props?.dryThreshold ?? 30);
+      return moisture < dryThreshold ? 1 : 0;
+    }
+
+    if (other.type === 'sound_sensor' && targetPin === 'D0') {
+      const soundLevel = Number(other.runtimeState?.soundLevel ?? other.props?.soundLevel ?? 320);
+      const threshold = Number(other.runtimeState?.threshold ?? other.props?.threshold ?? 550);
+      return soundLevel >= threshold ? 1 : 0;
+    }
+
+    if (other.type === 'hall_sensor' && targetPin === 'DO') {
+      const gauss = Number(other.runtimeState?.gauss ?? other.props?.gauss ?? 0);
+      const threshold = Number(other.runtimeState?.threshold ?? other.props?.threshold ?? 120);
+      const magnet = Boolean(other.runtimeState?.magnet ?? other.props?.magnet ?? 0);
+      return (magnet || Math.abs(gauss) >= threshold) ? 1 : 0;
+    }
+
+    if (other.type === 'ttp223_touch' && targetPin === 'SIG') {
+      return Boolean(other.runtimeState?.touched ?? other.props?.touched ?? 0) ? 1 : 0;
+    }
+
+    if (other.type === 'vibration_sensor' && targetPin === 'DO') {
+      const vib = Number(other.runtimeState?.vibration ?? other.props?.vibration ?? 0);
+      const thresh = Number(other.runtimeState?.threshold ?? other.props?.threshold ?? 40);
+      return vib >= thresh ? 1 : 0;
+    }
+
     if ((other.type === 'max30102' || other.type === 'max30100') && targetPin === 'INT') {
       return (other.runtimeState && other.runtimeState.beat) ? 0 : 1;
     }
@@ -9969,6 +11459,11 @@ class CircuitCanvas {
     if (other.type === 'func_gen') return true;
     if (other.type === 'potentiometer' && (targetPin === 'wiper' || targetPin === 'p2' || targetPin === 'out' || targetPin === 'w')) return true;
     if ((other.type === 'mq2_gas' || other.type === 'mq3_gas' || other.type === 'mq7_gas' || other.type === 'mq135_gas') && targetPin === 'D0') return true;
+    if (other.type === 'soil_moisture' && targetPin === 'dout') return true;
+    if (other.type === 'sound_sensor' && targetPin === 'D0') return true;
+    if (other.type === 'hall_sensor' && targetPin === 'DO') return true;
+    if (other.type === 'ttp223_touch' && targetPin === 'SIG') return true;
+    if (other.type === 'vibration_sensor' && targetPin === 'DO') return true;
     if ((other.type === 'max30102' || other.type === 'max30100') && targetPin === 'INT') return true;
     const pn = this._getConnectedPinNum(fromInstId, pinId);
     if (pn !== null) return true;
@@ -9983,7 +11478,7 @@ class CircuitCanvas {
       // No wire on this pin — an interactive value (e.g. a remote slider)
       // may already sit in pinStates for board pins.
       const from = this.components.find(c => c.id === fromInstId);
-      const boardTypes = ['arduino_uno', 'arduino_nano', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'lpc2148', 'stm32f746_disco', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'];
+      const boardTypes = ['arduino_uno', 'arduino_nano', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'esp32_cam', 'lpc2148', 'stm32f746_disco', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'];
       if (from && boardTypes.includes(from.type)) {
         const pn = this._pinToNumber(pinId);
         const sim = window.ArduinoSim;
@@ -10000,7 +11495,7 @@ class CircuitCanvas {
       const v = tp === 'ch1_out' ? (rs.ch1_voltage != null ? rs.ch1_voltage : 0)
         : tp === 'ch2_out' ? (rs.ch2_voltage != null ? rs.ch2_voltage : 0) : 0;
       const src = this.components.find(c => c.id === fromInstId);
-      const vRef = (src && (src.type === 'esp32_devkit_v1' || src.type === 'stm32f746_disco'
+      const vRef = (src && (src.type === 'esp32_devkit_v1' || src.type === 'esp32_s3' || src.type === 'esp32_c3' || src.type === 'esp32_cam' || src.type === 'stm32f746_disco'
         || src.type === 'lpc2148' || src.type === 'pico2w' || src.type === 'teensy41')) ? 3.3 : 5.0;
       const clampedV = Math.max(0, Math.min(vRef, v));
       return Math.max(0, Math.min(1023, Math.round((clampedV / vRef) * 1023)));
@@ -10053,6 +11548,26 @@ class CircuitCanvas {
       return Math.max(0, Math.min(1023, Math.round(gasLevel)));
     }
 
+    if (other.type === 'soil_moisture' && wireTarget.pinId === 'aout') {
+      const moisture = Math.max(0, Math.min(100, Number(other.runtimeState?.moisture ?? other.props?.moisture ?? 42)));
+      return Math.max(0, Math.min(1023, Math.round(850 - (moisture / 100) * 570)));
+    }
+
+    if (other.type === 'tds_sensor' && wireTarget.pinId === 'aout') {
+      const tds = Math.max(0, Math.min(2000, Number(other.runtimeState?.tds ?? other.props?.tds ?? 280)));
+      const waterTemp = Math.max(0, Math.min(50, Number(other.runtimeState?.waterTemp ?? other.props?.waterTemp ?? 25)));
+      return this._tdsToAdc(tds, waterTemp, fromInstId, pinId);
+    }
+
+    if (other.type === 'sound_sensor' && wireTarget.pinId === 'A0') {
+      const soundLevel = Number(other.runtimeState?.soundLevel ?? other.props?.soundLevel ?? 320);
+      return Math.max(0, Math.min(1023, Math.round(soundLevel)));
+    }
+
+    if (other.type === 'acs712' && wireTarget.pinId === 'OUT') {
+      return this._acs712ToAdc(other, fromInstId);
+    }
+
     if (other.type === 'pulse_sensor' && wireTarget.pinId === 'SIG') {
       const sim = window.ArduinoSim;
       const sample = window.ArduSimSensors?.computePulseSignal
@@ -10097,6 +11612,34 @@ class CircuitCanvas {
     return 0;
   }
 
+  /** Run lightweight sub-frame DAC0808 computation without rebuilding the circuit graph. */
+  _updateSubframeDAC(inst) {
+    if (!inst || inst.type !== 'ic_dac0808') return;
+    const { getComponentClass } = window.ArduinoComponents || {};
+    if (!inst._componentInstance || inst._componentInstance.type !== 'ic_dac0808') {
+      const Cls = getComponentClass && getComponentClass('ic_dac0808');
+      if (Cls) inst._componentInstance = new Cls(inst);
+    }
+    if (inst._componentInstance && typeof inst._componentInstance._updateSubframe === 'function') {
+      inst._componentInstance.canvas = this;
+      inst._componentInstance._updateSubframe(this);
+    }
+  }
+
+  /** Flush any DAC0808 instances dirtied during a multi-bit port write. */
+  _flushSubframeDACs() {
+    this._ensureWireLookup();
+    if (!this._hasDac0808) return;
+    const dacs = this._dac0808List;
+    for (let i = 0; i < dacs.length; i++) {
+      const dac = dacs[i];
+      if (dac._dacSubframeDirty) {
+        dac._dacSubframeDirty = false;
+        this._updateSubframeDAC(dac);
+      }
+    }
+  }
+
   _writeDigitalOutput(fromInstId, pinId, val) {
     const sim = window.ArduinoSim;
     const ps = sim ? sim.pinStates : null;
@@ -10124,46 +11667,21 @@ class CircuitCanvas {
         other._componentInstance._onBusPin(wireTarget.pinId, val, this);
       }
     }
-    const IC_OUT = {
-      ic_555: ['OUT'],
-      ic_74hc00: ['Y1', 'Y2', 'Y3', 'Y4'],
-      ic_74hc04: ['Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6'],
-      ic_74hc08: ['Y1', 'Y2', 'Y3', 'Y4'],
-      ic_74hc32: ['Y1', 'Y2', 'Y3', 'Y4'],
-      ic_74hc595: ['QA', 'QB', 'QC', 'QD', 'QE', 'QF', 'QG', 'QH', 'QHn'],
-      ic_74hc138: ['Y0', 'Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y7'],
-      ic_74hc245: ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8'],
-      ic_74hc74: ['Q1', 'Q1n', 'Q2', 'Q2n'],
-      ic_74hc165: ['Q7', 'Q7n'],
-      ic_74hc193: ['Q0', 'Q1', 'Q2', 'Q3', 'TCU', 'TCD'],
-      ic_74hc47: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
-      ic_74hc148: ['A0', 'A1', 'A2', 'GS', 'EO'],
-      ic_74hc02: ['Y1', 'Y2', 'Y3', 'Y4'],
-      ic_74hc86: ['Y1', 'Y2', 'Y3', 'Y4'],
-      ic_74hc139: ['Y0_1', 'Y1_1', 'Y2_1', 'Y3_1', 'Y0_2', 'Y1_2', 'Y2_2', 'Y3_2'],
-      ic_74hc153: ['Y1', 'Y2'],
-      ic_74hc164: ['Q0', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7'],
-      ic_74hc4017: ['Q0', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q8', 'Q9', 'Q59'],
-      lm741: ['OUT'],
-      lm358: ['1OUT', '2OUT'],
-      lm393: ['1OUT', '2OUT'],
-      lm324: ['1OUT', '2OUT', '3OUT', '4OUT'],
-      cd4066: ['SIG1B', 'SIG2B', 'SIG3B', 'SIG4B'],
-      ic_74hc14: ['Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6'],
-      ic_74hc283: ['S1', 'S2', 'S3', 'S4', 'C4'],
-      ic_74hc85: ['QA_GT_B', 'QA_EQ_B', 'QA_LT_B'],
-      ic_74hc151: ['Y', 'W'],
-      ic_74hc76: ['1Q', '1Qn', '2Q', '2Qn'],
-      ic_8255: ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7',
-                'PA0','PA1','PA2','PA3','PA4','PA5','PA6','PA7',
-                'PB0','PB1','PB2','PB3','PB4','PB5','PB6','PB7',
-                'PC0','PC1','PC2','PC3','PC4','PC5','PC6','PC7'],
-      ic_dac0808: ['IOUT'],
-      ic_adc0804: ['DB0', 'DB1', 'DB2', 'DB3', 'DB4', 'DB5', 'DB6', 'DB7', 'INTR'],
-      ic_mcp3008: ['DOUT'],
-      ic_mcp4725: ['VOUT'],
-    };
-    if (IC_OUT[other.type] && IC_OUT[other.type].includes(wireTarget.pinId)) {
+    if (other.type === 'ic_dac0808') {
+      other.runtimeState = other.runtimeState || {};
+      other.runtimeState[wireTarget.pinId] = val ? 255 : 0;
+      if (this._batchPortSync) {
+        other._dacSubframeDirty = true;
+      } else {
+        this._updateSubframeDAC(other);
+      }
+    } else if ((other.type === 'breadboard' || other.type === 'breadboard_small') && this._hasDac0808) {
+      const dacs = this._dac0808List;
+      for (let i = 0; i < dacs.length; i++) dacs[i]._dacSubframeDirty = true;
+      if (!this._batchPortSync) this._flushSubframeDACs();
+    }
+    const outPins = _WRITE_DIGITAL_IC_OUT[other.type];
+    if (outPins && outPins.includes(wireTarget.pinId)) {
       other.runtimeState[wireTarget.pinId] = val ? 255 : 0;
     }
   }

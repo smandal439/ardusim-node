@@ -136,6 +136,298 @@ defComp({
   }
 });
 
+/*----------------------Inductor ------------------------------ */
+defComp({
+  id: 'inductor',
+  name: 'Inductor',
+  category: 'Passive',
+  icon: '🌀',
+  desc: 'Passive inductor coil — stores energy in a magnetic field, opposes AC current changes, and conducts DC with low winding resistance',
+  search: 'inductor coil choke henry mh uh nh magnetic',
+  width: 24,
+  height: 60,
+  defaultProps: { value: 10, unit: 'mH', dcr: 1.0, core: 'iron' },
+  interactive: [
+    { field: 'value', label: 'Inductance', type: 'number', min: 0.01, max: 10000, step: 0.1 },
+    {
+      field: 'unit', label: 'Unit', type: 'select', options: [
+        { value: 'H', label: 'H (Henry)' },
+        { value: 'mH', label: 'mH (millihenry)' },
+        { value: 'µH', label: 'µH (microhenry)' },
+        { value: 'nH', label: 'nH (nanohenry)' },
+      ]
+    },
+    { field: 'dcr', label: 'DC Resistance (Ω)', type: 'number', min: 0.01, max: 1000, step: 0.1 },
+    {
+      field: 'core', label: 'Core Type', type: 'select', options: [
+        { value: 'iron', label: 'Iron Core' },
+        { value: 'ferrite', label: 'Ferrite Core' },
+        { value: 'air', label: 'Air Core' },
+      ]
+    },
+  ],
+  pins: [
+    { id: 'p1', label: '1', type: PIN_TYPE.SIGNAL, x: 12, y: 0, side: 'top' },
+    { id: 'p2', label: '2', type: PIN_TYPE.SIGNAL, x: 12, y: 60, side: 'bottom' },
+  ],
+  draw(ctx, inst) {
+    const { x, y } = inst;
+    const props = inst.props || {};
+    const rs = inst.runtimeState || {};
+    const val = Number(props.value ?? 10);
+    const unit = props.unit || 'mH';
+    const core = props.core || 'iron';
+    const current = Math.abs(Number(rs.current || 0));
+    const energized = current > 1e-4;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Subtle magnetic field glow when carrying current
+    if (energized) {
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.18)';
+      ctx.beginPath();
+      ctx.arc(12, 30, 12, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Lead wires
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(12, 13); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(12, 47); ctx.lineTo(12, 60); ctx.stroke();
+
+    // Core indicator bars (right side of coil)
+    if (core !== 'air') {
+      ctx.save();
+      ctx.strokeStyle = core === 'ferrite' ? '#64748b' : '#94a3b8';
+      ctx.lineWidth = 1.3;
+      if (core === 'ferrite') ctx.setLineDash([3, 2]);
+      ctx.beginPath();
+      ctx.moveTo(18.5, 14);
+      ctx.lineTo(18.5, 46);
+      ctx.moveTo(21, 14);
+      ctx.lineTo(21, 46);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4 stacked copper winding loops
+    const coilGrad = ctx.createLinearGradient(5, 14, 17, 46);
+    coilGrad.addColorStop(0, '#fbbf24');
+    coilGrad.addColorStop(0.5, '#d97706');
+    coilGrad.addColorStop(1, '#92400e');
+
+    const turns = 4;
+    const startY = 14;
+    const stepY = 32 / turns;
+    for (let i = 0; i < turns; i++) {
+      const cy = startY + stepY * (i + 0.5);
+      // Back loop shadow
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(11, cy, stepY * 0.48, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.stroke();
+
+      // Front enameled copper turn
+      ctx.strokeStyle = energized ? '#fbbf24' : coilGrad;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(11, cy, stepY * 0.52, -Math.PI * 0.52, Math.PI * 0.52);
+      ctx.stroke();
+    }
+
+    // Value label rotated along left edge
+    ctx.save();
+    ctx.translate(4.5, 30);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = 'bold 6px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${val}${unit}`, 0, 0);
+    ctx.restore();
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 30, 66);
+    ctx.restore();
+  }
+});
+
+/*----------------------Transformer --------------------------- */
+defComp({
+  id: 'transformer',
+  name: 'Transformer',
+  category: 'Passive',
+  icon: '🔌',
+  desc: 'Step-up / step-down / isolation transformer — magnetically couples AC between isolated primary (P1–P2) and secondary (S1–S2) windings',
+  search: 'transformer step up down isolation coil primary secondary turns ratio ac',
+  width: 90,
+  height: 68,
+  defaultProps: {
+    primary_turns: 200,
+    secondary_turns: 100,
+    coupling: 1.0,
+    winding_r: 2.0,
+    core: 'iron',
+    phase: 'in_phase',
+  },
+  interactive: [
+    { field: 'primary_turns', label: 'Primary Turns (Np)', type: 'number', min: 1, max: 10000, step: 1 },
+    { field: 'secondary_turns', label: 'Secondary Turns (Ns)', type: 'number', min: 1, max: 10000, step: 1 },
+    { field: 'coupling', label: 'Coupling (k)', type: 'number', min: 0.1, max: 1.0, step: 0.01 },
+    { field: 'winding_r', label: 'Winding Resistance (Ω)', type: 'number', min: 0.05, max: 500, step: 0.1 },
+    {
+      field: 'core', label: 'Core Type', type: 'select', options: [
+        { value: 'iron', label: 'Laminated Iron Core' },
+        { value: 'ferrite', label: 'Ferrite Core' },
+        { value: 'air', label: 'Air Core' },
+      ]
+    },
+    {
+      field: 'phase', label: 'Winding Polarity', type: 'select', options: [
+        { value: 'in_phase', label: 'In-Phase (0° Dot-to-Dot)' },
+        { value: 'inverted', label: 'Inverted (180°)' },
+      ]
+    },
+  ],
+  pins: [
+    { id: 'p1', label: 'P1', type: PIN_TYPE.SIGNAL, x: 0,  y: 17, side: 'left' },
+    { id: 'p2', label: 'P2', type: PIN_TYPE.SIGNAL, x: 0,  y: 51, side: 'left' },
+    { id: 's1', label: 'S1', type: PIN_TYPE.SIGNAL, x: 90, y: 17, side: 'right' },
+    { id: 's2', label: 'S2', type: PIN_TYPE.SIGNAL, x: 90, y: 51, side: 'right' },
+  ],
+  draw(ctx, inst) {
+    const { x, y } = inst;
+    const props = inst.props || {};
+    const rs = inst.runtimeState || {};
+    const np = Math.max(1, Number(props.primary_turns ?? 200));
+    const ns = Math.max(1, Number(props.secondary_turns ?? 100));
+    const core = props.core || 'iron';
+    const inverted = props.phase === 'inverted';
+    const isAcActive = Boolean(rs.isAc && Math.abs(rs.vSec || 0) > 0.005);
+    const dcBlocked = Boolean(rs.dcBlocked);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Outer steel mounting frame / housing
+    const frameGrad = ctx.createLinearGradient(12, 4, 78, 64);
+    frameGrad.addColorStop(0, '#2a303a');
+    frameGrad.addColorStop(0.5, '#1c2128');
+    frameGrad.addColorStop(1, '#14181e');
+    ctx.fillStyle = frameGrad;
+    roundRect(ctx, 12, 4, 66, 60, 5);
+    ctx.fill();
+
+    ctx.strokeStyle = isAcActive ? '#00e5ff' : (dcBlocked ? '#f59e0b' : '#475569');
+    ctx.lineWidth = isAcActive ? 1.4 : 1;
+    if (isAcActive) {
+      ctx.shadowColor = '#00e5ff';
+      ctx.shadowBlur = 7;
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Mounting ears / screw holes
+    ctx.fillStyle = '#334155';
+    roundRect(ctx, 8, 28, 5, 12, 1.5); ctx.fill();
+    roundRect(ctx, 77, 28, 5, 12, 1.5); ctx.fill();
+
+    // Terminal leads from body to pins
+    ctx.strokeStyle = '#b0bec5';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, 17); ctx.lineTo(22, 17);
+    ctx.moveTo(0, 51); ctx.lineTo(22, 51);
+    ctx.moveTo(68, 17); ctx.lineTo(90, 17);
+    ctx.moveTo(68, 51); ctx.lineTo(90, 51);
+    ctx.stroke();
+
+    // Primary coil bobbin & copper winding arcs (left)
+    ctx.fillStyle = '#3f2e1d';
+    roundRect(ctx, 18, 13, 14, 42, 2);
+    ctx.fill();
+    const priGrad = ctx.createLinearGradient(18, 14, 32, 54);
+    priGrad.addColorStop(0, '#f59e0b');
+    priGrad.addColorStop(1, '#b45309');
+    ctx.strokeStyle = priGrad;
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < 4; i++) {
+      const cy = 19 + i * 9.5;
+      ctx.beginPath();
+      ctx.arc(27, cy, 4.7, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.stroke();
+    }
+
+    // Secondary coil bobbin & copper winding arcs (right)
+    ctx.fillStyle = '#3f2e1d';
+    roundRect(ctx, 58, 13, 14, 42, 2);
+    ctx.fill();
+    const secGrad = ctx.createLinearGradient(58, 14, 72, 54);
+    secGrad.addColorStop(0, '#fbbf24');
+    secGrad.addColorStop(1, '#d97706');
+    ctx.strokeStyle = secGrad;
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < 4; i++) {
+      const cy = 19 + i * 9.5;
+      ctx.beginPath();
+      ctx.arc(63, cy, 4.7, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.stroke();
+    }
+
+    // Center laminated magnetic core bars
+    if (core !== 'air') {
+      ctx.save();
+      ctx.strokeStyle = isAcActive ? '#38bdf8' : (core === 'ferrite' ? '#64748b' : '#94a3b8');
+      ctx.lineWidth = 1.6;
+      if (core === 'ferrite') ctx.setLineDash([4, 2.5]);
+      ctx.beginPath();
+      ctx.moveTo(41, 13); ctx.lineTo(41, 55);
+      ctx.moveTo(45, 13); ctx.lineTo(45, 55);
+      ctx.moveTo(49, 13); ctx.lineTo(49, 55);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Polarity dots (P1 always dotted; S1 dotted when in_phase, S2 dotted when inverted)
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath(); ctx.arc(16, 17, 1.8, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(74, inverted ? 51 : 17, 1.8, 0, Math.PI * 2); ctx.fill();
+
+    // Turns ratio & mode label
+    const ratio = ns / np;
+    const ratioLabel = ratio >= 1
+      ? `1:${Number.isInteger(ratio) ? ratio : ratio.toFixed(1)}`
+      : `${Number.isInteger(np / ns) ? (np / ns) : (np / ns).toFixed(1)}:1`;
+
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 6.5px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(ratioLabel, 45, 10.5);
+
+    ctx.fillStyle = dcBlocked ? '#fbbf24' : (isAcActive ? '#38bdf8' : '#94a3b8');
+    ctx.font = 'bold 5px "JetBrains Mono", monospace';
+    const subTxt = dcBlocked ? 'DC BLK' : (ns > np ? 'STEP-UP' : (ns < np ? 'STEP-DN' : '1:1 ISO'));
+    ctx.fillText(subTxt, 45, 61.5);
+
+    // Pin labels inside frame edges
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 5.5px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('P1', 14, 24);
+    ctx.fillText('P2', 14, 47);
+    ctx.textAlign = 'right';
+    ctx.fillText('S1', 76, 24);
+    ctx.fillText('S2', 76, 47);
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 96, 74);
+    ctx.restore();
+  }
+});
+
 /* -------- BREADBOARD (Realistic Half-Size / 400 Tie-Points) ----------- */
 function _genBreadboardPins({ cols, startX, width, upperRowsY, lowerRowsY, railCount, railGroupSize, railStartX, railOffset, railStep, railRowsY }) {
   const pins = [];

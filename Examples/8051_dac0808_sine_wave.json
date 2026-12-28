@@ -1,0 +1,91 @@
+{
+  "id": "8051_dac0808_sine_wave",
+  "name": "8051 DAC0808 Sine Wave Generator",
+  "icon": "〰️",
+  "desc": "Intel 8051 drives a DAC0808 8-bit Digital-to-Analog Converter via Port 1 (P1.7=A1 MSB down to P1.0=A8 LSB) using a 64-sample lookup table to synthesize a continuous 0–5V sine wave, displayed on the Digital Storage Oscilloscope (DSO).",
+  "tags": [
+    "8051",
+    "dac0808",
+    "dac",
+    "analog",
+    "waveform",
+    "sine",
+    "assembly"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "u_8051",
+        "type": "intel_8051",
+        "x": 60,
+        "y": 120,
+        "rotation": 0,
+        "props": {
+          "label": "8051"
+        }
+      },
+      {
+        "id": "u_dac",
+        "type": "ic_dac0808",
+        "x": 520,
+        "y": 230,
+        "rotation": 0,
+        "props": {
+          "vRef": 5,
+          "rRef": 2500,
+          "rLoad": 2500
+        }
+      },
+      {
+        "id": "u_dso",
+        "type": "dso_4ch",
+        "x": 730,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "powered": 1,
+          "runStop": 1,
+          "singleTrigger": 0,
+          "autoSet": 0,
+          "timebase": 0.001,
+          "trig_source": "ch1",
+          "trig_level": 2.5,
+          "trig_mode": "auto",
+          "trig_slope": "rising",
+          "ch1_en": true,
+          "ch1_vdiv": 1,
+          "ch1_pos": -2,
+          "ch1_coupling": "dc",
+          "ch1_probe": 1,
+          "ch2_en": false,
+          "ch2_vdiv": 2,
+          "ch2_pos": 0,
+          "ch2_coupling": "dc",
+          "ch2_probe": 1,
+          "math_op": "off",
+          "dsoMode": "scope"
+        }
+      }
+    ],
+    "wires": [
+      { "id": "w_p17_a1", "from": { "instId": "u_8051", "pinId": "P1.7" }, "to": { "instId": "u_dac", "pinId": "A1" } },
+      { "id": "w_p16_a2", "from": { "instId": "u_8051", "pinId": "P1.6" }, "to": { "instId": "u_dac", "pinId": "A2" } },
+      { "id": "w_p15_a3", "from": { "instId": "u_8051", "pinId": "P1.5" }, "to": { "instId": "u_dac", "pinId": "A3" } },
+      { "id": "w_p14_a4", "from": { "instId": "u_8051", "pinId": "P1.4" }, "to": { "instId": "u_dac", "pinId": "A4" } },
+      { "id": "w_p13_a5", "from": { "instId": "u_8051", "pinId": "P1.3" }, "to": { "instId": "u_dac", "pinId": "A5" } },
+      { "id": "w_p12_a6", "from": { "instId": "u_8051", "pinId": "P1.2" }, "to": { "instId": "u_dac", "pinId": "A6" } },
+      { "id": "w_p11_a7", "from": { "instId": "u_8051", "pinId": "P1.1" }, "to": { "instId": "u_dac", "pinId": "A7" } },
+      { "id": "w_p10_a8", "from": { "instId": "u_8051", "pinId": "P1.0" }, "to": { "instId": "u_dac", "pinId": "A8" } },
+      { "id": "w_vcc", "from": { "instId": "u_8051", "pinId": "VCC" }, "to": { "instId": "u_dac", "pinId": "VCC" } },
+      { "id": "w_vrefp", "from": { "instId": "u_8051", "pinId": "VCC" }, "to": { "instId": "u_dac", "pinId": "VREFP" } },
+      { "id": "w_gnd", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "u_dac", "pinId": "GND" } },
+      { "id": "w_vee", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "u_dac", "pinId": "VEE" } },
+      { "id": "w_vrefn", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "u_dac", "pinId": "VREFN" } },
+      { "id": "w_iout_dso", "from": { "instId": "u_dac", "pinId": "IOUT" }, "to": { "instId": "u_dso", "pinId": "ch1_in" } },
+      { "id": "w_gnd_dso", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "u_dso", "pinId": "gnd" } }
+    ]
+  },
+  "files": {
+    "sketch.asm": "; ---------------------------------------------------------------\n; Intel 8051 + DAC0808 Sine Wave Generator\n;\n;   8051 P1.7 -> DAC0808 A1 (MSB)\n;   8051 P1.6 -> DAC0808 A2\n;   ...\n;   8051 P1.0 -> DAC0808 A8 (LSB)\n;   DAC0808 IOUT -> DSO CH1 (0V .. 4.98V sine wave)\n; ---------------------------------------------------------------\n\n        ORG 0000H\n\nSTART:  MOV DPTR, #SINE_TBL ; Point DPTR to 64-sample sine table\n        MOV R0, #00H        ; Sample index (0..63)\n\nLOOP:   MOV A, R0           ; Load index into Accumulator\n        MOVC A, @A+DPTR     ; Fetch 8-bit sine sample from ROM\n        MOV P1, A           ; Drive sample onto Port 1 -> DAC0808\n        ACALL DELAY         ; ~25us step delay (~600 Hz sine wave)\n        INC R0              ; Next sample\n        CJNE R0, #40H, LOOP ; Loop through all 64 samples (0x40)\n        SJMP START          ; Repeat sine cycle continuously\n\nDELAY:  MOV R2, #07H\nDLY1:   DJNZ R2, DLY1\n        RET\n\nSINE_TBL:\n        DB 128, 140, 152, 165, 176, 188, 198, 209\n        DB 218, 226, 234, 240, 245, 250, 253, 254\n        DB 255, 254, 253, 250, 245, 240, 234, 226\n        DB 218, 209, 198, 188, 176, 165, 152, 140\n        DB 128, 115, 103,  90,  79,  67,  57,  46\n        DB  37,  29,  21,  15,  10,   5,   2,   1\n        DB   0,   1,   2,   5,  10,  15,  21,  29\n        DB  37,  46,  57,  67,  79,  90, 103, 115\n\n        END\n"
+  }
+}

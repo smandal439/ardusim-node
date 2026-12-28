@@ -104,6 +104,30 @@ window.ArduinoLibs['CoAP'] = {
       return str.startsWith('/') ? str : '/' + str;
     }
 
+    function _extractCoapTarget(url) {
+      var str = String(url || '').replace(/^["']|["']$/g, '').replace(/^coap:\/\//, '');
+      var slashIdx = str.indexOf('/');
+      var hostPort = slashIdx > 0 ? str.slice(0, slashIdx) : (str.startsWith('/') ? '' : str);
+      return hostPort || 'CoAP Server (:5683)';
+    }
+
+    function _logCoapPacket(method, url, path, code, payload, ok) {
+      if (typeof window !== 'undefined' && window.NetworkPacketBus && typeof window.NetworkPacketBus.logPacket === 'function') {
+        var fromIp = self._wifiClientIP || ('ESP32_' + (self.boardIndex || 0));
+        window.NetworkPacketBus.logPacket({
+          protocol: 'coap',
+          from: fromIp,
+          to: _extractCoapTarget(url),
+          fromBoard: self.boardIndex || 0,
+          toBoard: 0xFF,
+          len: payload ? String(payload).length : 0,
+          payload: method + ' ' + path + ' -> ' + code + (payload ? ' ' + String(payload) : ''),
+          status: ok ? 'OK' : 'FAIL',
+          meta: { method: method, path: path, code: code, port: 5683 },
+        });
+      }
+    }
+
     function _resolveResponse(respObj, code, payload) {
       if (respObj) {
         respObj.code = code;
@@ -160,10 +184,12 @@ window.ArduinoLibs['CoAP'] = {
         if (result === null) {
           // Return 404
           self._serialLog('[CoAP] 404 Not Found: ' + path + '\n', 'system');
+          _logCoapPacket('GET', url, path, 132, '{"error":"not found"}', false);
           return { code: 132, payload: '{"error":"not found"}', valid: true };
         }
 
         self._serialLog('[CoAP] 205 Content: ' + result + '\n', 'system');
+        _logCoapPacket('GET', url, path, 69, result, true);
         return { code: 69, payload: result, valid: true };
       },
 
@@ -182,17 +208,20 @@ window.ArduinoLibs['CoAP'] = {
               var value = payload;
               srv.resources[path] = function() { return value; };
               self._serialLog('[CoAP] 204 Changed: ' + path + '\n', 'system');
+              _logCoapPacket('PUT', url, path, 68, payload, true);
               return { code: 68, payload: '', valid: true };
             } else {
               // Create new resource
               var val = payload;
               srv.resources[path] = function() { return val; };
               self._serialLog('[CoAP] 201 Created: ' + path + '\n', 'system');
+              _logCoapPacket('PUT', url, path, 65, payload, true);
               return { code: 65, payload: '', valid: true };
             }
           }
         }
         self._serialLog('[CoAP] 163 Service Unavailable\n', 'system');
+        _logCoapPacket('PUT', url, path, 163, payload, false);
         return { code: 163, payload: '{"error":"no server"}', valid: true };
       },
 
@@ -207,12 +236,15 @@ window.ArduinoLibs['CoAP'] = {
           if (srv.started && srv.resources[path]) {
             try {
               var result = await srv.resources[path](payload);
+              _logCoapPacket('POST', url, path, 69, result || payload, true);
               return { code: 69, payload: result || '', valid: true };
             } catch (e) {
+              _logCoapPacket('POST', url, path, 160, payload, false);
               return { code: 160, payload: '{"error":"internal"}', valid: true };
             }
           }
         }
+        _logCoapPacket('POST', url, path, 132, payload, false);
         return { code: 132, payload: '{"error":"not found"}', valid: true };
       },
 
@@ -225,9 +257,11 @@ window.ArduinoLibs['CoAP'] = {
           if (srv.started && srv.resources[path]) {
             delete srv.resources[path];
             self._serialLog('[CoAP] 66 Deleted: ' + path + '\n', 'system');
+            _logCoapPacket('DELETE', url, path, 66, '', true);
             return { code: 66, payload: '', valid: true };
           }
         }
+        _logCoapPacket('DELETE', url, path, 132, '', false);
         return { code: 132, payload: '{"error":"not found"}', valid: true };
       },
 

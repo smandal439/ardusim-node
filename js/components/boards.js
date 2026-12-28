@@ -2338,6 +2338,337 @@ defComp({
   },
 });
 
+/* ──────────────────── esp32_cam BOARD (AI-Thinker) ──────────────────── */
+defComp({
+  id: 'esp32_cam',
+  name: 'ESP32-CAM',
+  category: 'Boards',
+  icon: '📷',
+  desc: 'AI-Thinker ESP32-CAM with OV2640 2MP camera, 4MB PSRAM, MicroSD slot & GPIO4 Flash LED',
+  width: 150,
+  height: 224,
+  defaultProps: {
+    label: 'ESP32-CAM',
+    mac: '24:0A:C4:CA:00:01',
+    cameraSource: 'auto',
+  },
+  interactive: [
+    { field: 'cameraSource', label: 'Camera Source', type: 'select', options: ['auto', 'webcam', 'testcard'] },
+    { field: 'mac', label: 'MAC Address', type: 'text' },
+  ],
+  contextMenu: [
+    {
+      label: 'Start / Restart Laptop Webcam',
+      icon: '📷',
+      action(inst) {
+        inst.props = inst.props || {};
+        inst.props.cameraSource = 'webcam';
+        if (window.EspCamMedia && typeof window.EspCamMedia.start === 'function') {
+          window.EspCamMedia.start('webcam', inst).then((res) => {
+            if (window.App && typeof window.App.showToast === 'function') {
+              window.App.showToast(res && res.mode === 'webcam' ? 'ESP32-CAM webcam connected' : 'Webcam unavailable — using test pattern', res && res.mode === 'webcam' ? 'success' : 'info');
+            }
+          });
+        }
+      }
+    },
+    {
+      label: 'Use Synthetic Test Pattern',
+      icon: '🎞️',
+      action(inst) {
+        inst.props = inst.props || {};
+        inst.props.cameraSource = 'testcard';
+        if (window.EspCamMedia && typeof window.EspCamMedia.start === 'function') {
+          window.EspCamMedia.start('testcard', inst);
+        }
+        if (window.App && typeof window.App.showToast === 'function') {
+          window.App.showToast('ESP32-CAM switched to synthetic test pattern', 'info');
+        }
+      }
+    },
+    {
+      label: 'Use Auto (Webcam + Fallback)',
+      icon: '🔄',
+      action(inst) {
+        inst.props = inst.props || {};
+        inst.props.cameraSource = 'auto';
+        if (window.App && typeof window.App.showToast === 'function') {
+          window.App.showToast('ESP32-CAM camera source set to Auto', 'info');
+        }
+      }
+    },
+    {
+      label: 'Copy MAC Address',
+      icon: '📋',
+      action(inst) {
+        const mac = inst.props?.mac || '24:0A:C4:CA:00:01';
+        if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(mac).catch(() => {});
+        }
+        if (window.App && typeof window.App.showToast === 'function') {
+          window.App.showToast('ESP32-CAM MAC copied: ' + mac, 'info');
+        }
+      }
+    }
+  ],
+  pins: [
+    // Left header (AI-Thinker ESP32-CAM left 8-pin strip)
+    { id: '5V',   label: '5V',    type: PIN_TYPE.POWER,  x: 14, y: 46,  side: 'left' },
+    { id: 'GND1', label: 'GND',   type: PIN_TYPE.GND,    x: 14, y: 64,  side: 'left' },
+    { id: 'D12',  label: 'IO12',  type: PIN_TYPE.PWM,    x: 14, y: 82,  side: 'left', gpio: 12 },
+    { id: 'D13',  label: 'IO13',  type: PIN_TYPE.PWM,    x: 14, y: 100, side: 'left', gpio: 13 },
+    { id: 'D15',  label: 'IO15',  type: PIN_TYPE.PWM,    x: 14, y: 118, side: 'left', gpio: 15 },
+    { id: 'D14',  label: 'IO14',  type: PIN_TYPE.PWM,    x: 14, y: 136, side: 'left', gpio: 14 },
+    { id: 'D2',   label: 'IO2',   type: PIN_TYPE.PWM,    x: 14, y: 154, side: 'left', gpio: 2 },
+    { id: 'D4',   label: 'IO4·⚡', type: PIN_TYPE.PWM,    x: 14, y: 172, side: 'left', gpio: 4 },
+    // Right header (AI-Thinker ESP32-CAM right 8-pin strip)
+    { id: '3V3',  label: '3V3',   type: PIN_TYPE.POWER,  x: 136, y: 46,  side: 'right' },
+    { id: 'D16',  label: 'IO16',  type: PIN_TYPE.PWM,    x: 136, y: 64,  side: 'right', gpio: 16 },
+    { id: 'D0',   label: 'IO0',   type: PIN_TYPE.PWM,    x: 136, y: 82,  side: 'right', gpio: 0 },
+    { id: 'GND2', label: 'GND',   type: PIN_TYPE.GND,    x: 136, y: 100, side: 'right' },
+    { id: 'VCC',  label: 'VCC',   type: PIN_TYPE.POWER,  x: 136, y: 118, side: 'right' },
+    { id: 'RX0',  label: 'U0R',   type: PIN_TYPE.SIGNAL, x: 136, y: 136, side: 'right', gpio: 3 },
+    { id: 'TX0',  label: 'U0T',   type: PIN_TYPE.SIGNAL, x: 136, y: 154, side: 'right', gpio: 1 },
+    { id: 'GND3', label: 'GND',   type: PIN_TYPE.GND,    x: 136, y: 172, side: 'right' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y, width: W, height: H } = inst;
+    ctx.save();
+    ctx.translate(x, y);
+
+    // ── PCB Body (dark matte charcoal) ──
+    const bodyGrad = ctx.createLinearGradient(0, 0, W, H);
+    bodyGrad.addColorStop(0, '#181e26');
+    bodyGrad.addColorStop(1, '#0d1117');
+    ctx.fillStyle = bodyGrad;
+    roundRect(ctx, 4, 8, W - 8, H - 14, 6);
+    ctx.fill();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // ── PCB Wi-Fi Antenna zone (top) ──
+    ctx.fillStyle = '#0a0d12';
+    roundRect(ctx, 26, 10, W - 52, 22, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(42, 27);
+    ctx.lineTo(42, 16);
+    ctx.lineTo(56, 16);
+    ctx.lineTo(56, 25);
+    ctx.lineTo(70, 25);
+    ctx.lineTo(70, 16);
+    ctx.lineTo(84, 16);
+    ctx.lineTo(84, 25);
+    ctx.lineTo(98, 25);
+    ctx.lineTo(98, 16);
+    ctx.lineTo(108, 16);
+    ctx.stroke();
+
+    // ── MicroSD Card Cage (top-center below antenna) ──
+    const sdGrad = ctx.createLinearGradient(42, 34, 108, 72);
+    sdGrad.addColorStop(0, '#cfd8dc');
+    sdGrad.addColorStop(1, '#90a4ae');
+    ctx.fillStyle = sdGrad;
+    roundRect(ctx, 42, 35, 66, 36, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#607d8b';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#37474f';
+    ctx.font = 'bold 5px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('MICRO SD', W / 2, 48);
+
+    // ── Flash LED (GPIO4) — top-right corner of board ──
+    const flashRaw = (sim && sim.pinStates) ? (sim.pinStates['pin_4'] || 0) : 0;
+    const flashOn = flashRaw > 0;
+    const flashAlpha = flashOn ? Math.min(1, Math.max(0.35, flashRaw > 1 ? flashRaw / 255 : 1)) : 0;
+    const fx = W - 26, fy = 26;
+    if (flashOn) {
+      const glow = ctx.createRadialGradient(fx, fy, 2, fx, fy, 22);
+      glow.addColorStop(0, `rgba(255, 250, 210, ${0.95 * flashAlpha})`);
+      glow.addColorStop(0.5, `rgba(255, 238, 150, ${0.45 * flashAlpha})`);
+      glow.addColorStop(1, 'rgba(255, 238, 150, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#334155';
+    roundRect(ctx, fx - 6, fy - 6, 12, 12, 2);
+    ctx.fill();
+    ctx.fillStyle = flashOn ? '#fffde7' : '#d4a017';
+    ctx.beginPath();
+    ctx.arc(fx, fy, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 4px monospace';
+    ctx.fillText('FLASH', fx, fy + 11);
+
+    // ── WiFi status badge (top-left) ──
+    const wifiOn = sim && (sim._wifiConnected || sim.wifiConnected);
+    ctx.fillStyle = '#0f172a';
+    roundRect(ctx, 18, 17, 20, 14, 2);
+    ctx.fill();
+    ctx.strokeStyle = wifiOn ? '#00f0ff' : '#475569';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.fillStyle = wifiOn ? '#00f0ff' : '#64748b';
+    ctx.font = 'bold 4.5px monospace';
+    ctx.fillText('WiFi', 28, 26);
+
+    // ── OV2640 Camera Module + Flex Ribbon ──
+    // Ribbon cable
+    ctx.fillStyle = '#b45309';
+    roundRect(ctx, 63, 70, 24, 18, 1);
+    ctx.fill();
+    // Camera square housing
+    ctx.fillStyle = '#111827';
+    roundRect(ctx, 43, 86, 64, 64, 5);
+    ctx.fill();
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Lens outer barrel
+    const cx = W / 2, cy = 118;
+    ctx.fillStyle = '#1f2937';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Lens glass / live mini viewfinder
+    const camState = inst.runtimeState && inst.runtimeState._camState;
+    const previewCanvas = camState && camState.previewCanvas;
+    if (previewCanvas && sim && sim.isRunning) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+      ctx.clip();
+      try {
+        ctx.drawImage(previewCanvas, cx - 17, cy - 17, 34, 34);
+      } catch (_e) {
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+      }
+      ctx.restore();
+    } else {
+      const lensGrad = ctx.createRadialGradient(cx - 4, cy - 4, 2, cx, cy, 17);
+      lensGrad.addColorStop(0, '#38bdf8');
+      lensGrad.addColorStop(0.35, '#1e3a8a');
+      lensGrad.addColorStop(1, '#020617');
+      ctx.fillStyle = lensGrad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+      ctx.fill();
+      // Glass specular highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.beginPath();
+      ctx.arc(cx - 5, cy - 5, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Camera source mode pill below lens
+    const modeText = camState && camState.active
+      ? (camState.mode === 'webcam' ? 'CAM: WEBCAM' : 'CAM: TEST')
+      : ('SRC: ' + String(inst.props?.cameraSource || 'auto').toUpperCase());
+    ctx.fillStyle = camState && camState.active ? 'rgba(16,185,129,0.22)' : 'rgba(30,41,59,0.85)';
+    roundRect(ctx, 43, 155, 64, 13, 3);
+    ctx.fill();
+    ctx.strokeStyle = camState && camState.active ? '#10b981' : '#475569';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.fillStyle = camState && camState.active ? '#6ee7b7' : '#cbd5e1';
+    ctx.font = 'bold 5px monospace';
+    ctx.fillText(modeText, cx, 163.5);
+
+    // ── Status LED (GPIO33, red) ──
+    const statusLit = sim && sim.pinStates && (sim.pinStates['pin_33'] || 0) > 0;
+    drawLED_on_board(ctx, 56, 178, statusLit ? '#ef4444' : '#3f1d1d', 3);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 4px monospace';
+    ctx.fillText('IO33', 56, 187);
+
+    // ── RST Button (bottom-left) ──
+    const isEnPressed = !!inst.runtimeState?._resetPressed;
+    ctx.fillStyle = isEnPressed ? '#111' : '#262626';
+    roundRect(ctx, 22, H - 30, 14, 12, 2);
+    ctx.fill();
+    ctx.fillStyle = isEnPressed ? '#38bdf8' : '#737373';
+    roundRect(ctx, 25, H - 27, 8, 6, 1);
+    ctx.fill();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = 'bold 4px monospace';
+    ctx.fillText('RST', 29, H - 33);
+
+    // ── Pin Headers & Labels ──
+    const pinsList = inst.pins || [];
+    const drawStrip = (hx, list) => {
+      ctx.fillStyle = '#11161c';
+      roundRect(ctx, hx, 37, 13, 144, 2);
+      ctx.fill();
+      for (const p of list) {
+        ctx.fillStyle = '#c8b06a';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#090b0f';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    };
+    drawStrip(7.5, pinsList.filter(p => p.side === 'left'));
+    drawStrip(W - 20.5, pinsList.filter(p => p.side === 'right'));
+
+    ctx.font = 'bold 4.6px monospace';
+    for (const pin of pinsList) {
+      const pw = ctx.measureText(pin.label).width + 4;
+      const bx = pin.side === 'left' ? pin.x - 3 - pw : pin.x + 3;
+      let bgColor = 'rgba(6,12,18,0.88)';
+      if (pin.type === PIN_TYPE.POWER) bgColor = 'rgba(180,40,40,0.85)';
+      else if (pin.type === PIN_TYPE.GND) bgColor = 'rgba(40,40,40,0.85)';
+      else if (pin.type === PIN_TYPE.PWM) bgColor = 'rgba(30,80,120,0.85)';
+      ctx.fillStyle = bgColor;
+      roundRect(ctx, bx, pin.y - 3.5, pw, 7, 1.5);
+      ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.textAlign = pin.side === 'left' ? 'right' : 'left';
+      ctx.fillText(pin.label, bx + (pin.side === 'left' ? pw - 2 : 2), pin.y + 1.5);
+    }
+
+    // ── Footer Silkscreen ──
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = 'bold 7.5px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('ESP32-CAM', W / 2, H - 24);
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.font = '5px monospace';
+    ctx.fillText('OV2640 · AI-THINKER', W / 2, H - 15);
+
+    if (inst.selected) {
+      ctx.strokeStyle = '#00e5ff';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      roundRect(ctx, -3, -3, W + 6, H + 6, 8);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  },
+});
+
 function drawHeaderStrip(ctx, x, y, width, holeXs, baselineY, pinColor = '#c8b06a') {
   // Black strip
   ctx.shadowColor = 'rgba(0,0,0,0.2)';
@@ -2640,6 +2971,8 @@ defComp({
     { id: 'PA9',  label: 'PA9 (USB)',  type: PIN_TYPE.SIGNAL,  x: 270, y: 310, side: 'bottom' },
     { id: 'PA10', label: 'PA10 (USB)', type: PIN_TYPE.SIGNAL,  x: 330, y: 310, side: 'bottom' },
     { id: 'PI11', label: 'PI11',       type: PIN_TYPE.SIGNAL,  x: 390, y: 310, side: 'bottom' },
+    // ── Onboard RJ45 Ethernet Port ──
+    { id: 'ETH0', label: 'ETH0 (RJ45)', type: PIN_TYPE.SIGNAL, x: 65,  y: 14,  side: 'top' },
   ],
 
   _lcdBuf: null,
@@ -2709,20 +3042,7 @@ defComp({
     // ── TFT Framebuffer / Idle Display Content ──
     const tftBuf = inst.runtimeState && inst.runtimeState.tft;
     if (tftBuf && tftBuf.pixels) {
-      const FB_W = 480, FB_H = 272;
-      const scaleX = (LCD_W - 4) / FB_W, scaleY = (LCD_H - 4) / FB_H;
-      const px = tftBuf.pixels;
-      const screenX = LCD_X + 2, screenY = LCD_Y + 2;
-
-      for (let fy = 0; fy < FB_H; fy++) {
-        for (let fx = 0; fx < FB_W; fx++) {
-          const idx = (fy * FB_W + fx) * 3;
-          const r = px[idx] || 0, g = px[idx + 1] || 0, b = px[idx + 2] || 0;
-          if (r === 0 && g === 0 && b === 0) continue;
-          ctx.fillStyle = `rgb(${r},${g},${b})`;
-          ctx.fillRect(screenX + fx * scaleX, screenY + fy * scaleY, Math.ceil(scaleX), Math.ceil(scaleY));
-        }
-      }
+      drawTftFramebuffer(ctx, tftBuf, 480, 272, LCD_X + 2, LCD_Y + 2, LCD_W - 4, LCD_H - 4);
     } else {
       // Sleek idle splash UI
       ctx.fillStyle = '#0e2b18';
@@ -4000,29 +4320,46 @@ defComp({
   name: 'Ardu-PLC 328',
   category: 'Boards',
   icon: '🏭',
-  desc: 'Virtual 4-input, 4-output PLC with Arduino-compatible execution',
-  width: 280,
-  height: 220,
-  defaultProps: { label: 'ARDU-PLC 328' },
+  desc: 'Virtual 6-DI, 5-DO, 4-AI, 1-AQ + UART PLC with Ladder / Structured Text / C++ execution',
+  width: 340,
+  height: 270,
+  defaultProps: { label: 'ARDU-PLC 328', inputMode: 'sink' },
   pins: [
     { id: 'I0_0', label: 'I0.0', type: PIN_TYPE.DIGITAL, x: 44, y: 94, side: 'top' },
     { id: 'I0_1', label: 'I0.1', type: PIN_TYPE.DIGITAL, x: 99, y: 94, side: 'top' },
     { id: 'I0_2', label: 'I0.2', type: PIN_TYPE.DIGITAL, x: 154, y: 94, side: 'top' },
     { id: 'I0_3', label: 'I0.3', type: PIN_TYPE.DIGITAL, x: 209, y: 94, side: 'top' },
+    { id: 'I0_4', label: 'I0.4', type: PIN_TYPE.DIGITAL, x: 264, y: 94, side: 'top' },
+    { id: 'I0_5', label: 'I0.5', type: PIN_TYPE.DIGITAL, x: 310, y: 94, side: 'top' },
     { id: 'Q0_0', label: 'Q0.0', type: PIN_TYPE.DIGITAL, x: 44, y: 165, side: 'bottom' },
     { id: 'Q0_1', label: 'Q0.1', type: PIN_TYPE.DIGITAL, x: 99, y: 165, side: 'bottom' },
     { id: 'Q0_2', label: 'Q0.2', type: PIN_TYPE.DIGITAL, x: 154, y: 165, side: 'bottom' },
     { id: 'Q0_3', label: 'Q0.3', type: PIN_TYPE.DIGITAL, x: 209, y: 165, side: 'bottom' },
-    { id: '24V', label: '24V', type: PIN_TYPE.POWER, x: 12, y: 208, side: 'bottom' },
-    { id: 'COM', label: 'COM', type: PIN_TYPE.GND, x: 268, y: 208, side: 'bottom' },
+    { id: 'Q0_4', label: 'Q0.4', type: PIN_TYPE.DIGITAL, x: 264, y: 165, side: 'bottom' },
+    { id: 'AQ0_0', label: 'AQ0', type: PIN_TYPE.PWM, x: 310, y: 165, side: 'bottom' },
+    { id: 'AI0_0', label: 'AI0', type: PIN_TYPE.ANALOG, x: 44, y: 230, side: 'bottom' },
+    { id: 'AI0_1', label: 'AI1', type: PIN_TYPE.ANALOG, x: 99, y: 230, side: 'bottom' },
+    { id: 'AI0_2', label: 'AI2', type: PIN_TYPE.ANALOG, x: 154, y: 230, side: 'bottom' },
+    { id: 'AI0_3', label: 'AI3', type: PIN_TYPE.ANALOG, x: 209, y: 230, side: 'bottom' },
+    { id: 'TX', label: 'TX', type: PIN_TYPE.DIGITAL, x: 264, y: 230, side: 'bottom' },
+    { id: 'RX', label: 'RX', type: PIN_TYPE.DIGITAL, x: 310, y: 230, side: 'bottom' },
+    { id: '24V', label: '24V', type: PIN_TYPE.POWER, x: 12, y: 258, side: 'bottom' },
+    { id: 'COM', label: 'COM', type: PIN_TYPE.GND, x: 328, y: 258, side: 'bottom' },
   ],
   draw(ctx, inst, sim) {
     const { x, y, width: W, height: H } = inst;
-    const inputPins = ['I0_0', 'I0_1', 'I0_2', 'I0_3'];
-    const outputPins = ['Q0_0', 'Q0_1', 'Q0_2', 'Q0_3'];
-    const inputStates = inputPins.map(pin => (sim?.pinStates?.[`pin_${plcPinNumber(pin)}`] ?? 1) === 0);
-    const outputStates = outputPins.map(pin => (sim?.pinStates?.[`pin_${plcPinNumber(pin)}`] || 0) > 0);
+    const inputPins = ['I0_0', 'I0_1', 'I0_2', 'I0_3', 'I0_4', 'I0_5'];
+    const outputPins = ['Q0_0', 'Q0_1', 'Q0_2', 'Q0_3', 'Q0_4', 'AQ0_0'];
+    const analogPins = ['AI0_0', 'AI0_1', 'AI0_2', 'AI0_3', 'TX', 'RX'];
+    const inputMode = (window.App?.plcEditor?.program?.inputMode || inst.props?.inputMode || 'sink') === 'source' ? 'source' : 'sink';
+    const inputStates = inputPins.map(pin => {
+      const val = sim?.pinStates?.[`pin_${plcPinNumber(pin)}`];
+      return inputMode === 'source' ? (val || 0) > 0 : (val ?? 1) === 0;
+    });
+    const outputValues = outputPins.map(pin => sim?.pinStates?.[`pin_${plcPinNumber(pin)}`] || 0);
+    const analogValues = analogPins.map(pin => sim?.pinStates?.[`pin_${plcPinNumber(pin)}`] || 0);
     const running = !!sim?.isRunning;
+    const hasError = !!(sim?._plcError || window.App?.plcEditor?.lastError);
 
     ctx.save();
     ctx.translate(x, y);
@@ -4034,65 +4371,79 @@ defComp({
     ctx.stroke();
 
     ctx.fillStyle = '#1a252f';
-    for (let i = 0; i < 8; i++) {
-      ctx.fillRect(40 + i * 20, 8, 10, 4);
-      ctx.fillRect(40 + i * 20, H - 12, 10, 4);
+    for (let i = 0; i < 10; i++) {
+      ctx.fillRect(40 + i * 24, 8, 12, 4);
+      ctx.fillRect(40 + i * 24, H - 12, 12, 4);
     }
 
     ctx.fillStyle = '#ecf0f1';
     ctx.textAlign = 'left';
     ctx.font = 'bold 12px sans-serif';
-    ctx.fillText('ARDU-PLC 328', 20, 32);
+    ctx.fillText(inst.props?.label || 'ARDU-PLC 328', 20, 32);
     ctx.fillStyle = '#bdc3c7';
     ctx.font = '8px sans-serif';
-    ctx.fillText('PROGRAMMABLE LOGIC CONTROLLER', 20, 44);
+    ctx.fillText(`PROGRAMMABLE LOGIC CONTROLLER · ${inputMode.toUpperCase()}`, 20, 44);
 
     const leds = [
       { label: 'PWR', color: '#2ecc71', on: true },
       { label: 'RUN', color: '#3498db', on: running },
-      { label: 'ERR', color: '#e74c3c', on: false },
+      { label: 'ERR', color: '#e74c3c', on: hasError },
     ];
     leds.forEach((led, idx) => {
       ctx.fillStyle = led.on ? led.color : '#333';
       ctx.beginPath();
-      ctx.arc(200 + idx * 24, 38, 4, 0, Math.PI * 2);
+      ctx.arc(260 + idx * 24, 38, 4, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#fff';
       ctx.font = '6px sans-serif';
-      ctx.fillText(led.label, 192 + idx * 24, 52);
+      ctx.fillText(led.label, 252 + idx * 24, 52);
     });
 
-    const drawTerminalBlock = (title, startY, titleY, pins, states, stateY, labelY, activeColor, terminalY) => {
+    const termX = [35, 90, 145, 200, 255, 301];
+    const drawTerminalBlock = (title, startY, titleY, pins, values, stateY, labelY, activeColor, terminalY, mode) => {
       ctx.fillStyle = '#34495e';
       ctx.fillRect(15, startY, W - 30, 55);
       ctx.fillStyle = '#fff';
       ctx.font = 'bold 9px monospace';
+      ctx.textAlign = 'left';
       ctx.fillText(title, 25, titleY);
       pins.forEach((pin, i) => {
-        const tx = 35 + i * 55;
+        const tx = termX[i];
         ctx.fillStyle = '#bdc3c7';
         ctx.fillRect(tx, terminalY - 9, 18, 18);
         ctx.fillStyle = '#2c3e50';
         ctx.fillRect(tx + 5, terminalY - 4, 8, 8);
-        ctx.fillStyle = states[i] ? activeColor : '#555';
-        ctx.beginPath();
-        ctx.arc(tx + 9, stateY, 3, 0, Math.PI * 2);
-        ctx.fill();
+        const val = values[i];
+        if (mode === 'analog' && i < 4) {
+          const pct = Math.max(0, Math.min(1, Number(val) / 1023));
+          ctx.fillStyle = '#222';
+          ctx.fillRect(tx + 1, stateY - 3, 16, 5);
+          ctx.fillStyle = pct > 0.01 ? activeColor : '#555';
+          ctx.fillRect(tx + 1, stateY - 3, Math.round(16 * pct), 5);
+        } else {
+          const isOn = mode === 'bool' ? !!val : Number(val) > 0;
+          ctx.fillStyle = isOn ? activeColor : '#555';
+          ctx.beginPath();
+          ctx.arc(tx + 9, stateY, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.fillStyle = '#fff';
         ctx.font = '7px monospace';
-        ctx.fillText(pin.replace('_', '.'), tx + 2, labelY);
+        const shortLabel = pin === 'AQ0_0' ? 'AQ0' : pin.replace('AI0_', 'AI').replace('_', '.');
+        ctx.fillText(shortLabel, tx + 1, labelY);
       });
     };
 
-    drawTerminalBlock('INPUTS (I0.0 - I0.3)', 62, 76, inputPins, inputStates, 116, 132, '#f1c40f', 94);
-    drawTerminalBlock('OUTPUTS (Q0.0 - Q0.3)', 140, 154, outputPins, outputStates, 183, 198, '#2ecc71', 165);
+    drawTerminalBlock('INPUTS (I0.0 - I0.5)', 62, 76, inputPins, inputStates, 116, 131, '#f1c40f', 94, 'bool');
+    drawTerminalBlock('OUTPUTS (Q0.0 - Q0.4, AQ0)', 140, 154, outputPins, outputValues, 183, 193, '#2ecc71', 165, 'value');
+    drawTerminalBlock('ANALOG IN (AI0 - AI3) & UART', 202, 215, analogPins, analogValues, 246, 255, '#e8c840', 230, 'analog');
 
     ctx.fillStyle = '#d8dee9';
     ctx.font = '7px monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('24V', 7, 204);
+    ctx.fillText('24V', 6, 250);
     ctx.textAlign = 'right';
-    ctx.fillText('COM', 273, 204);
+    ctx.fillText('COM', W - 6, 250);
     if (inst.selected) {
       ctx.strokeStyle = '#00e5ff';
       ctx.lineWidth = 2;
@@ -4106,7 +4457,12 @@ defComp({
 });
 
 function plcPinNumber(pin) {
-  const pinMap = { I0_0: 2, I0_1: 3, I0_2: 4, I0_3: 5, Q0_0: 8, Q0_1: 9, Q0_2: 10, Q0_3: 11 };
+  const pinMap = {
+    I0_0: 2, I0_1: 3, I0_2: 4, I0_3: 5, I0_4: 7, I0_5: 12,
+    Q0_0: 8, Q0_1: 9, Q0_2: 10, Q0_3: 11, Q0_4: 13, AQ0_0: 6,
+    AI0_0: 14, AI0_1: 15, AI0_2: 16, AI0_3: 17,
+    RX: 0, TX: 1,
+  };
   return pinMap[pin];
 }
 

@@ -57,17 +57,106 @@ class ElectricalEngine {
 
   /* -------------------------- GRAPH CONSTRUCTION ------------------------------- */
 
+  _expandSubcircuits(components, wires, depth = 0) {
+    const srcComps = Array.isArray(components) ? components : [];
+    const srcWires = Array.isArray(wires) ? wires : [];
+    const mgr = (typeof window !== 'undefined' && window.SubcircuitManager) ? window.SubcircuitManager : null;
+    const expandedComponents = [];
+    const expandedWires = srcWires.slice();
+    const portBridges = [];
+    const parentChildren = new Map();
+
+    for (const inst of srcComps) {
+      expandedComponents.push(inst);
+      if (depth >= 4) continue;
+      const subDef = inst?.props?.subcircuitDef || (mgr ? mgr.get(inst.type) : null);
+      if (!subDef || !Array.isArray(subDef.components)) continue;
+
+      const childPrefix = `${inst.id}__`;
+      const innerComps = [];
+      for (const ic of subDef.components) {
+        const cloned = {
+          id: `${childPrefix}${ic.id}`,
+          type: ic.type,
+          x: ic.x,
+          y: ic.y,
+          width: ic.width,
+          height: ic.height,
+          props: ic.props ? { ...ic.props } : {},
+          runtimeState: ic.runtimeState || {},
+          rotation: ic.rotation || 0,
+          _subcircuitParentId: inst.id,
+        };
+        innerComps.push(cloned);
+      }
+
+      const innerWires = [];
+      for (const iw of (subDef.wires || [])) {
+        innerWires.push({
+          id: `${childPrefix}${iw.id}`,
+          from: { instId: `${childPrefix}${iw.from.instId}`, pinId: iw.from.pinId },
+          to: { instId: `${childPrefix}${iw.to.instId}`, pinId: iw.to.pinId },
+        });
+      }
+
+      for (const port of (subDef.ports || [])) {
+        if (port.targetInstId && port.targetPinId) {
+          portBridges.push([
+            `${inst.id}:${port.id}`,
+            `${childPrefix}${port.targetInstId}:${port.targetPinId}`,
+          ]);
+        }
+      }
+
+      // Recurse for nested custom modules
+      const nested = this._expandSubcircuits(innerComps, innerWires, depth + 1);
+      for (const nc of nested.expandedComponents) {
+        expandedComponents.push(nc);
+        if (!parentChildren.has(inst.id)) parentChildren.set(inst.id, []);
+        parentChildren.get(inst.id).push(nc.id);
+      }
+      for (const nw of nested.expandedWires) expandedWires.push(nw);
+      for (const pb of nested.portBridges) portBridges.push(pb);
+    }
+
+    return { expandedComponents, expandedWires, portBridges, parentChildren };
+  }
+
   /**
    * Build the circuit graph from components and wires.
    * Call this whenever the circuit changes.
    */
   buildGraph(components, wires) {
-    this.components = components || [];
-    this.wires = wires || [];
+    const rawComps = components || [];
+    const rawWires = wires || [];
+    this._rawComponents = rawComps;
+    this._rawWires = rawWires;
+    const mgr = (typeof window !== 'undefined' && window.SubcircuitManager) ? window.SubcircuitManager : null;
+    let hasSubckts = false;
+    for (let i = 0; i < rawComps.length; i++) {
+      const c = rawComps[i];
+      if (c && (c.props?.subcircuitDef || (mgr && mgr._modules && mgr._modules.has(c.type)))) {
+        hasSubckts = true;
+        break;
+      }
+    }
+    if (hasSubckts) {
+      const exp = this._expandSubcircuits(rawComps, rawWires);
+      this.components = exp.expandedComponents;
+      this.wires = exp.expandedWires;
+      this._portBridges = exp.portBridges;
+      this._subcircuitChildren = exp.parentChildren;
+    } else {
+      this.components = rawComps;
+      this.wires = rawWires;
+      this._portBridges = null;
+      this._subcircuitChildren = null;
+    }
     this.nets.clear();
     this.pinToNet.clear();
     this.groundNet = null;
     this._adjacency = null;
+    this._solved = false;
 
     // 1. Union-Find to group connected pins into nets
     const parent = new Map();
@@ -100,6 +189,11 @@ class ElectricalEngine {
     for (const wire of this.wires) {
       const a = `${wire.from.instId}:${wire.from.pinId}`;
       const b = `${wire.to.instId}:${wire.to.pinId}`;
+      union(a, b);
+    }
+
+    // Union external subcircuit ports to their internal target pins (0 Ω bridge)
+    for (const [a, b] of (this._portBridges || [])) {
       union(a, b);
     }
 
@@ -198,10 +292,12 @@ class ElectricalEngine {
     const key = (pin) => `${inst.id}:${pin}`;
 
     switch (inst.type) {
-      // Resistors and capacitors are NOT shorted here.
-      // They are modeled as conductance edges in the nodal solver.
+      // Resistors, capacitors, inductors and transformers are NOT shorted here.
+      // They are modeled as conductance / coupled elements in the nodal solver.
       case 'resistor':
       case 'capacitor':
+      case 'inductor':
+      case 'transformer':
         break;
       case 'diode_1n4007':
       case 'bridge_rectifier':
@@ -268,6 +364,16 @@ class ElectricalEngine {
         }
         break;
       }
+      case 'ina219': {
+        // High-side current shunt connects VIN+ and VIN- (typically 0.1Ω)
+        conns.push([key('VIN+'), key('VIN-')]);
+        break;
+      }
+      case 'acs712': {
+        // Hall-effect primary copper conduction path IP+ <-> IP- (~1.2-2 mΩ)
+        conns.push([key('IP+'), key('IP-')]);
+        break;
+      }
       case 'breadboard':
       case 'breadboard_small': {
         // Breadboard groups: rows a-e share a rail, rows f-j share a rail
@@ -318,9 +424,52 @@ class ElectricalEngine {
    * Call after buildGraph().
    * @param {CircuitCanvas} canvas — canvas instance for pin number resolution
    */
-  solve(canvas) {
+  _parseCapacitanceF(inst) {
+    const raw = Number(inst.props?.value ?? inst.props?.capacitance ?? 100);
+    const val = Number.isFinite(raw) && raw > 0 ? raw : 100;
+    const unit = String(inst.props?.unit || 'µF').trim();
+    const mult = unit === 'F' ? 1
+      : unit === 'mF' ? 1e-3
+      : (unit === 'µF' || unit === 'uF') ? 1e-6
+      : unit === 'nF' ? 1e-9
+      : unit === 'pF' ? 1e-12
+      : 1e-6;
+    return Math.max(1e-12, val * mult);
+  }
+
+  _parseInductanceH(inst) {
+    const raw = Number(inst.props?.value ?? 10);
+    const val = Number.isFinite(raw) && raw > 0 ? raw : 10;
+    const unit = String(inst.props?.unit || 'mH').trim();
+    const mult = unit === 'H' ? 1
+      : unit === 'mH' ? 1e-3
+      : (unit === 'µH' || unit === 'uH') ? 1e-6
+      : 1e-9;
+    return Math.max(1e-12, val * mult);
+  }
+
+  resetTransientState() {
+    for (const inst of this.components) {
+      if (inst?.runtimeState) {
+        delete inst.runtimeState._vCapPrev;
+        delete inst.runtimeState._iIndPrev;
+      }
+    }
+  }
+
+  solveTransient(canvas, dtSeconds = 1e-3) {
+    const dt = Number(dtSeconds);
+    if (!Number.isFinite(dt) || dt <= 0) {
+      return this.solve(canvas);
+    }
+    return this.solve(canvas, { dt });
+  }
+
+  solve(canvas, opts = null) {
     const { COMPONENT_DEFS } = window.ArduinoComponents || {};
     this._canvas = canvas || null;
+    this._solved = true;
+    const dt = (opts && Number.isFinite(opts.dt) && opts.dt > 0) ? opts.dt : 0;
 
     // Clear previous solve data
     for (const [, net] of this.nets) {
@@ -339,14 +488,16 @@ class ElectricalEngine {
     this._resolveBatteryStacks();
 
     // 2. Build adjacency list from resistive elements (resistors, bulbs, diodes, etc.)
-    //    Each edge connects two nets with a resistance value.
-    const adjacency = new Map(); // netId ← [{ net, resistance, tag }]
-    const addEdge = (netA, netB, resistance, tag = null) => {
+    //    Each edge connects two nets with a resistance value and optional branch offsetV.
+    //    offsetV > 0 means netA sits offsetV higher than netB when zero current flows
+    //    (V_netA - V_netB = offsetV + I_AB * resistance).
+    const adjacency = new Map(); // netId ← [{ net, resistance, tag, offsetV }]
+    const addEdge = (netA, netB, resistance, tag = null, offsetV = 0) => {
       if (!netA || !netB || netA === netB || resistance <= 0) return;
       if (!adjacency.has(netA.id)) adjacency.set(netA.id, []);
       if (!adjacency.has(netB.id)) adjacency.set(netB.id, []);
-      adjacency.get(netA.id).push({ net: netB, resistance, tag });
-      adjacency.get(netB.id).push({ net: netA, resistance, tag });
+      adjacency.get(netA.id).push({ net: netB, resistance, tag, offsetV });
+      adjacency.get(netB.id).push({ net: netA, resistance, tag, offsetV: -offsetV });
     };
 
     const removeEdgesByTag = (tag) => {
@@ -363,6 +514,9 @@ class ElectricalEngine {
     const jfets = [];
     const diodes = [];
     const bridgeRectifiers = [];
+    const capacitors = [];
+    const inductors = [];
+    const transformers = [];
     for (const inst of this.components) {
       if (inst.type === 'npn_transistor' || inst.type === 'pnp_transistor') {
         transistors.push(inst);
@@ -382,6 +536,16 @@ class ElectricalEngine {
       }
       if (inst.type === 'bridge_rectifier' || inst.type === 'bridge_rectifier_rs804' || inst.type === 'rs804') {
         bridgeRectifiers.push(inst);
+        continue;
+      }
+      if (inst.type === 'transformer') {
+        const p1 = this.getNetForPin(inst.id, 'p1');
+        const p2 = this.getNetForPin(inst.id, 'p2');
+        const s1 = this.getNetForPin(inst.id, 's1');
+        const s2 = this.getNetForPin(inst.id, 's2');
+        const rWinding = Math.max(0.05, Number(inst.props?.winding_r ?? 2.0) || 2.0);
+        if (p1 && p2) addEdge(p1, p2, rWinding, 'xfmr_pri_' + inst.id);
+        transformers.push({ inst, p1, p2, s1, s2, rPri: rWinding, rSec: rWinding, emf: 0 });
         continue;
       }
 
@@ -426,21 +590,61 @@ class ElectricalEngine {
       // single linear resistance cannot model their forward drop — a 20Ω
       // edge would wrongly divide the rail through the cathode ground path.
       // (measureResistance() has its own LED/diode edges for continuity.)
-      const net1 = this.getNetForPin(inst.id, inst.type === 'bulb_12v' ? 'anode' : 'p1');
-      const net2 = this.getNetForPin(inst.id, inst.type === 'bulb_12v' ? 'cathode' : 'p2');
+      const pinA = inst.type === 'bulb_12v' ? 'anode'
+        : (inst.type === 'dc_water_pump' ? 'in' : ((inst.type === 'solenoid_valve' || inst.type === 'capacitor') ? 'pos' : 'p1'));
+      const pinB = inst.type === 'bulb_12v' ? 'cathode'
+        : (inst.type === 'dc_water_pump' ? 'gnd' : ((inst.type === 'solenoid_valve' || inst.type === 'capacitor') ? 'neg' : 'p2'));
+      const net1 = this.getNetForPin(inst.id, pinA) || (inst.type === 'capacitor' ? this.getNetForPin(inst.id, 'p1') : null);
+      const net2 = this.getNetForPin(inst.id, pinB) || (inst.type === 'capacitor' ? this.getNetForPin(inst.id, 'p2') : null);
       if (!net1 || !net2) continue;
 
       switch (inst.type) {
+        case 'dc_water_pump':
+          addEdge(net1, net2, 22);
+          break;
+        case 'solenoid_valve': {
+          const coilR = Math.max(5, Number(inst.props?.coilOhms ?? 24) || 24);
+          addEdge(net1, net2, coilR);
+          break;
+        }
         case 'resistor': {
           const r = (Number(inst.props?.value) || 220)
             * (inst.props?.unit === 'kΩ' ? 1e3 : inst.props?.unit === 'MΩ' ? 1e6 : 1);
           addEdge(net1, net2, Math.max(r, 0.01));
           break;
         }
-        case 'capacitor':
-          // DC steady-state: capacitor is open circuit (very high resistance)
-          addEdge(net1, net2, 1e9);
+        case 'capacitor': {
+          if (dt > 0) {
+            const capF = this._parseCapacitanceF(inst);
+            const rEq = Math.max(1e-3, dt / capF);
+            inst.runtimeState = inst.runtimeState || {};
+            const vPrev = Number.isFinite(inst.runtimeState._vCapPrev) ? inst.runtimeState._vCapPrev : 0;
+            addEdge(net1, net2, rEq, 'cap_' + inst.id, vPrev);
+            capacitors.push({ inst, net1, net2, capF, vPrev });
+          } else {
+            // DC steady-state: capacitor is open circuit (very high resistance)
+            addEdge(net1, net2, 1e9);
+          }
           break;
+        }
+        case 'inductor': {
+          const rDc = Math.max(0.01, Number(inst.props?.dcr ?? 1.0) || 1.0);
+          if (dt > 0) {
+            const indH = this._parseInductanceH(inst);
+            const rL = indH / dt;
+            const rEq = rDc + rL;
+            inst.runtimeState = inst.runtimeState || {};
+            const iPrev = Number.isFinite(inst.runtimeState._iIndPrev) ? inst.runtimeState._iIndPrev : 0;
+            const offsetV = -iPrev * rL;
+            addEdge(net1, net2, rEq, 'ind_' + inst.id, offsetV);
+            inductors.push({ inst, net1, net2, rEq, offsetV, indH });
+          } else {
+            // Steady-state DC path through winding resistance (DCR)
+            addEdge(net1, net2, rDc);
+            inductors.push(inst);
+          }
+          break;
+        }
         case 'bulb_12v':
           addEdge(net1, net2, 12); // filament
           break;
@@ -474,20 +678,65 @@ class ElectricalEngine {
 
     // 4. Gauss-Seidel iterative relaxation to solve KCL at each free node
     //    For each free node: V = Σ(V_neighbor / R_neighbor) / Σ(1 / R_neighbor)
-    const relaxVoltages = () => {
-      for (let iter = 0; iter < 200; iter++) {
+    const transformerSecByNet = new Map();
+    for (const xf of transformers) {
+      if (!xf.s1 || !xf.s2 || xf.s1 === xf.s2) continue;
+      if (!transformerSecByNet.has(xf.s1.id)) transformerSecByNet.set(xf.s1.id, []);
+      if (!transformerSecByNet.has(xf.s2.id)) transformerSecByNet.set(xf.s2.id, []);
+      transformerSecByNet.get(xf.s1.id).push({ xf, isS1: true });
+      transformerSecByNet.get(xf.s2.id).push({ xf, isS1: false });
+    }
+
+    const centerFloatingSecondaries = () => {
+      for (const xf of transformers) {
+        if (!xf.s1 || !xf.s2 || xf.s1 === xf.s2) continue;
+        if (fixedNets.has(xf.s1.id) || fixedNets.has(xf.s2.id)) continue;
+        const s1Neighbors = adjacency.get(xf.s1.id);
+        const s2Neighbors = adjacency.get(xf.s2.id);
+        const s1HasLoad = s1Neighbors && s1Neighbors.some(e => e.resistance < 1e8);
+        const s2HasLoad = s2Neighbors && s2Neighbors.some(e => e.resistance < 1e8);
+        if (!s1HasLoad && !s2HasLoad) {
+          xf.s1.voltage = xf.emf / 2;
+          xf.s2.voltage = -xf.emf / 2;
+        }
+      }
+    };
+
+    const relaxVoltages = (extraFixed = null) => {
+      centerFloatingSecondaries();
+      for (let iter = 0; iter < 250; iter++) {
         let maxDelta = 0;
         for (const [netId, net] of this.nets) {
           if (fixedNets.has(netId)) continue;
+          if (extraFixed && extraFixed.has(netId)) continue;
           const neighbors = adjacency.get(netId);
-          if (!neighbors || neighbors.length === 0) continue;
+          const xfEntries = transformerSecByNet.get(netId);
+          if ((!neighbors || neighbors.length === 0) && (!xfEntries || xfEntries.length === 0)) continue;
 
           let sumG = 0;
           let sumVG = 0;
-          for (const { net: neighbor, resistance } of neighbors) {
-            const g = 1 / resistance;
-            sumG += g;
-            sumVG += neighbor.voltage * g;
+          if (neighbors) {
+            for (const { net: neighbor, resistance, offsetV } of neighbors) {
+              const g = 1 / resistance;
+              sumG += g;
+              sumVG += (neighbor.voltage + (offsetV || 0)) * g;
+            }
+          }
+          if (xfEntries) {
+            for (const { xf, isS1 } of xfEntries) {
+              if (fixedNets.has(xf.s1.id) || fixedNets.has(xf.s2.id)) {
+                // One side is grounded/fixed: couple normally
+              } else {
+                const s1N = adjacency.get(xf.s1.id);
+                const s2N = adjacency.get(xf.s2.id);
+                const hasExt = (s1N && s1N.some(e => e.resistance < 1e8)) || (s2N && s2N.some(e => e.resistance < 1e8));
+                if (!hasExt) continue; // already center-balanced by centerFloatingSecondaries()
+              }
+              const gSec = 1 / xf.rSec;
+              const targetV = isS1 ? (xf.s2.voltage + xf.emf) : (xf.s1.voltage - xf.emf);
+              sumG += gSec;
+              sumVG += targetV * gSec;
+            }
           }
           if (sumG > 0) {
             const newV = sumVG / sumG;
@@ -495,11 +744,105 @@ class ElectricalEngine {
             net.voltage = newV;
           }
         }
-        if (maxDelta < 0.0001) break;
+        if (maxDelta < 1e-6) break;
       }
     };
 
     relaxVoltages();
+
+    // 4-xfmr. Compute coupled AC secondary EMF for transformers from solved primary voltage
+    if (transformers.length > 0) {
+      const findPrimarySources = (startNet) => {
+        if (!startNet) return [];
+        const found = [];
+        const visited = new Set([startNet.id]);
+        const queue = [startNet];
+        while (queue.length > 0) {
+          const cur = queue.shift();
+          if (cur.sources && cur.sources.length > 0) {
+            for (const s of cur.sources) found.push({ source: s, net: cur });
+          }
+          for (const edge of (adjacency.get(cur.id) || [])) {
+            if (edge.tag && edge.tag.startsWith('xfmr_')) continue;
+            if (!visited.has(edge.net.id)) {
+              visited.add(edge.net.id);
+              queue.push(edge.net);
+            }
+          }
+        }
+        return found;
+      };
+
+      for (const xf of transformers) {
+        const { inst, p1, p2, rPri } = xf;
+        const np = Math.max(1, Number(inst.props?.primary_turns ?? 200));
+        const ns = Math.max(1, Number(inst.props?.secondary_turns ?? 100));
+        const k = Math.max(0.1, Math.min(1.0, Number(inst.props?.coupling ?? 1.0)));
+        const phaseSign = inst.props?.phase === 'inverted' ? -1 : 1;
+        const turnsRatio = ns / np;
+
+        const vPri = (p1?.voltage ?? 0) - (p2?.voltage ?? 0);
+        const p1Sources = findPrimarySources(p1);
+        const p2Sources = findPrimarySources(p2);
+
+        let isAc = false;
+        let dcOffset = 0;
+
+        const inspectSources = (entries, sign) => {
+          for (const { source } of entries) {
+            if (source.type === 'func_gen') {
+              const fg = this.components.find(c => c.id === source.instId);
+              const ch = source.pinId === 'ch2_out' ? 'ch2' : 'ch1';
+              const wave = fg?.runtimeState?.[ch + '_wave'] ?? fg?.props?.[ch + '_wave'] ?? 'sine';
+              const powered = fg ? Boolean(Number(fg.runtimeState?.powered ?? fg.props?.powered ?? 1)) : true;
+              const en = fg ? Boolean(Number(fg.runtimeState?.[ch + '_en'] ?? fg.props?.[ch + '_en'] ?? 1)) : true;
+              if (powered && en && wave !== 'dc') {
+                isAc = true;
+                const offset = Number(fg?.runtimeState?.[ch + '_offset'] ?? fg?.props?.[ch + '_offset'] ?? 0);
+                const loadImp = fg?.runtimeState?.load_imp ?? fg?.props?.load_imp ?? 'highz';
+                const loadScale = String(loadImp).toLowerCase().includes('50') ? 0.5 : 1.0;
+                dcOffset += sign * offset * loadScale;
+              }
+            } else if (source.type === 'ic_555' || source.type === 'dac' || source.type === 'ic_out') {
+              isAc = true;
+            }
+          }
+        };
+
+        inspectSources(p1Sources, 1);
+        inspectSources(p2Sources, -1);
+
+        // Also detect dynamic primary voltage change across steps (e.g. switched DC pulse)
+        inst.runtimeState = inst.runtimeState || {};
+        const prevVp = inst.runtimeState._prevVp;
+        if (!isAc && prevVp !== undefined && Math.abs(vPri - prevVp) > 1e-4) {
+          isAc = true;
+        }
+        inst.runtimeState._prevVp = vPri;
+
+        // If dcOffset exists and primary isn't directly fixed, account for resistive attenuation
+        if (dcOffset !== 0 && p1 && !fixedNets.has(p1.id) && p2 && !fixedNets.has(p2.id)) {
+          // Approximate using primary winding vs external resistance if available
+          const p1Th = (adjacency.get(p1.id) || []).filter(e => !e.tag?.startsWith('xfmr_'));
+          if (p1Th.length > 0) {
+            const rExt = p1Th[0].resistance || 0;
+            dcOffset *= rPri / (rPri + rExt);
+          }
+        }
+
+        const vPriAc = isAc ? (vPri - dcOffset) : 0;
+        const emf = vPriAc * turnsRatio * k * phaseSign;
+        xf.emf = emf;
+        xf.isAc = isAc;
+        xf.vPri = vPri;
+        xf.vPriAc = vPriAc;
+        xf.turnsRatio = turnsRatio;
+        xf.coupling = k;
+        xf.dcBlocked = !isAc && Math.abs(vPri) > 0.01;
+      }
+
+      relaxVoltages();
+    }
 
     // Helper to evaluate external Thevenin equivalent (Voc, Rth) seen by a pin's net,
     // excluding edges associated with specific internal component tags.
@@ -557,12 +900,181 @@ class ElectricalEngine {
       'J174':   { vp: 3.0,  idss: 0.030,  rds0: 30,  lambda: 0.01, is_n: false },
     };
 
+    const opampChannels = [];
+    for (const inst of this.components) {
+      if (inst.type === 'lm741') {
+        opampChannels.push({
+          inst, inpPin: 'INP', innPin: 'INN', outPin: 'OUT',
+          vccpPin: 'VCCP', vccnPin: 'VCCN', stateKey: 'vOut',
+        });
+      } else if (inst.type === 'lm358') {
+        opampChannels.push(
+          { inst, inpPin: '1IN+', innPin: '1IN-', outPin: '1OUT', vccpPin: 'VCC', vccnPin: 'GND', stateKey: '1OUT' },
+          { inst, inpPin: '2IN+', innPin: '2IN-', outPin: '2OUT', vccpPin: 'VCC', vccnPin: 'GND', stateKey: '2OUT' }
+        );
+      } else if (inst.type === 'lm324') {
+        for (let k = 1; k <= 4; k++) {
+          opampChannels.push({
+            inst, inpPin: `${k}IN+`, innPin: `${k}IN-`, outPin: `${k}OUT`,
+            vccpPin: 'VCC', vccnPin: 'GND', stateKey: `${k}OUT`,
+          });
+        }
+      }
+    }
+
+    const solveOpAmps = (finalize = false) => {
+      if (opampChannels.length === 0) {
+        relaxVoltages();
+        return;
+      }
+      const A_OL = 100000;
+      const opampFixed = new Set();
+      const solvable = [];
+
+      for (const ch of opampChannels) {
+        const { inst } = ch;
+        inst.runtimeState = inst.runtimeState || {};
+        const vccpNet = this.getNetForPin(inst.id, ch.vccpPin);
+        const vccnNet = this.getNetForPin(inst.id, ch.vccnPin);
+        const netP = this.getNetForPin(inst.id, ch.inpPin);
+        const netN = this.getNetForPin(inst.id, ch.innPin);
+        const outNet = this.getNetForPin(inst.id, ch.outPin);
+
+        const vccpWired = Boolean(vccpNet && vccpNet.pins.size > 1);
+        const vccpHasPower = Boolean(vccpNet && (vccpNet.sources.length > 0 || vccpNet.voltage > 0.5));
+        let powered = !vccpWired || vccpHasPower;
+        const vMax = vccpHasPower ? vccpNet.voltage : (vccpWired ? 0 : 5.0);
+        let vMin = 0;
+        if (vccnNet) {
+          if (vccnNet.sources.length > 0) {
+            vMin = vccnNet.sources.reduce((best, s) => (s.voltage < best.voltage ? s : best), vccnNet.sources[0]).voltage;
+          } else if (vccnNet.grounds.length > 0) {
+            vMin = 0;
+          } else {
+            vMin = vccnNet.voltage || 0;
+          }
+        }
+        if (vMax <= vMin) powered = false;
+
+        ch.netP = netP;
+        ch.netN = netN;
+        ch.outNet = outNet;
+        ch.vMin = powered ? vMin : 0;
+        ch.vMax = powered ? vMax : 0;
+        ch.powered = powered;
+        ch.vOut = 0;
+        inst.runtimeState._vMin = ch.vMin;
+        inst.runtimeState._vMax = ch.vMax;
+
+        if (!powered) {
+          if (outNet && !fixedNets.has(outNet.id)) {
+            outNet.voltage = 0;
+            opampFixed.add(outNet.id);
+          }
+          continue;
+        }
+
+        // Preserve DAC0808 I-to-V converter topology (DAC0808.IOUT -> INN with feedback Rf)
+        let dacVOut = null;
+        if (inst.type === 'lm741' && netN && outNet) {
+          let dacInst = null;
+          for (const p of netN.pins.values()) {
+            const c = this.components.find(x => x.id === p.instId);
+            if (c && c.type === 'ic_dac0808' && p.pinId === 'IOUT') { dacInst = c; break; }
+          }
+          if (dacInst) {
+            for (const rComp of this.components) {
+              if (rComp.type !== 'resistor') continue;
+              const n1 = this.getNetForPin(rComp.id, 'p1');
+              const n2 = this.getNetForPin(rComp.id, 'p2');
+              if ((n1 === netN && n2 === outNet) || (n2 === netN && n1 === outNet)) {
+                const rf = (Number(rComp.props?.value) || 220) *
+                  (rComp.props?.unit === 'MΩ' ? 1e6 : rComp.props?.unit === 'kΩ' ? 1e3 : 1);
+                const iOutA = ((dacInst.runtimeState?.iOut_mA) || 0) / 1000;
+                dacVOut = Math.max(vMin, Math.min(vMax, iOutA * rf));
+                break;
+              }
+            }
+          }
+        }
+        if (dacVOut !== null) {
+          ch.vOut = dacVOut;
+          if (!fixedNets.has(outNet.id)) {
+            outNet.voltage = dacVOut;
+            opampFixed.add(outNet.id);
+          }
+          continue;
+        }
+
+        if (netP && netN && outNet && !fixedNets.has(outNet.id)) {
+          opampFixed.add(outNet.id);
+          solvable.push(ch);
+        } else if (netP && netN) {
+          const diff = netP.voltage - netN.voltage;
+          ch.vOut = Math.max(vMin, Math.min(vMax, diff * A_OL));
+        }
+      }
+
+      if (solvable.length > 0) {
+        for (let iter = 0; iter < 12; iter++) {
+          let maxOpampDelta = 0;
+          for (const ch of solvable) {
+            const prevV = Number.isFinite(ch.outNet.voltage) ? ch.outNet.voltage : 0;
+
+            ch.outNet.voltage = 0;
+            relaxVoltages(opampFixed);
+            const f0 = ch.netP.voltage - ch.netN.voltage;
+
+            ch.outNet.voltage = 1;
+            relaxVoltages(opampFixed);
+            const f1 = ch.netP.voltage - ch.netN.voltage;
+
+            const slope = f1 - f0;
+            let vOut;
+            if (slope < -1e-9) {
+              vOut = Math.max(ch.vMin, Math.min(ch.vMax, (A_OL * f0) / (1 - A_OL * slope)));
+            } else {
+              ch.outNet.voltage = prevV;
+              relaxVoltages(opampFixed);
+              const fPrev = ch.netP.voltage - ch.netN.voltage;
+              vOut = Math.max(ch.vMin, Math.min(ch.vMax, fPrev * A_OL));
+            }
+
+            ch.outNet.voltage = vOut;
+            ch.vOut = vOut;
+            maxOpampDelta = Math.max(maxOpampDelta, Math.abs(vOut - prevV));
+          }
+          if (maxOpampDelta < 1e-6) break;
+        }
+      }
+      relaxVoltages(opampFixed);
+
+      for (const ch of opampChannels) {
+        ch.inst.runtimeState[ch.stateKey] = ch.vOut;
+        if (finalize && ch.outNet && !fixedNets.has(ch.outNet.id)) {
+          ch.outNet.voltage = ch.vOut;
+          if (ch.vOut !== 0) {
+            ch.outNet.sources.push({
+              type: 'ic_out',
+              voltage: ch.vOut,
+              rawVal: Math.max(0, Math.min(255, Math.round((ch.vOut / 5.0) * 255))),
+              resistance: 0,
+              instId: ch.inst.id,
+              pinId: ch.outPin,
+            });
+          } else {
+            ch.outNet.grounds.push({ instId: ch.inst.id, pinId: ch.outPin, resistance: 0 });
+          }
+        }
+      }
+    };
+
     // Non-linear resolution loop for Diodes, Bridge Rectifiers, BJTs, MOSFETs and JFETs
     const maxNonlinearPasses = (diodes.length > 0 || bridgeRectifiers.length > 0 || transistors.length > 0 || mosfets.length > 0 || jfets.length > 0) ? 3 : 0;
     for (let pass = 0; pass < maxNonlinearPasses; pass++) {
       let anyChange = false;
 
-      // 4a. Diode Modeling (Forward-biased 0.65V drop)
+      // 4a. Diode Modeling (Piecewise-linear Vf = 0.65V + Ron = 1Ω)
       for (const inst of diodes) {
         const anode = this.getNetForPin(inst.id, 'anode');
         const cathode = this.getNetForPin(inst.id, 'cathode');
@@ -571,17 +1083,18 @@ class ElectricalEngine {
 
         const vAnode = anode?.voltage ?? 0;
         const vCathode = cathode?.voltage ?? 0;
-        const forwardBiased = (vAnode - vCathode) >= 0.65;
+        const vDrop = 0.65;
+        const forwardBiased = (vAnode - vCathode) >= vDrop;
 
         inst.runtimeState = inst.runtimeState || {};
         if (inst.runtimeState.conducting !== forwardBiased) anyChange = true;
         inst.runtimeState.conducting = forwardBiased;
         if (forwardBiased) {
-          addEdge(anode, cathode, 10, tag);
+          addEdge(anode, cathode, 1.0, tag, vDrop);
         }
       }
 
-      // 4a-2. Bridge Rectifier Modeling (RS804 - 4 internal diodes in full-wave bridge configuration)
+      // 4a-2. Bridge Rectifier Modeling (RS804 - 4 internal diodes with Vf = 0.65V + Ron = 1Ω)
       for (const inst of bridgeRectifiers) {
         const pos = this.getNetForPin(inst.id, 'pos') || this.getNetForPin(inst.id, '+') || this.getNetForPin(inst.id, 'p1');
         const ac1 = this.getNetForPin(inst.id, 'ac1') || this.getNetForPin(inst.id, '~1') || this.getNetForPin(inst.id, 'p2');
@@ -621,10 +1134,10 @@ class ElectricalEngine {
         inst.runtimeState.d3 = d3;
         inst.runtimeState.d4 = d4;
 
-        if (d1 && ac1 && pos) addEdge(ac1, pos, 10, tag + '_d1');
-        if (d2 && ac2 && pos) addEdge(ac2, pos, 10, tag + '_d2');
-        if (d3 && neg && ac1) addEdge(neg, ac1, 10, tag + '_d3');
-        if (d4 && neg && ac2) addEdge(neg, ac2, 10, tag + '_d4');
+        if (d1 && ac1 && pos) addEdge(ac1, pos, 1.0, tag + '_d1', vDrop);
+        if (d2 && ac2 && pos) addEdge(ac2, pos, 1.0, tag + '_d2', vDrop);
+        if (d3 && neg && ac1) addEdge(neg, ac1, 1.0, tag + '_d3', vDrop);
+        if (d4 && neg && ac2) addEdge(neg, ac2, 1.0, tag + '_d4', vDrop);
       }
 
       // 4b. BJT Transistor Modeling (Cutoff, Active Region with Early Effect, Saturation Region)
@@ -978,9 +1491,11 @@ class ElectricalEngine {
         inst.runtimeState.rds0 = rds0;
       }
 
-      relaxVoltages();
+      solveOpAmps(false);
       if (!anyChange && pass > 0) break;
     }
+
+    solveOpAmps(true);
 
     // Populate post-solve voltages and power dissipation for all transistors
     for (const inst of transistors) {
@@ -1022,6 +1537,75 @@ class ElectricalEngine {
       rs.vsg = sourceV - gateV;
       rs.vsd = sourceV - drainV;
       rs.power = Math.abs(rs.vds * (rs.id || 0));
+    }
+
+    // Populate post-solve state for capacitors (when transient dt > 0)
+    for (const cap of capacitors) {
+      const v1 = cap.net1?.voltage ?? 0;
+      const v2 = cap.net2?.voltage ?? 0;
+      const vCap = v1 - v2;
+      const rs = cap.inst.runtimeState = cap.inst.runtimeState || {};
+      rs._vCapPrev = vCap;
+      rs.voltage = vCap;
+      rs.capacitanceF = cap.capF;
+      rs.current = cap.capF * ((vCap - cap.vPrev) / dt);
+      rs.energy = 0.5 * cap.capF * vCap * vCap;
+    }
+
+    // Populate post-solve state for all inductors
+    for (const entry of inductors) {
+      const inst = entry.inst || entry;
+      const rs = inst.runtimeState = inst.runtimeState || {};
+      const v1 = (entry.net1 ? entry.net1.voltage : this.getNetForPin(inst.id, 'p1')?.voltage) ?? 0;
+      const v2 = (entry.net2 ? entry.net2.voltage : this.getNetForPin(inst.id, 'p2')?.voltage) ?? 0;
+      const rDc = Math.max(0.01, Number(inst.props?.dcr ?? 1.0) || 1.0);
+      const inductanceH = entry.indH || this._parseInductanceH(inst);
+      const current = entry.inst
+        ? ((v1 - v2) - entry.offsetV) / entry.rEq
+        : (v1 - v2) / rDc;
+      if (entry.inst) rs._iIndPrev = current;
+      rs.dcr = rDc;
+      rs.inductanceH = inductanceH;
+      rs.vDrop = v1 - v2;
+      rs.current = current;
+      rs.energy = 0.5 * inductanceH * current * current;
+    }
+
+    // Populate post-solve state for all transformers
+    for (const xf of transformers) {
+      const { inst, s1, s2, rPri, rSec, emf, vPri, vPriAc, turnsRatio, coupling, isAc, dcBlocked } = xf;
+      const rs = inst.runtimeState = inst.runtimeState || {};
+      const vS1 = s1?.voltage ?? 0;
+      const vS2 = s2?.voltage ?? 0;
+      const vSec = vS1 - vS2;
+      rs.vPri = vPri;
+      rs.vPriAc = vPriAc;
+      rs.vSec = vSec;
+      rs.emf = emf;
+      rs.turnsRatio = turnsRatio;
+      rs.coupling = coupling;
+      rs.isAc = isAc;
+      rs.dcBlocked = dcBlocked;
+      rs.iPri = vPri / rPri;
+      rs.iSec = (emf - vSec) / rSec;
+
+      if (Math.abs(emf) > 1e-6) {
+        if (s1 && s1.sources.length === 0 && vS1 > 0) {
+          s1.sources.push({ type: 'transformer', voltage: vS1, rawVal: 255, resistance: rSec, instId: inst.id, pinId: 's1' });
+        }
+        if (s2 && s2.sources.length === 0 && vS2 > 0) {
+          s2.sources.push({ type: 'transformer', voltage: vS2, rawVal: 255, resistance: rSec, instId: inst.id, pinId: 's2' });
+        }
+        if (vS1 >= vS2) {
+          if (s2 && s2.grounds.length === 0 && (!s1 || s1.grounds.length === 0)) {
+            s2.grounds.push({ instId: inst.id, pinId: 's2', resistance: rSec });
+          }
+        } else {
+          if (s1 && s1.grounds.length === 0 && (!s2 || s2.grounds.length === 0)) {
+            s1.grounds.push({ instId: inst.id, pinId: 's1', resistance: rSec });
+          }
+        }
+      }
     }
 
     // Store adjacency for getSourceAtPin/hasGroundAtPin traversal
@@ -1125,7 +1709,7 @@ class ElectricalEngine {
     };
     const addGround = (pinId, type, resistance) => {
       const net = netOf(pinId);
-      if (net) net.grounds.push({ instId: inst.id, pinId, resistance: resistance || 0 });
+      if (net) net.grounds.push({ instId: inst.id, pinId, type: type || 'gnd', resistance: resistance || 0 });
     };
 
     switch (inst.type) {
@@ -1134,22 +1718,30 @@ class ElectricalEngine {
       case 'esp32_devkit_v1':
       case 'esp32_s3':
       case 'esp32_c3':
+      case 'esp32_cam':
       case 'stm32f746_disco':
       case 'lpc2148':
       case 'pico2w':
       case 'teensy41':
       case 'intel_8085':
-      case 'intel_8051': {
-        const is3v3 = (inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3' || inst.type === 'stm32f746_disco' || inst.type === 'lpc2148' || inst.type === 'pico2w' || inst.type === 'teensy41');
+      case 'intel_8051':
+      case 'industrial_plc': {
+        const is3v3 = (inst.type === 'esp32_devkit_v1' || inst.type === 'esp32_s3' || inst.type === 'esp32_c3' || inst.type === 'esp32_cam' || inst.type === 'stm32f746_disco' || inst.type === 'lpc2148' || inst.type === 'pico2w' || inst.type === 'teensy41');
         const maxV = is3v3 ? 3.3 : 5.0;
-        const sim = window.ArduinoSim;
+        const sim = (this._canvas && typeof this._canvas._getSimForInst === 'function')
+          ? this._canvas._getSimForInst(inst)
+          : (typeof window !== 'undefined' ? window.ArduinoSim : null);
 
         // Iterate over all pins on this component that have nets
         for (const [pinKey, net] of this.pinToNet) {
           if (!pinKey.startsWith(inst.id + ':')) continue;
           const pinId = pinKey.slice(inst.id.length + 1);
 
-          if (inst.type === 'lpc2148' && pinId === 'VCC') {
+          if (inst.type === 'industrial_plc' && pinId === 'COM') {
+            addGround(pinId, 'gnd');
+          } else if (inst.type === 'industrial_plc' && pinId === '24V') {
+            if (!this._railHasBattery(inst.id, pinId)) addSource(pinId, '24v', 24.0, 255);
+          } else if (inst.type === 'lpc2148' && pinId === 'VCC') {
             if (!this._railHasBattery(inst.id, pinId)) addSource(pinId, '3v3', 3.3, 168);
           } else if (pinId === '5V' || pinId === 'VIN' || pinId === '5V2' || pinId === 'VCC' || pinId === 'VBUS' || pinId === 'IOREF') {
             // A battery wired straight to the supply rail IS the supply —
@@ -1173,18 +1765,35 @@ class ElectricalEngine {
               const isAnalog = /^A\d+$/.test(pinId) || pinId.startsWith('ADC') || pinDef?.type === 'analog'
                 || (inst.type === 'teensy41' && ((pinNum >= 14 && pinNum <= 27) || (pinNum >= 38 && pinNum <= 41)))
                 || (inst.type === 'pico2w' && (pinId === 'GP26' || pinId === 'GP27' || pinId === 'GP28'));
-              const inputOnly = (inst.type === 'esp32_devkit_v1' && pinNum >= 34 && pinNum <= 39);
+              const inputOnly = (inst.type === 'esp32_devkit_v1' && pinNum >= 34 && pinNum <= 39)
+                || (inst.type === 'industrial_plc' && /^I0_\d+$/.test(pinId));
               const isDrivenMode = pinMode === 'OUTPUT' || pinMode === 'DAC' || pinMode === 'PWM';
               if (inputOnly || pinMode === 'INPUT' || pinMode === 'INPUT_PULLUP' || pinMode === 'INPUT_PULLDOWN' || (isAnalog && !isDrivenMode)) {
                 // Input pins are passive readers — don't drive the electrical graph.
                 // Their solved voltages are fed back to pinStates in updateSimState.
               } else {
-                const rawVal = sim?.pinStates?.[`pin_${pinNum}`] || 0;
-                const exactDacV = sim?._dacVoltages?.[`pin_${pinNum}`];
+                const pinKey = `pin_${pinNum}`;
+                const isTone = Boolean(sim && typeof sim.isToneActive === 'function' && sim.isToneActive(pinKey));
+                const rawVal = sim?.pinStates?.[pinKey] || 0;
+                const exactDacV = sim?._dacVoltages?.[pinKey];
                 const isAnalogDrive = pinMode === 'DAC' || pinMode === 'PWM' || exactDacV !== undefined;
-                if (exactDacV !== undefined ? exactDacV > 0 : rawVal > 0) {
-                  const vOut = exactDacV !== undefined ? exactDacV : (isAnalogDrive ? maxV * (rawVal / 255) : maxV * (rawVal > 1 ? rawVal / 255 : 1));
-                  addSource(pinId, isAnalogDrive ? 'dac' : 'digital', vOut, rawVal);
+                if (isTone || (exactDacV !== undefined ? exactDacV > 0 : rawVal > 0)) {
+                  const vOut = isTone
+                    ? (maxV * 0.5)
+                    : (exactDacV !== undefined ? exactDacV : (isAnalogDrive ? maxV * (rawVal / 255) : maxV * (rawVal > 1 ? rawVal / 255 : 1)));
+                  const net = netOf(pinId);
+                  if (net) {
+                    net.sources.push({
+                      type: isAnalogDrive ? 'dac' : 'digital',
+                      voltage: vOut,
+                      rawVal: isTone ? 128 : rawVal,
+                      resistance: 0,
+                      instId: inst.id,
+                      pinId,
+                      pinKey,
+                      isTone,
+                    });
+                  }
                 } else {
                   addGround(pinId, 'digital_low');
                 }
@@ -1225,7 +1834,9 @@ class ElectricalEngine {
         break;
       }
       case 'pulse_sensor': {
-        const sim = window.ArduinoSim;
+        const sim = (this._canvas && typeof this._canvas._getSimForInst === 'function')
+          ? this._canvas._getSimForInst(inst)
+          : (typeof window !== 'undefined' ? window.ArduinoSim : null);
         const sample = window.ArduSimSensors?.computePulseSignal
           ? window.ArduSimSensors.computePulseSignal(inst, sim ? (sim.simTime || 0) : 0)
           : { signal: Number(inst.runtimeState?.signal ?? 512) };
@@ -1345,6 +1956,28 @@ class ElectricalEngine {
         addGround('GND', 'gnd');
         break;
       }
+      case 'dfplayer_mini': {
+        const rs = inst.runtimeState || {};
+        if (rs.powered && rs.playing) {
+          addSource('dac_l', 'dfplayer_dac', rs.dacL ?? 2.5, 128);
+          addSource('dac_r', 'dfplayer_dac', rs.dacR ?? 2.5, 128);
+        } else {
+          addGround('dac_l', 'gnd');
+          addGround('dac_r', 'gnd');
+        }
+        break;
+      }
+      case 'tea5767': {
+        const rs = inst.runtimeState || {};
+        if (rs.powered && !rs.muted && !rs.standby) {
+          addSource('L_OUT', 'tea5767_audio', rs.lOut ?? 1.65, 128);
+          addSource('R_OUT', 'tea5767_audio', rs.rOut ?? 1.65, 128);
+        } else {
+          addGround('L_OUT', 'gnd');
+          addGround('R_OUT', 'gnd');
+        }
+        break;
+      }
     }
   }
 
@@ -1437,16 +2070,12 @@ class ElectricalEngine {
         }
         continue;
       }
-      let rawVal;
-      if (inst.type === 'lm741') {
-        rawVal = inst.runtimeState?.vOut != null
-          ? Math.round((inst.runtimeState.vOut / 5.0) * 255) : 0;
-      } else if (inst.type === 'lm358' || inst.type === 'lm324') {
-        const v = inst.runtimeState?.[pinId] ?? 0;
-        rawVal = Math.max(0, Math.min(255, Math.round((v / 5.0) * 255)));
-      } else {
-        rawVal = inst.runtimeState?.[pinId] ?? 0;
+      if (inst.type === 'lm741' || inst.type === 'lm358' || inst.type === 'lm324') {
+        // Solved simultaneously with the resistive network in solve() via solveOpAmps().
+        continue;
       }
+      let rawVal;
+      rawVal = inst.runtimeState?.[pinId] ?? 0;
       if (rawVal > 0) {
         net.sources.push({ type: 'ic_out', voltage: 5.0 * (rawVal > 1 ? rawVal / 255 : 1), rawVal, resistance: 0 });
       } else {
@@ -1574,6 +2203,9 @@ class ElectricalEngine {
     for (const wire of this.wires) {
       addEdge(`${wire.from.instId}:${wire.from.pinId}`, `${wire.to.instId}:${wire.to.pinId}`, 0);
     }
+    for (const [a, b] of (this._portBridges || [])) {
+      addEdge(a, b, 0);
+    }
 
     // Component internal edges
     for (const inst of this.components) {
@@ -1582,6 +2214,13 @@ class ElectricalEngine {
         const r = (Number(inst.props?.value) || 220)
           * (inst.props?.unit === 'kΩ' ? 1e3 : inst.props?.unit === 'MΩ' ? 1e6 : 1);
         addEdge(key('p1'), key('p2'), Math.max(r, 0.01));
+      } else if (inst.type === 'inductor') {
+        const rDc = Math.max(0.01, Number(inst.props?.dcr ?? 1.0) || 1.0);
+        addEdge(key('p1'), key('p2'), rDc);
+      } else if (inst.type === 'transformer') {
+        const rWinding = Math.max(0.05, Number(inst.props?.winding_r ?? 2.0) || 2.0);
+        addEdge(key('p1'), key('p2'), rWinding);
+        addEdge(key('s1'), key('s2'), rWinding);
       } else if (inst.type === 'potentiometer') {
         const rawRes = Number(inst.props?.resistance ?? inst.props?.value_res ?? 10000);
         const unitMult = inst.props?.unit === 'MΩ' ? 1e6 : (inst.props?.unit === 'kΩ' ? 1e3 : 1);
@@ -1642,6 +2281,15 @@ class ElectricalEngine {
         for (let i = 1; i <= 8; i++) {
           if (channels[i - 1]) addEdge(key(`out${i}a`), key(`out${i}b`), 0);
         }
+      } else if (inst.type === 'ina219') {
+        const rShunt = Number(inst.props?.shuntResistance ?? 0.1);
+        addEdge(key('VIN+'), key('VIN-'), Math.max(0.001, Number.isFinite(rShunt) && rShunt > 0 ? rShunt : 0.1));
+      } else if (inst.type === 'acs712') {
+        addEdge(key('IP+'), key('IP-'), 0.002);
+      } else if (inst.type === 'dc_water_pump') {
+        addEdge(key('in'), key('gnd'), 22);
+      } else if (inst.type === 'solenoid_valve') {
+        addEdge(key('pos'), key('neg'), Math.max(5, Number(inst.props?.coilOhms ?? 24) || 24));
       }
     }
 
@@ -1702,6 +2350,838 @@ class ElectricalEngine {
     // Check there's a path from source to ground through this component
     const r = this.measureResistance(instId, sourcePin, instId, groundPin);
     return r < Infinity;
+  }
+
+  /* ----------------------- ELECTRICAL RULE CHECK (ERC) ---------------------- */
+
+  /**
+   * Parse simple static code hints for configured pin directions (OUTPUT/INPUT) and analog/digital writes.
+   */
+  _parseCodePinHints(code) {
+    const drivenPins = new Set();
+    const usedPins = new Set();
+    if (!code || typeof code !== 'string') return { drivenPins, usedPins };
+    const clean = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    const pinNorm = (raw) => {
+      const s = String(raw || '').trim();
+      if (/^LED_BUILTIN$/i.test(s)) return 'D13';
+      if (/^\d+$/.test(s)) return `D${s}`;
+      if (/^A\d+$/i.test(s)) return s.toUpperCase();
+      if (/^D\d+$/i.test(s)) return s.toUpperCase();
+      return s;
+    };
+    const reMode = /pinMode\s*\(\s*([^,\s)]+)\s*,\s*(OUTPUT|INPUT|INPUT_PULLUP|INPUT_PULLDOWN)\s*\)/g;
+    let m;
+    while ((m = reMode.exec(clean))) {
+      const p = pinNorm(m[1]);
+      usedPins.add(p);
+      if (m[2] === 'OUTPUT') drivenPins.add(p);
+    }
+    const reWrite = /(?:digitalWrite|analogWrite)\s*\(\s*([^,\s)]+)\s*,/g;
+    while ((m = reWrite.exec(clean))) {
+      const p = pinNorm(m[1]);
+      usedPins.add(p);
+      drivenPins.add(p);
+    }
+    return { drivenPins, usedPins };
+  }
+
+  _isBoardType(type) {
+    return (
+      type === 'arduino_uno' || type === 'arduino_nano' || type === 'esp32_devkit_v1' ||
+      type === 'esp32_s3' || type === 'esp32_c3' || type === 'esp32_cam' ||
+      type === 'stm32f746_disco' || type === 'lpc2148' || type === 'pico2w' ||
+      type === 'teensy41' || type === 'intel_8085' || type === 'intel_8051' ||
+      type === 'industrial_plc'
+    );
+  }
+
+  _isBoardGndPin(inst, pinId) {
+    if (!inst || !this._isBoardType(inst.type)) return false;
+    const { COMPONENT_DEFS } = (typeof window !== 'undefined' && window.ArduinoComponents) ? window.ArduinoComponents : {};
+    const pinDef = COMPONENT_DEFS?.[inst.type]?.pins?.find(p => p.id === pinId);
+    if (pinDef?.type === 'gnd') return true;
+    if (inst.type === 'industrial_plc' && pinId === 'COM') return true;
+    return /^(GND\d*|AGND|GND_D)$/i.test(pinId);
+  }
+
+  _isBoardPowerPin(inst, pinId) {
+    if (!inst || !this._isBoardType(inst.type)) return false;
+    const { COMPONENT_DEFS } = (typeof window !== 'undefined' && window.ArduinoComponents) ? window.ArduinoComponents : {};
+    const pinDef = COMPONENT_DEFS?.[inst.type]?.pins?.find(p => p.id === pinId);
+    if (pinDef?.type === 'power') return true;
+    return /^(5V\d*|3V3.*|3\.3V|24V|VIN|VCC|VSYS|VBUS|VUSB|RST\d*|RESET|EN|AREF|IOREF|ADCREF|PROGRAM|RUN|BOOT\d*)$/i.test(pinId);
+  }
+
+  _isBoardNonGpioPin(inst, pinId) {
+    return this._isBoardGndPin(inst, pinId) || this._isBoardPowerPin(inst, pinId);
+  }
+
+  _is3v3Board(type) {
+    return (
+      type === 'esp32_devkit_v1' || type === 'esp32_s3' || type === 'esp32_c3' ||
+      type === 'esp32_cam' || type === 'stm32f746_disco' || type === 'lpc2148' ||
+      type === 'pico2w' || type === 'teensy41'
+    );
+  }
+
+  /**
+   * Run Pre-Run Electrical Rule Check (ERC) across current components, wires, and optional sketch code.
+   * Returns { ok, errorCount, warningCount, infoCount, issues, checkedAt }.
+   */
+  runERC(opts = {}) {
+    const components = Array.isArray(opts.components) ? opts.components : this.components;
+    const wires = Array.isArray(opts.wires) ? opts.wires : this.wires;
+    const canvas = opts.canvas || this._canvas || null;
+    const code = typeof opts.code === 'string' ? opts.code : '';
+
+    this.buildGraph(components, wires);
+    this.solve(canvas);
+
+    const issues = [];
+    const seenKeys = new Set();
+    const addIssue = (rule, severity, title, message, fix, componentIds = [], wireIds = [], netId = null) => {
+      const dedup = `${rule}:${componentIds.slice().sort().join(',')}:${wireIds.slice().sort().join(',')}:${netId || ''}`;
+      if (seenKeys.has(dedup)) return;
+      seenKeys.add(dedup);
+      issues.push({
+        id: `erc_${issues.length + 1}_${rule.toLowerCase()}`,
+        rule,
+        severity, // 'error' | 'warning' | 'info'
+        title,
+        message,
+        fix,
+        componentIds: Array.from(new Set(componentIds.filter(Boolean))),
+        wireIds: Array.from(new Set(wireIds.filter(Boolean))),
+        netId,
+      });
+    };
+
+    const compById = new Map(components.map(c => [c.id, c]));
+    const { COMPONENT_DEFS } = (typeof window !== 'undefined' && window.ArduinoComponents) ? window.ArduinoComponents : {};
+    const { drivenPins } = this._parseCodePinHints(code);
+
+    const wiresTouchingNet = (net) => {
+      if (!net) return [];
+      const matching = [];
+      for (const w of wires) {
+        if (net.hasPin(w.from.instId, w.from.pinId) || net.hasPin(w.to.instId, w.to.pinId)) {
+          matching.push(w.id);
+        }
+      }
+      return matching;
+    };
+
+    const compDisplay = (inst) => {
+      if (!inst) return 'Component';
+      if (inst.props?.label) return `${inst.props.label} (${inst.id})`;
+      const def = COMPONENT_DEFS?.[inst.type];
+      return def ? `${def.name} (${inst.id})` : `${inst.type} (${inst.id})`;
+    };
+
+    // Rule 1 & 2: Direct Power-to-Ground Short Circuit and Power Rail Contention
+    for (const [, net] of this.nets) {
+      const hardSources = (net.sources || []).filter(s =>
+        s && s.voltage > 0.5 && (s.resistance || 0) === 0 &&
+        s.type !== 'pullup' && s.type !== 'digital' && s.type !== 'dac' && s.type !== 'logic_high'
+      );
+      const hardGrounds = (net.grounds || []).filter(g =>
+        g && g.type !== 'digital_low' && (g.resistance || 0) === 0
+      );
+
+      if (hardSources.length > 0 && hardGrounds.length > 0) {
+        const compIds = [...hardSources.map(s => s.instId), ...hardGrounds.map(g => g.instId)];
+        const wIds = wiresTouchingNet(net);
+        const sDesc = hardSources.map(s => `${compDisplay(compById.get(s.instId))}:${s.pinId} (${Number(s.voltage).toFixed(1)}V)`).join(', ');
+        const gDesc = hardGrounds.map(g => `${compDisplay(compById.get(g.instId))}:${g.pinId}`).join(', ');
+        addIssue(
+          'ERC_SHORT_POWER_GND',
+          'error',
+          'Direct Power-to-Ground Short Circuit',
+          `Supply rail [${sDesc}] is directly shorted (0 Ω) to ground [${gDesc}] on net ${net.id}.`,
+          'Remove the direct wire bridging VCC/Power to GND or place a load/resistor in series.',
+          compIds,
+          wIds,
+          net.id
+        );
+      }
+
+      if (hardSources.length >= 2) {
+        const distinctVoltages = new Set(hardSources.map(s => Math.round(Number(s.voltage || 0) * 10) / 10));
+        if (distinctVoltages.size >= 2) {
+          const minV = Math.min(...hardSources.map(s => Number(s.voltage || 0)));
+          const maxV = Math.max(...hardSources.map(s => Number(s.voltage || 0)));
+          if (maxV - minV >= 0.5) {
+            const compIds = hardSources.map(s => s.instId);
+            const wIds = wiresTouchingNet(net);
+            const desc = hardSources.map(s => `${s.instId}:${s.pinId} (${Number(s.voltage).toFixed(1)}V)`).join(' vs ');
+            addIssue(
+              'ERC_POWER_CONTENTION',
+              'error',
+              'Power Rail Voltage Contention',
+              `Two different voltage rails are wired directly together on the same net: ${desc}.`,
+              'Keep 3.3V, 5V, and external supply rails on separate nets.',
+              compIds,
+              wIds,
+              net.id
+            );
+          }
+        }
+      }
+
+      // Rule 3: Two MCU GPIO pins shorted together or driven OUTPUT pin shorted to fixed rail
+      const netPins = Array.from(net.pins.values());
+      const gpioPinsOnNet = netPins.filter(({ instId, pinId }) => {
+        const inst = compById.get(instId);
+        if (!inst || !this._isBoardType(inst.type)) return false;
+        if (this._isBoardNonGpioPin(inst, pinId)) return false;
+        if (/^(SDA|SCL)$/i.test(pinId)) return false;
+        if (inst.type === 'arduino_uno' && (pinId === 'A4' || pinId === 'A5')) return false;
+        return true;
+      });
+      if (gpioPinsOnNet.length >= 2) {
+        // Ignore if wires include I2C devices on this net
+        const hasI2cDev = netPins.some(({ pinId }) => /^(SDA|SCL)$/i.test(pinId));
+        if (!hasI2cDev) {
+          addIssue(
+            'ERC_OUTPUT_CONTENTION',
+            'error',
+            'Multiple MCU I/O Pins Shorted Together',
+            `Board pins [${gpioPinsOnNet.map(p => `${p.instId}:${p.pinId}`).join(', ')}] share the exact same 0 Ω net.`,
+            'Separate the GPIO nets or insert a series resistor if intentionally tying outputs.',
+            gpioPinsOnNet.map(p => p.instId),
+            wiresTouchingNet(net),
+            net.id
+          );
+        }
+      }
+
+      if (hardSources.length > 0 || hardGrounds.length > 0) {
+        for (const gp of gpioPinsOnNet) {
+          const pinUpper = String(gp.pinId).toUpperCase();
+          if (drivenPins.has(pinUpper)) {
+            const target = hardSources.length > 0
+              ? `${hardSources[0].instId}:${hardSources[0].pinId}`
+              : `${hardGrounds[0].instId}:${hardGrounds[0].pinId}`;
+            addIssue(
+              'ERC_GPIO_RAIL_SHORT',
+              'error',
+              'Driven GPIO Output Shorted to Power/GND',
+              `Pin ${gp.instId}:${gp.pinId} is driven as an OUTPUT in sketch code and wired directly (0 Ω) to ${target}.`,
+              'Add a current-limiting resistor (e.g. 220Ω–1kΩ) or configure the pin as INPUT / INPUT_PULLUP.',
+              [gp.instId],
+              wiresTouchingNet(net),
+              net.id
+            );
+          }
+        }
+      }
+    }
+
+    // Rule 4 & 5 & 8: Component-level LED missing resistor, reversed polarity, open terminals, overvoltage
+    const isLedType = (t) => (
+      t === 'led' || t === 'led_green' || t === 'led_blue' ||
+      t === 'led_yellow' || t === 'led_orange' || t === 'led_white'
+    );
+    const pinWireCount = (instId, pinId) => wires.filter(w =>
+      (w.from.instId === instId && w.from.pinId === pinId) ||
+      (w.to.instId === instId && w.to.pinId === pinId)
+    ).length;
+
+    const getComponentWires = (instId) => wires.filter(w => w.from.instId === instId || w.to.instId === instId).map(w => w.id);
+
+    for (const inst of components) {
+      if (isLedType(inst.type)) {
+        const aWires = pinWireCount(inst.id, 'anode');
+        const cWires = pinWireCount(inst.id, 'cathode');
+        if ((aWires > 0 && cWires === 0) || (cWires > 0 && aWires === 0)) {
+          const missingPin = aWires === 0 ? 'anode (+)' : 'cathode (−)';
+          addIssue(
+            'ERC_OPEN_TERMINAL',
+            'warning',
+            'LED Missing Return Connection',
+            `${compDisplay(inst)} only has one terminal wired (${missingPin} is open).`,
+            `Connect ${missingPin} (through a resistor to GPIO/5V or to GND) to complete the circuit.`,
+            [inst.id],
+            getComponentWires(inst.id)
+          );
+          continue;
+        }
+        if (aWires === 0 && cWires === 0) continue;
+
+        const aNet = this.getNetForPin(inst.id, 'anode');
+        const cNet = this.getNetForPin(inst.id, 'cathode');
+        if (!aNet || !cNet) continue;
+
+        // Reversed polarity check: anode directly grounded, cathode on positive rail (>= 2.5V)
+        const anodeHardGnd = (aNet.grounds || []).some(g => g.type !== 'digital_low');
+        const cathodeHardSrc = (cNet.sources || []).find(s => s.voltage >= 2.5 && s.type !== 'pullup');
+        const anodeSrc = (aNet.sources || []).find(s => s.voltage >= 2.0 && s.type !== 'pullup');
+        if (anodeHardGnd && cathodeHardSrc && !anodeSrc) {
+          addIssue(
+            'ERC_POLARITY_REVERSED',
+            'warning',
+            'LED Polarity Appears Reversed',
+            `${compDisplay(inst)} has anode (−) on ground while cathode is connected to +${cathodeHardSrc.voltage.toFixed(1)}V.`,
+            'Swap the anode (+) and cathode (−) connections so positive voltage feeds anode (+).',
+            [inst.id],
+            getComponentWires(inst.id)
+          );
+          continue;
+        }
+
+        // Check series resistance when connected to fixed supply rail OR MCU GPIO -> GND
+        const aPins = Array.from(aNet.pins.values());
+        const cPins = Array.from(cNet.pins.values());
+        const directSupply = aNet.sources.find(s => s.voltage >= 3.0 && s.type !== 'pullup');
+        const directGpio = aPins.find(({ instId, pinId }) => {
+          const ci = compById.get(instId);
+          return ci && this._isBoardType(ci.type) && !this._isBoardNonGpioPin(ci, pinId);
+        });
+        const directGnd = cNet.grounds.some(g => g.type !== 'digital_low') || cPins.some(({ instId, pinId }) => {
+          const ci = compById.get(instId);
+          return ci && this._isBoardType(ci.type) && this._isBoardGndPin(ci, pinId);
+        });
+        const gpioOnCathode = cPins.find(({ instId, pinId }) => {
+          const ci = compById.get(instId);
+          return ci && this._isBoardType(ci.type) && !this._isBoardNonGpioPin(ci, pinId);
+        });
+
+        const vDrive = directSupply ? directSupply.voltage : (directGpio ? (this._is3v3Board(compById.get(directGpio.instId)?.type) ? 3.3 : 5.0) : 0);
+        if (vDrive >= 3.0 && (directGnd || gpioOnCathode)) {
+          // Total series resistance bypassing internal LED edge (~20Ω) -> measure path around anode->power & cathode->gnd
+          const externalR = this._estimateLedSeriesResistance(inst, components, wires);
+          if (externalR < 60) {
+            const estCurrentmA = Math.round(((vDrive - 2.0) / Math.max(25, externalR + 25)) * 1000);
+            if (estCurrentmA > 25) {
+              addIssue(
+                'ERC_LED_NO_RESISTOR',
+                'warning',
+                'LED Missing Current-Limiting Resistor',
+                `${compDisplay(inst)} is connected directly across ~${vDrive.toFixed(1)}V with < 60Ω series resistance (~${estCurrentmA} mA, exceeds 20 mA safe rating).`,
+                'Insert a 220Ω–330Ω resistor in series with the LED anode or cathode.',
+                [inst.id],
+                getComponentWires(inst.id)
+              );
+            }
+          }
+        }
+      }
+
+      // Open 2-pin passives (resistor, bulb_12v, buzzer)
+      if (inst.type === 'resistor') {
+        const p1 = pinWireCount(inst.id, 'p1');
+        const p2 = pinWireCount(inst.id, 'p2');
+        if ((p1 > 0 && p2 === 0) || (p2 > 0 && p1 === 0)) {
+          addIssue(
+            'ERC_OPEN_TERMINAL',
+            'warning',
+            'Resistor Has Floating Terminal',
+            `${compDisplay(inst)} has only one terminal connected (${p1 === 0 ? 'p1' : 'p2'} is unconnected).`,
+            'Wire the open resistor terminal to complete the path.',
+            [inst.id],
+            getComponentWires(inst.id)
+          );
+        }
+      } else if (inst.type === 'bulb_12v') {
+        const aW = pinWireCount(inst.id, 'anode');
+        const cW = pinWireCount(inst.id, 'cathode');
+        if ((aW > 0 && cW === 0) || (cW > 0 && aW === 0)) {
+          addIssue(
+            'ERC_OPEN_TERMINAL',
+            'warning',
+            '12V Bulb Has Open Terminal',
+            `${compDisplay(inst)} has an unconnected terminal.`,
+            'Connect both bulb leads between power and ground/switch.',
+            [inst.id],
+            getComponentWires(inst.id)
+          );
+        } else if (aW > 0 && cW > 0) {
+          const vA = this.getVoltageAtPin(inst.id, 'anode') || 0;
+          const vC = this.getVoltageAtPin(inst.id, 'cathode') || 0;
+          const vDiff = Math.abs(vA - vC);
+          if (vDiff > 16.0) {
+            addIssue(
+              'ERC_OVERVOLTAGE',
+              'error',
+              '12V Bulb Overvoltage Hazard',
+              `${compDisplay(inst)} has ${vDiff.toFixed(1)}V across its filament (rated max 16V).`,
+              'Lower the power supply voltage to <= 12V.',
+              [inst.id],
+              getComponentWires(inst.id)
+            );
+          }
+        }
+      }
+
+      // Overvoltage check on 3.3V-logic boards & 5V parts
+      if (this._is3v3Board(inst.type)) {
+        const def = COMPONENT_DEFS?.[inst.type];
+        if (def?.pins) {
+          for (const pin of def.pins) {
+            if (/^(VIN|5V\d*|VBUS)$/i.test(pin.id)) continue;
+            if (pinWireCount(inst.id, pin.id) === 0) continue;
+            const net = this.getNetForPin(inst.id, pin.id);
+            const hardSrc = net?.sources?.find(s => s.instId !== inst.id && s.voltage > 4.2 && s.type !== 'pullup');
+            if (hardSrc) {
+              addIssue(
+                'ERC_OVERVOLTAGE',
+                'error',
+                '3.3V Logic Overvoltage Hazard',
+                `${compDisplay(inst)} pin ${pin.id} (3.3V max) is connected to a ${Number(hardSrc.voltage).toFixed(1)}V supply (${hardSrc.instId}:${hardSrc.pinId}).`,
+                'Use the 3.3V rail or a voltage divider / level shifter before connecting to a 3.3V board pin.',
+                [inst.id, hardSrc.instId],
+                wiresTouchingNet(net),
+                net.id
+              );
+            }
+          }
+        }
+      }
+    }
+
+    // Rule 7: Floating / Isolated Ground Domains across multiple wired ground-bearing components
+    // Merge all GND nets belonging to the same component (e.g. Uno GND1 & GND2 are internally tied on PCB)
+    const wiredGroundDomains = [];
+    const compToDomain = new Map();
+    for (const [, net] of this.nets) {
+      const trueGrounds = (net.grounds || []).filter(g => g.type !== 'digital_low');
+      if (trueGrounds.length === 0) continue;
+      // Only consider a ground pin active if it actually participates in at least one wire or shares a net with another component
+      const wiredPinsOnNet = net.pins.size > 1 || Array.from(net.pins.values()).some(p => pinWireCount(p.instId, p.pinId) > 0);
+      if (!wiredPinsOnNet) continue;
+
+      const compIdsOnNet = Array.from(new Set(trueGrounds.map(g => g.instId)));
+      let domain = compIdsOnNet.map(cid => compToDomain.get(cid)).find(Boolean);
+      if (!domain) {
+        domain = { netIds: new Set(), instIds: new Set() };
+        wiredGroundDomains.push(domain);
+      }
+      domain.netIds.add(net.id);
+      for (const cid of compIdsOnNet) {
+        domain.instIds.add(cid);
+        compToDomain.set(cid, domain);
+      }
+    }
+    // Check if there are multiple disjoint ground domains AND wires bridge across components
+    if (wiredGroundDomains.length >= 2 && wires.length >= 2) {
+      // If each domain sits on its own isolated netId and shares no instId:
+      const distinctDomainNetSets = new Set(wiredGroundDomains.map(d => Array.from(d.netIds).sort().join('|')));
+      if (distinctDomainNetSets.size >= 2) {
+        const involvedComps = wiredGroundDomains.flatMap(d => Array.from(d.instIds));
+        addIssue(
+          'ERC_FLOATING_GROUND',
+          'warning',
+          'Separate Unconnected Ground Domains',
+          `Detected ${distinctDomainNetSets.size} isolated ground nets (${wiredGroundDomains.map(d => Array.from(d.instIds).join('+')).join(' vs ')}). Signals or loads spanning supplies may not share a 0V reference.`,
+          'Tie a ground wire between your microcontroller GND and external supply/battery negative (−) rail.',
+          involvedComps,
+          []
+        );
+      }
+    }
+
+    const errorCount = issues.filter(i => i.severity === 'error').length;
+    const warningCount = issues.filter(i => i.severity === 'warning').length;
+    const infoCount = issues.filter(i => i.severity === 'info').length;
+
+    return {
+      ok: errorCount === 0,
+      errorCount,
+      warningCount,
+      infoCount,
+      issues,
+      checkedAt: Date.now(),
+    };
+  }
+
+  _estimateLedSeriesResistance(ledInst, components, wires) {
+    // Compute series resistance around the LED by removing LED's own internal edge from measurement:
+    // Sum minimal resistance from led:anode to any wired supply/GPIO net + led:cathode to any wired GND/GPIO net
+    const adj = new Map();
+    const addE = (a, b, r) => {
+      if (!adj.has(a)) adj.set(a, []);
+      if (!adj.has(b)) adj.set(b, []);
+      adj.get(a).push({ k: b, r });
+      adj.get(b).push({ k: a, r });
+    };
+    for (const w of wires) {
+      addE(`${w.from.instId}:${w.from.pinId}`, `${w.to.instId}:${w.to.pinId}`, 0);
+    }
+    for (const c of components) {
+      if (c.id === ledInst.id) continue;
+      if (c.type === 'resistor') {
+        const unitMult = c.props?.unit === 'kΩ' ? 1e3 : (c.props?.unit === 'MΩ' ? 1e6 : 1);
+        const r = Math.max(0.01, (Number(c.props?.value) || 220) * unitMult);
+        addE(`${c.id}:p1`, `${c.id}:p2`, r);
+      } else if (c.type === 'potentiometer') {
+        const rawRes = Number(c.props?.resistance ?? c.props?.value_res ?? 10000);
+        const unitMult = c.props?.unit === 'MΩ' ? 1e6 : (c.props?.unit === 'kΩ' ? 1e3 : 1);
+        const rTotal = Math.max(1, rawRes * (c.props?.unit ? unitMult : (rawRes < 100 ? 1e3 : 1)));
+        const maxVal = Math.max(1, Number(c.props?.maxValue) || 1023);
+        const ratio = Math.max(0, Math.min(1, Number(c.runtimeState?.value ?? c.props?.value ?? 512) / maxVal));
+        addE(`${c.id}:vcc`, `${c.id}:wiper`, Math.max(0.01, (1 - ratio) * rTotal));
+        addE(`${c.id}:wiper`, `${c.id}:gnd`, Math.max(0.01, ratio * rTotal));
+      } else if (c.type === 'inductor') {
+        addE(`${c.id}:p1`, `${c.id}:p2`, Math.max(0.01, Number(c.props?.dcr ?? 1.0) || 1.0));
+      }
+      for (const [a, b] of this._getInternalConnections(c)) {
+        addE(a, b, 0);
+      }
+    }
+
+    const shortestTo = (startKey, predicate) => {
+      const dist = new Map([[startKey, 0]]);
+      const q = [startKey];
+      let best = Infinity;
+      while (q.length > 0) {
+        const cur = q.shift();
+        const curD = dist.get(cur);
+        if (curD >= best) continue;
+        if (cur !== startKey && predicate(cur)) {
+          best = Math.min(best, curD);
+          continue;
+        }
+        for (const { k, r } of (adj.get(cur) || [])) {
+          const nd = curD + r;
+          if (nd < (dist.get(k) ?? Infinity)) {
+            dist.set(k, nd);
+            q.push(k);
+          }
+        }
+      }
+      return best;
+    };
+
+    const compMap = new Map(components.map(c => [c.id, c]));
+    const isSourcePin = (pinKey) => {
+      const idx = pinKey.indexOf(':');
+      const instId = pinKey.slice(0, idx);
+      const pinId = pinKey.slice(idx + 1);
+      const c = compMap.get(instId);
+      if (!c) return false;
+      if (this._isBoardType(c.type) && !this._isBoardGndPin(c, pinId)) return true;
+      if (c.type === 'power_5v' && pinId === 'vcc') return true;
+      if (c.type === 'battery' && pinId === 'pos') return true;
+      if (c.type === 'bench_power_supply' && (pinId === 'POS' || pinId === 'VCC_5V')) return true;
+      if (c.type === 'mb102_power' && /^(aux_5v|vcc_t|vcc_b)$/i.test(pinId)) return true;
+      return false;
+    };
+    const isGndPin = (pinKey) => {
+      const idx = pinKey.indexOf(':');
+      const instId = pinKey.slice(0, idx);
+      const pinId = pinKey.slice(idx + 1);
+      const c = compMap.get(instId);
+      if (!c) return false;
+      if (this._isBoardType(c.type) && !this._isBoardPowerPin(c, pinId)) return true;
+      if (c.type === 'power_gnd' && pinId === 'gnd') return true;
+      if (c.type === 'power_5v' && pinId === 'gnd') return true;
+      if (c.type === 'battery' && pinId === 'neg') return true;
+      if (c.type === 'bench_power_supply' && /^(GND|GND_5V|NEG)$/i.test(pinId)) return true;
+      if (c.type === 'mb102_power' && /^(aux_gnd|gnd_t|gnd_b)$/i.test(pinId)) return true;
+      return false;
+    };
+
+    const rAnode = shortestTo(`${ledInst.id}:anode`, isSourcePin);
+    const rCathode = shortestTo(`${ledInst.id}:cathode`, isGndPin);
+    if (!Number.isFinite(rAnode) || !Number.isFinite(rCathode)) return Infinity;
+    return rAnode + rCathode;
+  }
+
+  /* ----------------------- LIVE CURRENT & POWER HEATMAP --------------------- */
+
+  /**
+   * Compute live current (mA), dissipated power (mW), and thermal stress ratios
+   * across all active components and wires.
+   * Returns { components: Map<string, metric>, wires: Map<string, metric>, summary }.
+   */
+  computeThermalProfile(canvas = null) {
+    const cRef = canvas || this._canvas || null;
+    if (!this.nets || this.nets.size === 0) {
+      this.buildGraph(cRef?.components || this.components || [], cRef?.wires || this.wires || []);
+      this.solve(cRef);
+    }
+    const components = (this.components && this.components.length > 0) ? this.components : (cRef?.components || []);
+    const wires = (this.wires && this.wires.length > 0) ? this.wires : (cRef?.wires || []);
+    const sim = typeof window !== 'undefined' ? window.ArduinoSim : null;
+    const isRunning = !!(sim && sim.isRunning);
+
+    const compMetrics = new Map();
+    const wireMetrics = new Map();
+
+    // Helper: parse resistor ohms cleanly
+    const parseOhm = (inst) => {
+      const base = Number(inst.props?.value ?? 220) || 220;
+      const mult = inst.props?.unit === 'kΩ' ? 1e3 : (inst.props?.unit === 'MΩ' ? 1e6 : 1);
+      return Math.max(0.01, base * mult);
+    };
+
+    // Pass 1: per-component current & power estimation
+    for (const inst of components) {
+      let current_mA = 0;
+      let power_mW = 0;
+      let ratedMaxPower_mW = 250;
+      let ratedMaxCurrent_mA = 100;
+      let overloaded = false;
+
+      if (inst.type === 'resistor') {
+        const v1 = this.getVoltageAtPin(inst.id, 'p1') || 0;
+        const v2 = this.getVoltageAtPin(inst.id, 'p2') || 0;
+        const vDrop = Math.abs(v1 - v2);
+        const r = parseOhm(inst);
+        current_mA = (vDrop / r) * 1000;
+        power_mW = vDrop * current_mA;
+        ratedMaxPower_mW = Number(inst.props?.wattage_mW) || 250;
+        ratedMaxCurrent_mA = Math.sqrt((ratedMaxPower_mW / 1000) / r) * 1000;
+        overloaded = power_mW > ratedMaxPower_mW;
+      } else if (
+        inst.type === 'led' || inst.type === 'led_green' || inst.type === 'led_blue' ||
+        inst.type === 'led_yellow' || inst.type === 'led_orange' || inst.type === 'led_white'
+      ) {
+        current_mA = Math.max(0, Number(inst.runtimeState?.current_mA || 0));
+        if (!current_mA && inst.runtimeState?.lit) {
+          current_mA = 12.0 * (inst.runtimeState?.brightness ?? 1);
+        }
+        power_mW = current_mA * 2.0;
+        ratedMaxCurrent_mA = 20;
+        ratedMaxPower_mW = 40;
+        overloaded = Boolean(inst.runtimeState?.blown || inst.runtimeState?.overload || current_mA > 20);
+      } else if (inst.type === 'rgb_led') {
+        const rB = Number(inst.runtimeState?.red || 0) / 255;
+        const gB = Number(inst.runtimeState?.green || 0) / 255;
+        const bB = Number(inst.runtimeState?.blue || 0) / 255;
+        current_mA = (rB + gB + bB) * 14.0;
+        power_mW = current_mA * 2.4;
+        ratedMaxCurrent_mA = 60;
+        ratedMaxPower_mW = 150;
+      } else if (inst.type === 'bulb_12v') {
+        const vA = this.getVoltageAtPin(inst.id, 'anode') || 0;
+        const vC = this.getVoltageAtPin(inst.id, 'cathode') || 0;
+        const vDiff = Math.abs(vA - vC);
+        current_mA = (vDiff / 12.0) * 1000;
+        power_mW = vDiff * current_mA;
+        ratedMaxPower_mW = 16000;
+        ratedMaxCurrent_mA = 1350;
+        overloaded = Boolean(inst.runtimeState?.blown || vDiff > 16);
+      } else if (inst.type === 'potentiometer') {
+        const v1 = this.getVoltageAtPin(inst.id, 'vcc') || 0;
+        const vw = this.getVoltageAtPin(inst.id, 'wiper') || 0;
+        const v2 = this.getVoltageAtPin(inst.id, 'gnd') || 0;
+        const rawRes = Number(inst.props?.resistance ?? inst.props?.value_res ?? 10000);
+        const unitMult = inst.props?.unit === 'MΩ' ? 1e6 : (inst.props?.unit === 'kΩ' ? 1e3 : 1);
+        const rTotal = Math.max(1, rawRes * (inst.props?.unit ? unitMult : (rawRes < 100 ? 1e3 : 1)));
+        const maxVal = Math.max(1, Number(inst.props?.maxValue) || 1023);
+        const ratio = Math.max(0.001, Math.min(0.999, Number(inst.runtimeState?.value ?? inst.props?.value ?? 512) / maxVal));
+        const r1 = (1 - ratio) * rTotal;
+        const r2 = ratio * rTotal;
+        const i1 = (Math.abs(v1 - vw) / r1) * 1000;
+        const i2 = (Math.abs(vw - v2) / r2) * 1000;
+        current_mA = Math.max(i1, i2);
+        power_mW = Math.abs(v1 - vw) * i1 + Math.abs(vw - v2) * i2;
+        ratedMaxPower_mW = 250;
+      } else if (inst.type === 'ina219') {
+        const iA = Math.abs(Number(inst.runtimeState?.current_A || 0));
+        const iMa = Math.abs(Number(inst.runtimeState?.current_mA || (iA * 1000)));
+        current_mA = iMa;
+        power_mW = Math.abs(Number(inst.runtimeState?.power_mW || 0));
+        overloaded = Boolean(inst.runtimeState?.shortCircuit || current_mA > 3200);
+        ratedMaxCurrent_mA = 3200;
+        ratedMaxPower_mW = 5000;
+      } else if (inst.type === 'acs712') {
+        const amps = inst.runtimeState?.measuredCurrentA !== undefined
+          ? Number(inst.runtimeState.measuredCurrentA)
+          : Number(inst.runtimeState?.currentA ?? inst.props?.currentA ?? 0);
+        const rangeMaxA = Math.max(5, Number(inst.props?.rangeAmps ?? 5) || 5);
+        current_mA = Math.abs(amps) * 1000;
+        power_mW = amps * amps * 0.002 * 1000; // I^2 * R_internal (mW)
+        ratedMaxCurrent_mA = rangeMaxA * 1000;
+        ratedMaxPower_mW = rangeMaxA * rangeMaxA * 2;
+        overloaded = Boolean(inst.runtimeState?.shortCircuit || Math.abs(amps) > rangeMaxA);
+      } else if (inst.type === 'dc_motor' || inst.type === 'dc_water_pump' || inst.type === 'solenoid_valve' || inst.type === 'servo' || inst.type === 'stepper_motor' || inst.type === 'nema17') {
+        const active = Math.abs(Number(inst.runtimeState?.speed || inst.runtimeState?.rpm || 0)) > 0 ||
+          Boolean(inst.runtimeState?.moving || inst.runtimeState?.active || inst.runtimeState?.open);
+        const vDrop = Math.abs((this.getVoltageAtPin(inst.id, 'p1') || this.getVoltageAtPin(inst.id, 'in') || this.getVoltageAtPin(inst.id, 'pos') || this.getVoltageAtPin(inst.id, 'vcc') || 0) -
+          (this.getVoltageAtPin(inst.id, 'p2') || this.getVoltageAtPin(inst.id, 'neg') || this.getVoltageAtPin(inst.id, 'gnd') || 0));
+        if (inst.runtimeState?.current_mA !== undefined) {
+          current_mA = Math.abs(Number(inst.runtimeState.current_mA));
+        } else if (active) {
+          current_mA = inst.type === 'servo' ? 180 : 320;
+        }
+        power_mW = current_mA * (vDrop > 0.5 ? vDrop : 5.0);
+        ratedMaxCurrent_mA = 1000;
+        ratedMaxPower_mW = 5000;
+      } else if (inst.type === 'buzzer') {
+        const sounding = Boolean(inst.runtimeState?.active || inst.runtimeState?.sounding);
+        current_mA = sounding ? 28 : 0;
+        power_mW = current_mA * 5.0;
+        ratedMaxCurrent_mA = 50;
+        ratedMaxPower_mW = 250;
+      } else if (inst.type === 'bench_power_supply' || inst.type === 'battery' || inst.type === 'mb102_power' || inst.type === 'power_5v') {
+        const powered = inst.type === 'battery' || inst.type === 'power_5v' ||
+          Boolean((inst.runtimeState?.powered ?? inst.props?.powered ?? 1) && (inst.runtimeState?.outputEnabled ?? inst.props?.outputEnabled ?? 1));
+        if (powered) {
+          current_mA = Math.abs(Number(inst.runtimeState?.loadCurrent_mA || 0));
+          const vSet = Number(inst.runtimeState?.voltageSet ?? inst.props?.voltageSet ?? inst.runtimeState?.voltage ?? inst.props?.voltage ?? 5.0);
+          power_mW = current_mA * Math.max(0, vSet);
+        }
+        ratedMaxCurrent_mA = 2500;
+        ratedMaxPower_mW = 15000;
+      } else if (this._isBoardType(inst.type)) {
+        // Active microcontroller quiescent + active GPIO source current
+        if (isRunning) {
+          let gpioSum = 0;
+          const vBoard = this._is3v3Board(inst.type) ? 3.3 : 5.0;
+          if (sim?.pinStates) {
+            for (const val of Object.values(sim.pinStates)) {
+              if (Number(val) > 0) gpioSum += 8.0;
+            }
+          }
+          current_mA = (this._is3v3Board(inst.type) ? 75 : 35) + gpioSum;
+          power_mW = current_mA * vBoard;
+        }
+        ratedMaxCurrent_mA = 500;
+        ratedMaxPower_mW = 2500;
+      } else if (inst.runtimeState && typeof inst.runtimeState.current_mA === 'number') {
+        current_mA = Math.max(0, inst.runtimeState.current_mA);
+        power_mW = Math.max(0, Number(inst.runtimeState.power_mW || current_mA * 5.0));
+      }
+
+      // Check for blown/short flags directly on runtimeState
+      if (inst.runtimeState?.blown || inst.runtimeState?.shortCircuit) {
+        overloaded = true;
+      }
+
+      // Check if any net attached to this component is directly shorted (0Ω source + 0Ω ground)
+      let hasNetShort = false;
+      for (const [pk, net] of this.pinToNet) {
+        if (!pk.startsWith(inst.id + ':')) continue;
+        const hasSrc = (net.sources || []).some(s => s.voltage > 0.5 && (s.resistance || 0) === 0 && s.type !== 'pullup' && s.type !== 'digital' && s.type !== 'dac');
+        const hasGnd = (net.grounds || []).some(g => g.type !== 'digital_low' && (g.resistance || 0) === 0);
+        if (hasSrc && hasGnd) { hasNetShort = true; break; }
+      }
+      if (hasNetShort) {
+        overloaded = true;
+        current_mA = Math.max(current_mA, 1500);
+        power_mW = Math.max(power_mW, 7500);
+      }
+
+      const stressRatio = overloaded
+        ? Math.max(1.2, Math.max(power_mW / Math.max(1, ratedMaxPower_mW), current_mA / Math.max(1, ratedMaxCurrent_mA)))
+        : Math.max(power_mW / Math.max(1, ratedMaxPower_mW), current_mA / Math.max(1, ratedMaxCurrent_mA));
+
+      compMetrics.set(inst.id, {
+        current_mA,
+        power_mW,
+        stressRatio,
+        overloaded,
+        tempRiseC: Math.min(120, Math.round(power_mW * 0.14)),
+      });
+    }
+
+    // Roll up thermal metrics from expanded inner subcircuit components onto parent black-box modules
+    if (this._subcircuitChildren && this._subcircuitChildren.size > 0) {
+      for (const [parentId, childIds] of this._subcircuitChildren) {
+        let sumPower = 0;
+        let maxCurrent = 0;
+        let anyOverload = false;
+        for (const cid of childIds) {
+          const cm = compMetrics.get(cid);
+          if (!cm) continue;
+          sumPower += cm.power_mW || 0;
+          maxCurrent = Math.max(maxCurrent, cm.current_mA || 0);
+          if (cm.overloaded) anyOverload = true;
+        }
+        const existing = compMetrics.get(parentId) || { current_mA: 0, power_mW: 0, stressRatio: 0, overloaded: false, tempRiseC: 0 };
+        compMetrics.set(parentId, {
+          ...existing,
+          current_mA: Math.max(existing.current_mA, maxCurrent),
+          power_mW: Math.max(existing.power_mW, sumPower),
+          overloaded: existing.overloaded || anyOverload,
+          stressRatio: Math.max(existing.stressRatio, sumPower / 250),
+          tempRiseC: Math.min(120, Math.round(sumPower * 0.14)),
+        });
+      }
+    }
+
+    // Pass 2: propagate wire current estimates from endpoint components & net voltages
+    let totalPower_mW = 0;
+    let totalCurrent_mA = 0;
+    let maxPower_mW = 0;
+    let maxCurrent_mA = 0;
+    let overloadedCount = 0;
+
+    for (const [id, m] of compMetrics) {
+      if (this._subcircuitChildren?.has(id)) continue; // already summed from expanded inner parts
+      const comp = components.find(c => c.id === id);
+      if (comp && !this._isBoardType(comp.type) && comp.type !== 'bench_power_supply' && comp.type !== 'battery') {
+        totalPower_mW += m.power_mW;
+      } else if (m.overloaded) {
+        totalPower_mW += m.power_mW;
+      }
+      if (m.power_mW > maxPower_mW) maxPower_mW = m.power_mW;
+      if (m.current_mA > maxCurrent_mA) maxCurrent_mA = m.current_mA;
+      if (m.overloaded) overloadedCount++;
+    }
+
+    for (const w of wires) {
+      const net = this.getNetForPin(w.from.instId, w.from.pinId) || this.getNetForPin(w.to.instId, w.to.pinId);
+      const fromM = compMetrics.get(w.from.instId);
+      const toM = compMetrics.get(w.to.instId);
+
+      // Prefer non-board passive/load current attached to this wire segment so supply rails don't drown out signal currents
+      const fromComp = components.find(c => c.id === w.from.instId);
+      const toComp = components.find(c => c.id === w.to.instId);
+      let wireCurrent = 0;
+      if (fromComp && !this._isBoardType(fromComp.type) && fromM) {
+        wireCurrent = Math.max(wireCurrent, fromM.current_mA);
+      }
+      if (toComp && !this._isBoardType(toComp.type) && toM) {
+        wireCurrent = Math.max(wireCurrent, toM.current_mA);
+      }
+
+      // Check net short circuit
+      const isShort = Boolean(net &&
+        (net.sources || []).some(s => s.voltage > 0.5 && (s.resistance || 0) === 0 && s.type !== 'pullup' && s.type !== 'digital' && s.type !== 'dac') &&
+        (net.grounds || []).some(g => g.type !== 'digital_low' && (g.resistance || 0) === 0));
+
+      if (isShort) {
+        wireCurrent = Math.max(wireCurrent, 1500);
+      } else if (wireCurrent === 0 && net && net.voltage > 0.1 && isRunning) {
+        // Fallback: if pin has active digital voltage during sim and shares net with an active component
+        for (const pin of net.pins.values()) {
+          const pm = compMetrics.get(pin.instId);
+          const pc = components.find(c => c.id === pin.instId);
+          if (pc && !this._isBoardType(pc.type) && pm && pm.current_mA > 0) {
+            wireCurrent = Math.max(wireCurrent, pm.current_mA);
+          }
+        }
+      }
+
+      const vNet = Math.abs(net ? (net.voltage || 0) : 0);
+      const wirePower_mW = vNet * wireCurrent;
+      const wireOverloaded = isShort || wireCurrent > 500 || Boolean(fromM?.overloaded && toM?.overloaded);
+
+      wireMetrics.set(w.id, {
+        current_mA: wireCurrent,
+        power_mW: wirePower_mW,
+        voltage: vNet,
+        overloaded: wireOverloaded,
+        heatLevel: Math.min(1.5, Math.max(wireCurrent / 45, wirePower_mW / 200)),
+      });
+      totalCurrent_mA = Math.max(totalCurrent_mA, wireCurrent);
+    }
+
+    return {
+      components: compMetrics,
+      wires: wireMetrics,
+      summary: {
+        totalPower_mW,
+        totalCurrent_mA,
+        maxPower_mW,
+        maxCurrent_mA,
+        overloadedCount,
+      },
+    };
   }
 }
 

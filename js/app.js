@@ -35,6 +35,8 @@ class App {
     this._activeBottomTab = 'serial';
     this._regViewerBuilt = false;
     this._memViewerBuilt = false;
+    this._dbgWatches = [];
+    this._dbgPrevLocals = {};
     // Dual-board support
     this._activeBoard = 0; // 0 = Board 1 (primary), 1 = Board 2 (secondary)
     this._board2Code = ''; // stores Board 2 code (Board 1 uses editor)
@@ -122,6 +124,11 @@ class App {
         e.stopImmediatePropagation?.();
         return;
       }
+      if (msg === 'Script error.' && !e.filename && !e.lineno && !e.error) {
+        // Opaque cross-origin or browser-extension error (no details exposed by browser).
+        console.warn('[ArduSim] Ignored opaque cross-origin Script error.');
+        return;
+      }
       console.error('[ArduSim] Uncaught error:', e.error || e.message);
       this._reportGlobalError(msg || 'unknown error');
     });
@@ -156,6 +163,7 @@ class App {
 
   onEditorReady() {
     this._restoreProject();
+    this.editor?.syncHexModeTab?.();
     this._updateStatus('Editor ready');
     this._updateCompileStatus('Ready');
     this._hideLoadingOverlay();
@@ -210,9 +218,46 @@ class App {
 
     runBtn?.addEventListener('click', () => this.isRunning ? this.stop() : this.run());
     pauseBtn?.addEventListener('click', () => this.pauseResume());
+    this._initDebuggerUI();
     saveBtn?.addEventListener('click', () => this.saveProject());
     downloadBtn?.addEventListener('click', () => this.downloadProject());
     downloadZipBtn?.addEventListener('click', () => this.downloadProjectZip());
+    get('btn-export-arduino-ide')?.addEventListener('click', () => {
+      this._closeHeaderDropdowns?.();
+      this.openHardwareBridgeModal();
+    });
+    get('btn-hw-connect')?.addEventListener('click', () => this.toggleWebSerialConnect());
+    get('btn-hw-bridge-modal')?.addEventListener('click', () => this.openHardwareBridgeModal());
+    get('btn-modal-hw-connect')?.addEventListener('click', () => this.toggleWebSerialConnect());
+    get('btn-modal-hw-reset')?.addEventListener('click', () => this.resetWebSerialBoard());
+    get('btn-modal-hw-sketch')?.addEventListener('click', () => this.loadCompanionBridgeSketch());
+    get('btn-modal-hw-flash-hex')?.addEventListener('click', () => {
+      document.getElementById('hw-hex-file-input')?.click();
+    });
+    get('hw-hex-file-input')?.addEventListener('change', async (e) => {
+      const file = e.target?.files?.[0];
+      e.target.value = '';
+      if (!file || !window.HardwareBridge) return;
+      const progEl = document.getElementById('hw-flash-progress');
+      try {
+        const hexText = await file.text();
+        if (progEl) { progEl.classList.remove('hidden'); progEl.textContent = 'Starting STK500v1 flash...'; }
+        const res = await window.HardwareBridge.flashHex(hexText, (info) => {
+          if (progEl) progEl.textContent = `${info.pct}% — ${info.message}`;
+        });
+        this.showToast?.(`Flashed ${res.totalBytes} bytes to board`, 'success');
+      } catch (err) {
+        if (progEl) { progEl.classList.remove('hidden'); progEl.textContent = `Flash failed: ${err.message}`; }
+        this.showToast?.(`Flash error: ${err.message}`, 'error');
+      }
+    });
+    get('hw-bridge-mode')?.addEventListener('change', (e) => window.HardwareBridge?.setMode(e.target.value));
+    get('btn-modal-export-ide')?.addEventListener('click', () => this.downloadArduinoIdePackage());
+    window.HardwareBridge?.onChange(() => this._refreshHardwareBridgeUI());
+    this._refreshHardwareBridgeUI();
+    get('btn-create-subcircuit')?.addEventListener('click', () => this.openCreateSubcircuitModal());
+    get('btn-subckt-create')?.addEventListener('click', () => this._confirmCreateSubcircuit());
+    window.SubcircuitManager?.onChange(() => this._renderComponentLibrary());
     saveExampleBtn?.addEventListener('click', () => this.saveAsExample());
     loadBtn?.addEventListener('click', () => this.loadProject());
     savedProjectsBtn?.addEventListener('click', () => this._openSavedProjects());
@@ -328,6 +373,19 @@ class App {
     }
     const toggleCurrentFlowBtn = get('btn-toggle-current-flow');
     toggleCurrentFlowBtn?.addEventListener('click', () => this.canvas?.toggleCurrentAnimation());
+    const toggleHeatmapBtn = get('btn-toggle-heatmap');
+    toggleHeatmapBtn?.addEventListener('click', () => this.canvas?.toggleHeatmap());
+    const ercCheckBtn = get('btn-erc-check');
+    ercCheckBtn?.addEventListener('click', () => this.openERCCheck());
+    get('btn-erc-recheck')?.addEventListener('click', () => this.openERCCheck(this._ercPendingRun));
+    get('btn-erc-clear-markers')?.addEventListener('click', () => {
+      this.canvas?.clearERCMarkers?.();
+      this._closeModal();
+    });
+    get('btn-erc-run-anyway')?.addEventListener('click', () => {
+      this._closeModal();
+      this.run({ bypassErc: true });
+    });
     const toggleTopologyBtn = get('btn-toggle-mesh-topology');
     toggleTopologyBtn?.addEventListener('click', () => this.canvas?.toggleNetworkTopology());
     const toggleAudioBtn = get('btn-toggle-audio');
@@ -421,6 +479,20 @@ class App {
       this.la?.setPreset('uart');
       const statusEl = document.getElementById('la-status');
       if (statusEl) statusEl.textContent = 'UART preset: TX + RX';
+      setTimeout(() => { if (statusEl) statusEl.textContent = 'Running'; }, 1500);
+    });
+    document.getElementById('btn-la-spi')?.addEventListener('click', () => {
+      this.la?.setPreset('spi');
+      this.la?.setDecoder('spi_mode0');
+      const statusEl = document.getElementById('la-status');
+      if (statusEl) statusEl.textContent = 'SPI preset: SCK + MOSI + MISO + CS';
+      setTimeout(() => { if (statusEl) statusEl.textContent = 'Running'; }, 1500);
+    });
+    document.getElementById('btn-la-onewire')?.addEventListener('click', () => {
+      this.la?.setPreset('onewire');
+      this.la?.setDecoder('onewire');
+      const statusEl = document.getElementById('la-status');
+      if (statusEl) statusEl.textContent = '1-Wire preset: DQ (D2)';
       setTimeout(() => { if (statusEl) statusEl.textContent = 'Running'; }, 1500);
     });
     document.getElementById('la-decoder')?.addEventListener('change', (e) => {
@@ -575,6 +647,9 @@ class App {
       if (e.key === 'F5') { e.preventDefault(); this.run(); return; }
       if (e.key === 'F6') { e.preventDefault(); this.stop(); return; }
       if (e.key === 'F7') { e.preventDefault(); this.pauseResume(); return; }
+      if (e.key === 'F8') { e.preventDefault(); this.debugContinue(); return; }
+      if (e.key === 'F9') { e.preventDefault(); this.debugToggleBreakpoint(); return; }
+      if (e.key === 'F10') { e.preventDefault(); this.debugStepOver(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         if (!e.shiftKey) this.canvas?.undo();
         return;
@@ -613,6 +688,7 @@ class App {
         this._refreshCanvasSummary();
         this._triggerAutoSave();
         window.StorageManager?.markDirty();
+        this.editor?.syncHexModeTab?.();
         // Refresh instrument probe dropdown options
         if (this.osc) {
           this.osc.refreshProbeOptions(document.getElementById('osc-ch1'), document.getElementById('osc-ch2'));
@@ -640,11 +716,14 @@ class App {
     if (!window.PLCLadder?.PLCLadderEditor) return;
     this.plcEditor = new window.PLCLadder.PLCLadderEditor();
     this.plcEditor.init();
+    window.PLCHmi?.init?.();
+    document.getElementById('plc-toggle-hmi')?.addEventListener('click', () => window.PLCHmi?.toggleFloating?.());
+    document.getElementById('plc-st-toggle-hmi')?.addEventListener('click', () => window.PLCHmi?.toggleFloating?.());
   }
 
   _initBoardSelector() {
     const settings = window.StorageManager?.loadSettings?.() || {};
-    const board = ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'].includes(settings.board) ? settings.board : 'arduino_uno';
+    const board = ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'esp32_cam', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'].includes(settings.board) ? settings.board : 'arduino_uno';
     this._selectedBoard = board;
     this.sim.setBoard(board === 'industrial_plc' ? 'arduino_uno' : board);
     const sel = document.getElementById('board-select');
@@ -652,6 +731,7 @@ class App {
     const mobileSel = document.getElementById('mobile-board-select');
     if (mobileSel && [...mobileSel.options].some(option => option.value === board)) mobileSel.value = board;
     if (board === 'industrial_plc') this.plcEditor?.setMode('ladder', { markDirty: false });
+    this.editor?.syncHexModeTab?.();
   }
 
   // Returns the board type driving the simulation: the board actually placed
@@ -694,11 +774,12 @@ class App {
     if (sel && sel.value !== active) sel.value = active;
     const mobileSel = document.getElementById('mobile-board-select');
     if (mobileSel && [...mobileSel.options].some(option => option.value === active) && mobileSel.value !== active) mobileSel.value = active;
+    this.editor?.syncHexModeTab?.();
   }
 
   _setBoard(board) {
-    const b = ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'].includes(board) ? board : 'arduino_uno';
-    const boardName = b === 'esp32_devkit_v1' ? 'ESP32 DevKit V1' : b === 'esp32_s3' ? 'ESP32-S3 DevKitC' : b === 'esp32_c3' ? 'ESP32-C3 SuperMini' : b === 'arduino_nano' ? 'Arduino Nano' : b === 'stm32f746_disco' ? 'STM32F746G-DISCO' : b === 'lpc2148' ? 'LPC2148 SmartX' : b === 'pico2w' ? 'Pico 2 W' : b === 'teensy41' ? 'Teensy 4.1' : b === 'intel_8085' ? 'Intel 8085' : b === 'intel_8051' ? 'Intel 8051' : b === 'industrial_plc' ? 'Ardu-PLC 328' : 'Arduino Uno';
+    const b = ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'esp32_cam', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'].includes(board) ? board : 'arduino_uno';
+    const boardName = b === 'esp32_devkit_v1' ? 'ESP32 DevKit V1' : b === 'esp32_s3' ? 'ESP32-S3 DevKitC' : b === 'esp32_c3' ? 'ESP32-C3 SuperMini' : b === 'esp32_cam' ? 'ESP32-CAM' : b === 'arduino_nano' ? 'Arduino Nano' : b === 'stm32f746_disco' ? 'STM32F746G-DISCO' : b === 'lpc2148' ? 'LPC2148 SmartX' : b === 'pico2w' ? 'Pico 2 W' : b === 'teensy41' ? 'Teensy 4.1' : b === 'intel_8085' ? 'Intel 8085' : b === 'intel_8051' ? 'Intel 8051' : b === 'industrial_plc' ? 'Ardu-PLC 328' : 'Arduino Uno';
     this._selectedBoard = b;
     this.sim.setBoard(b === 'industrial_plc' ? 'arduino_uno' : b);
     window.StorageManager?.saveSettings?.({ ...(window.StorageManager.loadSettings() || {}), board: b });
@@ -707,13 +788,14 @@ class App {
     // Rename the sketch file to match the new board's extension
     const newSketchName = this._getDefaultSketchName();
     this.editor?.renameSketchFile?.(newSketchName);
+    this.editor?.syncHexModeTab?.();
 
     // Rebuild the pin monitor for the new pin set
     this._pinMonitorBoard = null;
 
     // If the canvas only holds the default starter circuit, reload it for the new board
     const comps = this.canvas?.components || [];
-    const hasOnlyStarterBoard = comps.length === 1 && (comps[0].type === 'arduino_uno' || comps[0].type === 'esp32_devkit_v1' || comps[0].type === 'esp32_s3' || comps[0].type === 'esp32_c3' || comps[0].type === 'arduino_nano' || comps[0].type === 'stm32f746_disco' || comps[0].type === 'lpc2148' || comps[0].type === 'pico2w' || comps[0].type === 'teensy41' || comps[0].type === 'intel_8085' || comps[0].type === 'intel_8051' || comps[0].type === 'industrial_plc');
+    const hasOnlyStarterBoard = comps.length === 1 && (comps[0].type === 'arduino_uno' || comps[0].type === 'esp32_devkit_v1' || comps[0].type === 'esp32_s3' || comps[0].type === 'esp32_c3' || comps[0].type === 'esp32_cam' || comps[0].type === 'arduino_nano' || comps[0].type === 'stm32f746_disco' || comps[0].type === 'lpc2148' || comps[0].type === 'pico2w' || comps[0].type === 'teensy41' || comps[0].type === 'intel_8085' || comps[0].type === 'intel_8051' || comps[0].type === 'industrial_plc');
     if (hasOnlyStarterBoard || comps.length === 0) {
       this._loadExampleCircuit('blink');
       if (b === 'esp32_s3' && this.editor && typeof this.editor.getCode === 'function' && typeof this.editor.setCode === 'function') {
@@ -760,15 +842,18 @@ class App {
     if (!this.sim2) return;
 
     this.sim2.onSerial = (text, type) => {
-      const suppressed = type === 'data' && this.serial?.isBaudMismatched();
+      const suppressed = type === 'data' && this.serial?.isBaudMismatched(this.sim2);
       this._serialBuf2 += text;
       const lines = this._serialBuf2.split('\n');
       this._serialBuf2 = lines.pop();
       for (const line of lines) {
         const tagged = '[Board2] ' + line + '\n';
-        this.serial?.receive(tagged, type);
+        this.serial?.receive(tagged, type, this.sim2);
         if (!suppressed) this.plotter?.addSerial(tagged);
         if (this.remote && type === 'data') this.remote.publishSerial(tagged);
+        if (type === 'data') {
+          window.BluetoothPhoneModal?.dispatchSerialData?.(line, this.sim2);
+        }
       }
     };
 
@@ -777,7 +862,13 @@ class App {
     };
 
     this.sim2.onPinChange = (pinKey, value) => {
-      if (this.canvas) this.canvas.updateSimState(this.sim2.pinStates);
+      if (this.canvas) {
+        if (typeof this.canvas._hasEdgeTriggeredICs !== 'function' || this.canvas._hasEdgeTriggeredICs()) {
+          this.canvas.updateSimState(this.sim2.pinStates);
+        } else {
+          this.canvas._simStateDirty = true;
+        }
+      }
       this._updatePinMonitor();
     };
 
@@ -852,18 +943,25 @@ class App {
 
   _handleOledEvents(insts, type, data) {
     if (!this.canvas) return;
+    const isSsd = type === 'oled_power' || type === 'oled_draw';
+    const isU8g2 = type === 'u8g2_power' || type === 'u8g2_draw';
+    if (!isSsd && !isU8g2) return;
+
+    const rasterize = window.ArduinoComponents && window.ArduinoComponents.rasterizeOledText;
+
     for (const inst of insts) {
-      if (inst.type !== 'oled_ssd1306') continue;
+      if (isSsd && inst.type !== 'oled_ssd1306') continue;
+      if (isU8g2 && inst.type !== 'u8g2_oled') continue;
 
       // SDA/SCL wiring check — skip if not wired to a board
       if (this.canvas._getConnectedPinNum) {
-        const sdaPin = this.canvas._getConnectedPinNum(inst.id, 'sda');
-        const sclPin = this.canvas._getConnectedPinNum(inst.id, 'scl');
+        const sdaPin = this.canvas._getConnectedPinNum(inst.id, isU8g2 ? 'SDA' : 'sda');
+        const sclPin = this.canvas._getConnectedPinNum(inst.id, isU8g2 ? 'SCL' : 'scl');
         if (sdaPin === null || sclPin === null) continue;
       }
 
-      // Address-based routing — skip if event addr doesn't match this OLED
-      if (data && data.addr != null) {
+      // Address-based routing for SSD1306 — skip if event addr doesn't match this OLED
+      if (isSsd && data && data.addr != null) {
         const raw = String(inst.props && inst.props.address || '0x3C').trim();
         const instAddr = raw.startsWith('0x') || raw.startsWith('0X')
           ? parseInt(raw, 16) || 0x3C
@@ -873,106 +971,171 @@ class App {
       }
 
       if (!inst.runtimeState) inst.runtimeState = {};
-      const o = inst.runtimeState.oled || (inst.runtimeState.oled = {
+      const stateKey = isU8g2 ? 'u8g2' : 'oled';
+      const o = inst.runtimeState[stateKey] || (inst.runtimeState[stateKey] = {
         power: false,
         invert: false,
+        dimmed: false,
+        contrast: 255,
+        _version: 0,
         pixels: new Uint8Array(128 * 64),
         texts: [],
       });
+
       const setPx = (px, py, v) => {
-        if (px >= 0 && px < 128 && py >= 0 && py < 64) o.pixels[py * 128 + px] = v ? 1 : 0;
-      };
-      const drawLinePx = (x0, y0, x1, y1) => {
-        let dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0);
-        const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
-        let err = dx + dy;
-        for (;;) {
-          setPx(x0, y0, 1);
-          if (x0 === x1 && y0 === y1) break;
-          const e2 = 2 * err;
-          if (e2 >= dy) { err += dy; x0 += sx; }
-          if (e2 <= dx) { err += dx; y0 += sy; }
+        const rx = Math.round(px);
+        const ry = Math.round(py);
+        if (rx >= 0 && rx < 128 && ry >= 0 && ry < 64) {
+          o.pixels[ry * 128 + rx] = v === 2 ? (o.pixels[ry * 128 + rx] ? 0 : 1) : (v ? 1 : 0);
         }
       };
+      const drawLinePx = (x0, y0, x1, y1, color = 1) => {
+        let ix0 = Math.round(x0), iy0 = Math.round(y0);
+        const ix1 = Math.round(x1), iy1 = Math.round(y1);
+        const dx = Math.abs(ix1 - ix0), dy = -Math.abs(iy1 - iy0);
+        const sx = ix0 < ix1 ? 1 : -1, sy = iy0 < iy1 ? 1 : -1;
+        let err = dx + dy;
+        for (;;) {
+          setPx(ix0, iy0, color);
+          if (ix0 === ix1 && iy0 === iy1) break;
+          const e2 = 2 * err;
+          if (e2 >= dy) { err += dy; ix0 += sx; }
+          if (e2 <= dx) { err += dx; iy0 += sy; }
+        }
+      };
+      const drawRectPx = (x, y, w, h, color) => {
+        if (w <= 0 || h <= 0) return;
+        const x2 = x + w - 1, y2 = y + h - 1;
+        drawLinePx(x, y, x2, y, color);
+        drawLinePx(x, y2, x2, y2, color);
+        drawLinePx(x, y, x, y2, color);
+        drawLinePx(x2, y, x2, y2, color);
+      };
+      const fillRectPx = (x, y, w, h, color) => {
+        const x0 = Math.max(0, Math.round(x));
+        const y0 = Math.max(0, Math.round(y));
+        const x1 = Math.min(128, Math.round(x + w));
+        const y1 = Math.min(64, Math.round(y + h));
+        for (let py = y0; py < y1; py++) {
+          for (let px = x0; px < x1; px++) setPx(px, py, color);
+        }
+      };
+      const drawCirclePx = (cx, cy, r, color) => {
+        if (r < 0) return;
+        let xx = Math.round(r), yy = 0, err = 1 - xx;
+        const icx = Math.round(cx), icy = Math.round(cy);
+        while (xx >= yy) {
+          setPx(icx + xx, icy + yy, color); setPx(icx - xx, icy + yy, color);
+          setPx(icx + xx, icy - yy, color); setPx(icx - xx, icy - yy, color);
+          setPx(icx + yy, icy + xx, color); setPx(icx - yy, icy + xx, color);
+          setPx(icx + yy, icy - xx, color); setPx(icx - yy, icy - xx, color);
+          yy++;
+          if (err < 0) err += 2 * yy + 1;
+          else { xx--; err += 2 * (yy - xx) + 1; }
+        }
+      };
+      const fillCirclePx = (cx, cy, r, color) => {
+        const ir = Math.round(r);
+        const icx = Math.round(cx), icy = Math.round(cy);
+        for (let yy = -ir; yy <= ir; yy++) {
+          for (let xx = -ir; xx <= ir; xx++) {
+            if (xx * xx + yy * yy <= ir * ir) setPx(icx + xx, icy + yy, color);
+          }
+        }
+      };
+      const fillTrianglePx = (ax, ay, bx, by, cx2, cy2, color) => {
+        const pts = [[ax, ay], [bx, by], [cx2, cy2]];
+        pts.sort((a, b) => a[1] - b[1]);
+        const [x0, y0] = pts[0], [x1, y1] = pts[1], [x2, y2] = pts[2];
+        const fillHalf = (ya, yb, xa, xb, xc) => {
+          if (ya === yb) return;
+          for (let yy = Math.round(ya); yy < Math.round(yb); yy++) {
+            const t = (yy - ya) / (yb - ya);
+            const m02 = xa + (xc - xa) * ((yy - y0) / (y2 - y0 || 1));
+            const m01 = xa + (xb - xa) * t;
+            const minX = Math.floor(Math.min(m02, m01));
+            const maxX = Math.ceil(Math.max(m02, m01));
+            for (let xx = minX; xx <= maxX; xx++) setPx(xx, yy, color);
+          }
+        };
+        fillHalf(y0, y1, x0, x1, x2);
+        fillHalf(y1, y2, x1, x2, x0);
+      };
 
-      if (type === 'oled_power') {
-        o.power = true;
-      } else if (type === 'oled_draw' && data) {
+      if (type === 'oled_power' || type === 'u8g2_power') {
+        o.power = data && data.on !== undefined ? !!data.on : true;
+        o._version = (o._version || 0) + 1;
+      } else if ((type === 'oled_draw' || type === 'u8g2_draw') && data) {
         const op = data.op;
+        const color = data.color === 0 ? 0 : (data.color === 2 ? 2 : 1);
         if (op === 'clear') {
           o.pixels.fill(0);
           o.texts = [];
+        } else if (op === 'send') {
+          // Buffer flush trigger
         } else if (op === 'invert') {
           o.invert = !!data.invert;
+        } else if (op === 'dim') {
+          o.dimmed = !!data.dimmed;
+        } else if (op === 'contrast') {
+          o.contrast = Math.max(0, Math.min(255, Number(data.contrast) || 0));
         } else if (op === 'print') {
-          o.texts.push({
-            x: data.cursor ? data.cursor.col : 0,
-            y: data.cursor ? data.cursor.row : 0,
-            text: String(data.text !== undefined ? data.text : ''),
-            size: data.size || 1,
-            color: data.color === 0 ? 0 : 1,
-          });
+          const tx = data.cursor ? (Number(data.cursor.col) || 0) : 0;
+          const ty = data.cursor ? (Number(data.cursor.row) || 0) : 0;
+          const text = String(data.text !== undefined ? data.text : '');
+          const sz = Math.max(1, Math.round(Number(data.size) || 1));
+          const fg = data.color === 0 ? 0 : 1;
+          const bg = data.bg;
+          if (rasterize) {
+            rasterize(o.pixels, 128, 64, tx, ty, text, sz, fg, bg);
+          }
+          o.texts.push({ x: tx, y: ty, text, size: sz, color: fg, bg, _rasterized: !!rasterize });
+        } else if (op === 'drawStr') {
+          const fontStr = String(data.font || '');
+          const sz = /14|20/.test(fontStr) ? 2 : 1;
+          const tx = Number(data.x) || 0;
+          // U8g2 default y is baseline; shift up by glyph height so text aligns cleanly
+          const ty = (Number(data.y) || 0) - 7 * sz;
+          const text = String(data.text !== undefined ? data.text : '');
+          if (rasterize) {
+            rasterize(o.pixels, 128, 64, tx, ty, text, sz, color, undefined);
+          }
+          o.texts.push({ x: tx, y: ty, text, size: sz, color, _rasterized: !!rasterize });
         } else if (op === 'pixel') {
-          setPx(data.x, data.y, data.color !== undefined ? data.color : 1);
+          setPx(data.x, data.y, data.color !== undefined ? color : 1);
         } else if (op === 'line') {
-          drawLinePx(data.x0, data.y0, data.x1, data.y1);
-        } else if (op === 'rect') {
-          const x = data.x, y = data.y, w = data.w, h = data.h;
-          drawLinePx(x, y, x + w, y);
-          drawLinePx(x, y + h, x + w, y + h);
-          drawLinePx(x, y, x, y + h);
-          drawLinePx(x + w, y, x + w, y + h);
-        } else if (op === 'fillRect') {
-          for (let py = data.y; py < data.y + data.h; py++) {
-            for (let px = data.x; px < data.x + data.w; px++) setPx(px, py, 1);
-          }
+          drawLinePx(data.x0, data.y0, data.x1, data.y1, color);
+        } else if (op === 'hline') {
+          drawLinePx(data.x, data.y, data.x + data.w - 1, data.y, color);
+        } else if (op === 'vline') {
+          drawLinePx(data.x, data.y, data.x, data.y + data.h - 1, color);
+        } else if (op === 'rect' || op === 'frame' || op === 'rframe') {
+          drawRectPx(data.x, data.y, data.w, data.h, color);
+        } else if (op === 'roundRect') {
+          const x = Math.round(data.x), y = Math.round(data.y), w = Math.round(data.w), h = Math.round(data.h);
+          const rr = Math.max(0, Math.min(Math.round(data.r || 0), Math.floor(w / 2), Math.floor(h / 2)));
+          drawLinePx(x + rr, y, x + w - 1 - rr, y, color);
+          drawLinePx(x + rr, y + h - 1, x + w - 1 - rr, y + h - 1, color);
+          drawLinePx(x, y + rr, x, y + h - 1 - rr, color);
+          drawLinePx(x + w - 1, y + rr, x + w - 1, y + h - 1 - rr, color);
+        } else if (op === 'fillRect' || op === 'box' || op === 'rbox') {
+          fillRectPx(data.x, data.y, data.w, data.h, color);
+        } else if (op === 'fillRoundRect') {
+          fillRectPx(data.x, data.y, data.w, data.h, color);
         } else if (op === 'circle') {
-          const cx = data.x, cy = data.y, r = data.r;
-          let xx = r, yy = 0, err = 1 - r;
-          while (xx >= yy) {
-            setPx(cx + xx, cy + yy, 1); setPx(cx - xx, cy + yy, 1);
-            setPx(cx + xx, cy - yy, 1); setPx(cx - xx, cy - yy, 1);
-            setPx(cx + yy, cy + xx, 1); setPx(cx - yy, cy + xx, 1);
-            setPx(cx + yy, cy - xx, 1); setPx(cx - yy, cy - xx, 1);
-            yy++;
-            if (err < 0) err += 2 * yy + 1;
-            else { xx--; err += 2 * (yy - xx) + 1; }
-          }
-        } else if (op === 'fillCircle') {
-          const cx = data.x, cy = data.y, r = data.r;
-          for (let yy = -r; yy <= r; yy++) {
-            for (let xx = -r; xx <= r; xx++) {
-              if (xx * xx + yy * yy <= r * r) setPx(cx + xx, cy + yy, 1);
-            }
-          }
+          drawCirclePx(data.x, data.y, data.r, color);
+        } else if (op === 'fillCircle' || op === 'disc') {
+          fillCirclePx(data.x, data.y, data.r, color);
         } else if (op === 'fillScreen') {
           o.pixels.fill(data.color ? 1 : 0);
         } else if (op === 'triangle') {
-          drawLinePx(data.x0, data.y0, data.x1, data.y1);
-          drawLinePx(data.x1, data.y1, data.x2, data.y2);
-          drawLinePx(data.x2, data.y2, data.x0, data.y0);
+          drawLinePx(data.x0, data.y0, data.x1, data.y1, color);
+          drawLinePx(data.x1, data.y1, data.x2, data.y2, color);
+          drawLinePx(data.x2, data.y2, data.x0, data.y0, color);
         } else if (op === 'fillTriangle') {
-          const pts = [[data.x0, data.y0], [data.x1, data.y1], [data.x2, data.y2]];
-          pts.sort((a, b) => a[1] - b[1]);
-          const [x0, y0] = pts[0], [x1, y1] = pts[1], [x2, y2] = pts[2];
-          const fillHalf = (ya, yb, xa, xb, xc) => {
-            if (ya === yb) return;
-            for (let yy = ya; yy < yb; yy++) {
-              const t = (yy - ya) / (yb - ya);
-              const m02 = xa + (xc - xa) * ((yy - y0) / (y2 - y0 || 1));
-              const m01 = xa + (xb - xa) * t;
-              const minX = Math.floor(Math.min(m02, m01));
-              const maxX = Math.ceil(Math.max(m02, m01));
-              for (let xx = minX; xx <= maxX; xx++) setPx(xx, yy, 1);
-            }
-          };
-          fillHalf(y0, y1, x0, x1, x2);
-          fillHalf(y1, y2, x1, x2, x0);
-        } else if (op === 'dim') {
-          // Dim is a brightness hint — ignore for now
-        } else if (op === 'contrast') {
-          // Contrast — ignore for simulation
+          fillTrianglePx(data.x0, data.y0, data.x1, data.y1, data.x2, data.y2, color);
         }
+        o._version = (o._version || 0) + 1;
       }
     }
   }
@@ -1166,9 +1329,12 @@ class App {
       if (this.editor?.loadFiles && this._board1FilesCache && Object.keys(this._board1FilesCache).length > 0) {
         this.editor.loadFiles(this._board1FilesCache, this._board1ActiveFile);
       }
+      this.editor?.syncHexModeTab?.();
       setTimeout(() => this.editor?.editor?.layout?.(), 20);
     } else {
       // Switch to Board 2: show Monaco editor (or fallback)
+      this.editor?.setHexMode?.(false, { skipPlcReset: true });
+      this.editor?.syncHexModeTab?.();
       if (board2Area) board2Area.style.display = 'flex';
       if (editorBody) editorBody.style.display = 'none';
       if (!this.board2Editor && typeof window !== 'undefined' && window.monaco) {
@@ -1244,7 +1410,7 @@ void loop() {
     this._serialBuf2 = '';
 
     this.sim.onSerial = (text, type) => {
-      const suppressed = type === 'data' && this.serial?.isBaudMismatched();
+      const suppressed = type === 'data' && this.serial?.isBaudMismatched(this.sim);
       const needsTag = this.sim2 && this.sim2.isRunning;
       if (needsTag) {
         this._serialBuf1 += text;
@@ -1253,16 +1419,30 @@ void loop() {
         this._serialBuf1 = lines.pop(); // keep incomplete last line in buffer
         for (const line of lines) {
           const tagged = '[Board1] ' + line + '\n';
-          this.serial?.receive(tagged, type);
+          this.serial?.receive(tagged, type, this.sim);
           if (!suppressed) this.plotter?.addSerial(tagged);
           if (this.remote && type === 'data') this.remote.publishSerial(tagged);
-          if (type === 'data') window.BluetoothPhoneModal?.onSerialData?.(line);
+          if (type === 'data') {
+            if (window.BluetoothPhoneModal?.dispatchSerialData) {
+              window.BluetoothPhoneModal.dispatchSerialData(line, this.sim);
+            } else {
+              window.BluetoothPhoneModal?.onSerialData?.(line);
+            }
+            window.PLCHmi?.onSerialData?.(line + '\n');
+          }
         }
       } else {
-        this.serial?.receive(text, type);
+        this.serial?.receive(text, type, this.sim);
         if (!suppressed) this.plotter?.addSerial(text);
         if (this.remote && type === 'data') this.remote.publishSerial(text);
-        if (type === 'data') window.BluetoothPhoneModal?.onSerialData?.(text);
+        if (type === 'data') {
+          if (window.BluetoothPhoneModal?.dispatchSerialData) {
+            window.BluetoothPhoneModal.dispatchSerialData(text, this.sim);
+          } else {
+            window.BluetoothPhoneModal?.onSerialData?.(text);
+          }
+          window.PLCHmi?.onSerialData?.(text);
+        }
       }
     };
 
@@ -1296,7 +1476,13 @@ void loop() {
     };
 
     this.sim.onPinChange = (pinKey, value) => {
-      if (this.canvas) this.canvas.updateSimState(this.sim.pinStates);
+      if (this.canvas) {
+        if (typeof this.canvas._hasEdgeTriggeredICs !== 'function' || this.canvas._hasEdgeTriggeredICs()) {
+          this.canvas.updateSimState(this.sim.pinStates);
+        } else {
+          this.canvas._simStateDirty = true;
+        }
+      }
       if (this.osc)    this.osc.sample(this.sim.simTime, this.sim.pinStates);
       if (this.la)     this.la.sample(this.sim.simTime, this.sim.pinStates);
       this._updatePinMonitor();
@@ -1325,6 +1511,9 @@ void loop() {
       }
       if (this.sim._ethernet && typeof this.sim._ethernet._handleWebNavigate === 'function') {
         this.sim._ethernet._handleWebNavigate(path);
+      }
+      if (this.sim._wifiNet && typeof this.sim._wifiNet._handleWebNavigate === 'function') {
+        this.sim._wifiNet._handleWebNavigate(path);
       }
     };
 
@@ -1356,6 +1545,9 @@ void loop() {
         laStatus.textContent = `Running · ${samples} samples · ${tbStr}/div`;
       }
     };
+
+    this.sim.onDebugPause = (info) => this._onDebuggerPause(info);
+    this.sim.onDebugResume = () => this._onDebuggerResume();
 
     this.sim.onError = (err) => {
       this._updateCompileStatus(`Error: ${err}`);
@@ -1438,6 +1630,7 @@ void loop() {
 
       // TFT (ILI9341 240Ã—320 SPI) display events — maintains a 320Ã—240 RGB framebuffer
       // Also supports STM32F746G-DISCO onboard LCD (480Ã—272 framebuffer)
+      if (type === 'tft_power' || type === 'tft_draw') {
       for (const inst of insts) {
         if (inst.type !== 'ili9341' && inst.type !== 'stm32f746_disco') continue;
         const FB_W = inst.type === 'stm32f746_disco' ? 480 : 320;
@@ -1449,6 +1642,7 @@ void loop() {
           textSize: 1,
           fgColor: 0xFFFF,
           bgColor: 0x0000,
+          _version: 0,
         });
 
         const rgb565toRGB = (c) => {
@@ -1656,7 +1850,9 @@ void loop() {
           } else if (op === 'char') {
             drawCharPx(data.x, data.y, data.char, data.color, data.bg, data.size || 1);
           }
+          tft._version = (tft._version || 0) + 1;
         }
+      }
       }
 
       // Servo events
@@ -1675,8 +1871,12 @@ void loop() {
       if (type === 'dfplayer' && data && data.cmd !== undefined) {
         const cmd = Number(data.cmd) || 0;
         const param = Number(data.param) || 0;
+        const dfDef = window.ArduinoComponents?.COMPONENT_DEFS?.dfplayer_mini;
         for (const inst of insts) {
           if (inst.type === 'dfplayer_mini') {
+            if ((!window._dfplayerBus || !window._dfplayerBus[inst.id]) && dfDef && typeof dfDef.step === 'function') {
+              dfDef.step(inst, this.sim);
+            }
             if (window._dfplayerBus && window._dfplayerBus[inst.id]) {
               window._dfplayerBus[inst.id].processCommand(cmd, param);
             }
@@ -1724,13 +1924,15 @@ void loop() {
 
   /* ---------------------- RUN / STOP / PAUSE ---------------------- */
   _getExecutionCode() {
-    if (this.plcEditor?.program.mode === 'ladder') return this.plcEditor.getGeneratedCode();
+    if (this.plcEditor && this.plcEditor.program.mode !== 'code') return this.plcEditor.getGeneratedCode();
     return this.editor.getCombinedCode();
   }
 
-  async run() {
+  async run(opts = {}) {
     this._webTabAutoOpened = false;
     if (!this.editor) return;
+    // Unlock Web Audio synchronously inside the Run button user gesture
+    this.sim?._resumeAudio?.();
     let code;
     try {
       code = this._getExecutionCode();
@@ -1741,6 +1943,27 @@ void loop() {
       this.showToast(`PLC program generation failed: ${err.message}`, 'error');
       return;
     }
+
+    // Pre-Run Electrical Rule Check (ERC)
+    if (!opts?.bypassErc && this.canvas && typeof this.canvas.runERC === 'function') {
+      const ercReport = this.runPreRunERC(code);
+      if (ercReport && ercReport.errorCount > 0) {
+        this.output?.log(`[ERC] Blocked run: ${ercReport.errorCount} electrical error(s) found. Check ERC report.`, 'error');
+        for (const iss of ercReport.issues.filter(i => i.severity === 'error')) {
+          this.output?.log(`[ERC ERROR] ${iss.title}: ${iss.message}`, 'error');
+        }
+        if (document.getElementById('modal-erc')) {
+          this._renderERCModal(ercReport, true);
+          this._showModal('modal-erc');
+          return;
+        }
+      } else if (ercReport && ercReport.warningCount > 0) {
+        for (const iss of ercReport.issues.filter(i => i.severity === 'warning')) {
+          this.output?.log(`[ERC WARN] ${iss.title}: ${iss.message}`, 'warn');
+        }
+        this.showToast?.(`ERC: ${ercReport.warningCount} wiring warning(s) — check ERC icon`, 'warning');
+      }
+    }
     this._syncBoardFromCanvas();
     this._updateCompileStatus('Compiling…');
     this._updateStatus('Compiling sketch');
@@ -1750,7 +1973,13 @@ void loop() {
 
     this.sim.stop();
     if (this.sim2) this.sim2.stop();
+    this.plcEditor?.onSimStop?.();
     this._pendingRunEpoch = this._runEpoch;
+
+    // Sync active debugger breakpoints before compiling Board 1
+    if (this.sim?.setBreakpoints) {
+      this.sim.setBreakpoints(this.editor?.getBreakpoints?.() || []);
+    }
 
     // Compile Board 1 first (compile only, don't block)
     this._setRunningState(true);
@@ -1809,14 +2038,19 @@ void loop() {
 
     // Reset state for Board 1
     window.NetworkPacketBus?.reset();
+    this.serial?.resetBaudWarning?.();
     this.sim.simTime = 0;
+    this.sim.serialBaud = null;
     this.sim.pinStates = {};
     this.sim.pinModes = {};
     this.sim._iterSinceDelay = 0;
     this.sim._startExecution();
+    this.canvas?.updateSimState?.(this.sim.pinStates);
+    this.plcEditor?.onSimStart?.();
     window.AuthManager?.recordActivity('simulation_run');
     if (hasBoard2) {
       this.sim2.simTime = 0;
+      this.sim2.serialBaud = null;
       this.sim2.pinStates = {};
       this.sim2.pinModes = {};
       this.sim2._iterSinceDelay = 0;
@@ -1833,13 +2067,14 @@ void loop() {
     this._runEpoch++;
     this.sim.stop();
     if (this.sim2) this.sim2.stop();
+    this.plcEditor?.onSimStop?.();
     // Flush serial buffers
     if (this._serialBuf1) {
-      this.serial?.receive('[Board1] ' + this._serialBuf1, 'data');
+      this.serial?.receive('[Board1] ' + this._serialBuf1, 'data', this.sim);
       this._serialBuf1 = '';
     }
     if (this._serialBuf2) {
-      this.serial?.receive('[Board2] ' + this._serialBuf2, 'data');
+      this.serial?.receive('[Board2] ' + this._serialBuf2, 'data', this.sim2);
       this._serialBuf2 = '';
     }
     this._setRunningState(false);
@@ -1853,13 +2088,15 @@ void loop() {
     if (!this.isRunning) return;
     const pauseBtn = document.getElementById('btn-pause');
     if (this.sim.isPaused) {
-      this.sim.resume();
+      if (typeof this.sim.continueDebug === 'function') this.sim.continueDebug();
+      else this.sim.resume();
       if (this.sim2) this.sim2.resume();
       this._updateStatus('Simulation resumed');
       this.output?.log('Simulation resumed', 'success');
       if (pauseBtn) {
         pauseBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M6 3.5a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-1 0V4a.5.5 0 0 1 .5-.5m4 0a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-1 0V4a.5.5 0 0 1 .5-.5"/></svg> Pause`;
       }
+      this._refreshDebuggerUI();
     } else {
       this.sim.pause();
       if (this.sim2) this.sim2.pause();
@@ -1868,8 +2105,236 @@ void loop() {
       if (pauseBtn) {
         pauseBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M10.804 8 5 4.633v6.734zm.792-.696a.802.802 0 0 1 0 1.392l-6.363 3.692C4.713 12.69 4 12.345 4 11.692V4.308c0-.653.713-.998 1.233-.696z"/></svg> Resume`;
       }
+      this._refreshDebuggerUI();
     }
     this._updateMobileSimButtons(this.isRunning);
+  }
+
+  /* ---------------------- INTERACTIVE DEBUGGER UI ---------------------- */
+  _initDebuggerUI() {
+    document.getElementById('btn-dbg-continue')?.addEventListener('click', () => this.debugContinue());
+    document.getElementById('btn-dbg-step')?.addEventListener('click', () => this.debugStepOver());
+    document.getElementById('btn-dbg-toggle-cur')?.addEventListener('click', () => this.debugToggleBreakpoint());
+    document.getElementById('btn-dbg-clear-bp')?.addEventListener('click', () => {
+      this.editor?.clearBreakpoints?.();
+      this._refreshDebuggerUI();
+    });
+    const watchInput = document.getElementById('dbg-watch-input');
+    const addWatchBtn = document.getElementById('btn-dbg-add-watch');
+    addWatchBtn?.addEventListener('click', () => {
+      if (watchInput?.value) {
+        this.addWatchExpression(watchInput.value);
+        watchInput.value = '';
+      }
+    });
+    watchInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && watchInput.value.trim()) {
+        e.preventDefault();
+        this.addWatchExpression(watchInput.value);
+        watchInput.value = '';
+      }
+    });
+    this._refreshDebuggerUI();
+  }
+
+  debugToggleBreakpoint(line = null) {
+    const ln = line ?? this.editor?.editor?.getPosition?.()?.lineNumber ?? 1;
+    const added = this.editor?.toggleBreakpoint?.(ln);
+    this._refreshDebuggerUI();
+    this.showToast?.(added ? `Breakpoint set at line ${ln}` : `Breakpoint removed at line ${ln}`, 'info');
+  }
+
+  debugStepOver() {
+    if (!this.isRunning) return;
+    if (this.sim?.stepOver) {
+      this.sim.stepOver();
+    }
+  }
+
+  debugContinue() {
+    if (!this.isRunning) return;
+    if (this.sim?.continueDebug) {
+      this.sim.continueDebug();
+    }
+    const pauseBtn = document.getElementById('btn-pause');
+    if (pauseBtn && !this.sim?.isPaused) {
+      pauseBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M6 3.5a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-1 0V4a.5.5 0 0 1 .5-.5m4 0a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-1 0V4a.5.5 0 0 1 .5-.5"/></svg> Pause`;
+    }
+    this._updateMobileSimButtons?.(this.isRunning);
+    this._refreshDebuggerUI();
+  }
+
+  addWatchExpression(expr) {
+    const clean = String(expr || '').trim();
+    if (!clean) return;
+    if (!Array.isArray(this._dbgWatches)) this._dbgWatches = [];
+    if (!this._dbgWatches.includes(clean)) {
+      this._dbgWatches.push(clean);
+    }
+    this._refreshDebuggerUI();
+  }
+
+  removeWatchExpression(idx) {
+    if (!Array.isArray(this._dbgWatches)) return;
+    this._dbgWatches.splice(idx, 1);
+    this._refreshDebuggerUI();
+  }
+
+  _onDebuggerPause(info) {
+    const line = info?.line;
+    if (line && this.editor?.setPausedLine) {
+      this.editor.setPausedLine(line);
+    }
+    const pauseBtn = document.getElementById('btn-pause');
+    if (pauseBtn) {
+      pauseBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M10.804 8 5 4.633v6.734zm.792-.696a.802.802 0 0 1 0 1.392l-6.363 3.692C4.713 12.69 4 12.345 4 11.692V4.308c0-.653.713-.998 1.233-.696z"/></svg> Resume`;
+    }
+    this._updateMobileSimButtons?.(true);
+    this._updateStatus?.(`🐞 Paused at line ${line}`);
+
+    const dbgTab = document.getElementById('tab-debugger');
+    if (dbgTab && this._activeBottomTab !== 'debugger') {
+      this._switchBottomTab(dbgTab);
+    }
+    const btmPanel = document.getElementById('bottom-panel');
+    if (btmPanel?.classList.contains('collapsed')) {
+      btmPanel.classList.remove('collapsed');
+      document.body.classList.remove('bottom-collapsed');
+    }
+
+    this._refreshDebuggerUI(info);
+  }
+
+  _onDebuggerResume() {
+    this.editor?.setPausedLine?.(null);
+    const pauseBtn = document.getElementById('btn-pause');
+    if (pauseBtn && this.isRunning && !this.sim?.isPaused) {
+      pauseBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M6 3.5a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-1 0V4a.5.5 0 0 1 .5-.5m4 0a.5.5 0 0 1 .5.5v8a.5.5 0 0 1-1 0V4a.5.5 0 0 1 .5-.5"/></svg> Pause`;
+      this._updateStatus?.('Simulation running');
+    }
+    this._updateMobileSimButtons?.(this.isRunning);
+    this._refreshDebuggerUI();
+  }
+
+  _formatDebugValue(val) {
+    if (val === undefined) return 'undefined';
+    if (val === null) return 'null';
+    if (typeof val === 'string') return JSON.stringify(val);
+    if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+    if (Array.isArray(val)) return `[${val.slice(0, 8).map(v => this._formatDebugValue(v)).join(', ')}${val.length > 8 ? ', …' : ''}]`;
+    if (typeof val === 'object') {
+      try { return JSON.stringify(val).slice(0, 80); } catch (_) { return '[Object]'; }
+    }
+    return String(val);
+  }
+
+  _refreshDebuggerUI(pauseInfo = null) {
+    const statusEl = document.getElementById('dbg-status-badge');
+    const metaEl = document.getElementById('dbg-meta');
+    const contBtn = document.getElementById('btn-dbg-continue');
+    const stepBtn = document.getElementById('btn-dbg-step');
+    const varsEl = document.getElementById('dbg-vars-container');
+    const bpListEl = document.getElementById('dbg-bp-list');
+    const bpCountEl = document.getElementById('dbg-bp-count');
+
+    const pausedLine = pauseInfo?.line ?? this.sim?._dbgPausedLine ?? null;
+    const isPausedAtDbg = Boolean(this.isRunning && (pausedLine || this.sim?.isPaused));
+    const bps = this.editor?.getBreakpoints?.() || this.sim?.getBreakpoints?.() || [];
+
+    if (contBtn) contBtn.disabled = !isPausedAtDbg;
+    if (stepBtn) stepBtn.disabled = !isPausedAtDbg;
+    if (bpCountEl) bpCountEl.textContent = String(bps.length);
+
+    if (statusEl) {
+      statusEl.className = 'dbg-status-badge';
+      if (pausedLine) {
+        statusEl.textContent = `Paused @ Ln ${pausedLine}`;
+        statusEl.classList.add('paused');
+      } else if (this.isRunning && this.sim?.isPaused) {
+        statusEl.textContent = 'Paused';
+        statusEl.classList.add('paused');
+      } else if (this.isRunning) {
+        statusEl.textContent = 'Running';
+        statusEl.classList.add('running');
+      } else {
+        statusEl.textContent = 'Ready';
+      }
+    }
+
+    if (metaEl) {
+      const simMs = Math.round(pauseInfo?.simTime ?? this.sim?.simTime ?? 0);
+      const loops = pauseInfo?.loopCount ?? this.sim?._loopCount ?? 0;
+      metaEl.textContent = `t = ${simMs} ms  |  loop #${loops}${pausedLine ? `  |  Line ${pausedLine}` : ''}`;
+    }
+
+    if (bpListEl) {
+      if (bps.length === 0) {
+        bpListEl.innerHTML = '<div class="dbg-empty">No breakpoints set. Click left margin in code editor or press F9.</div>';
+      } else {
+        const activeFile = this.editor?.getActiveFileName?.() || 'sketch.ino';
+        bpListEl.innerHTML = bps.map(ln => `
+          <div class="dbg-bp-item${ln === pausedLine ? ' current' : ''}" data-bp-line="${ln}">
+            <span class="dbg-bp-dot">●</span>
+            <button type="button" class="dbg-bp-jump" title="Jump to line ${ln}">${this._escHtml(activeFile)} : Line ${ln}</button>
+            <button type="button" class="dbg-row-remove" title="Remove breakpoint">&times;</button>
+          </div>
+        `).join('');
+        bpListEl.querySelectorAll('.dbg-bp-jump').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const ln = Number(btn.closest('.dbg-bp-item')?.dataset.bpLine);
+            if (ln) this.editor?.revealLine?.(ln);
+          });
+        });
+        bpListEl.querySelectorAll('.dbg-row-remove').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const ln = Number(btn.closest('.dbg-bp-item')?.dataset.bpLine);
+            if (ln) this.editor?.toggleBreakpoint?.(ln);
+          });
+        });
+      }
+    }
+
+    if (varsEl) {
+      const locals = pauseInfo?.locals ?? this.sim?._dbgLastLocals ?? {};
+      const watchRows = (this._dbgWatches || []).map((expr, idx) => {
+        const evalRes = this.sim?.evaluateWatch?.(expr, locals) || { ok: false, error: 'Not running' };
+        const valText = evalRes.ok ? this._formatDebugValue(evalRes.value) : `⚠ ${evalRes.error}`;
+        return `
+          <div class="dbg-var-row dbg-watch-row">
+            <span class="dbg-var-tag">WATCH</span>
+            <span class="dbg-var-name">${this._escHtml(expr)}</span>
+            <span class="dbg-var-val${evalRes.ok ? '' : ' err'}">${this._escHtml(valText)}</span>
+            <button type="button" class="dbg-row-remove" data-watch-idx="${idx}" title="Remove watch">&times;</button>
+          </div>
+        `;
+      });
+
+      const localEntries = Object.entries(locals);
+      const localRows = localEntries.map(([name, val]) => {
+        const formatted = this._formatDebugValue(val);
+        const changed = (name in this._dbgPrevLocals) && this._dbgPrevLocals[name] !== formatted;
+        return `
+          <div class="dbg-var-row${changed ? ' changed' : ''}">
+            <span class="dbg-var-tag var">${this._escHtml(typeof val)}</span>
+            <span class="dbg-var-name">${this._escHtml(name)}</span>
+            <span class="dbg-var-val">${this._escHtml(formatted)}</span>
+          </div>
+        `;
+      });
+
+      this._dbgPrevLocals = Object.fromEntries(localEntries.map(([k, v]) => [k, this._formatDebugValue(v)]));
+
+      if (watchRows.length === 0 && localRows.length === 0) {
+        varsEl.innerHTML = '<div class="dbg-empty">Pause or hit a breakpoint to inspect live variables and watch expressions.</div>';
+      } else {
+        varsEl.innerHTML = watchRows.join('') + localRows.join('');
+        varsEl.querySelectorAll('.dbg-watch-row .dbg-row-remove').forEach(btn => {
+          btn.addEventListener('click', () => {
+            this.removeWatchExpression(Number(btn.dataset.watchIdx));
+          });
+        });
+      }
+    }
   }
 
   resetBoard(inst) {
@@ -1881,6 +2346,7 @@ void loop() {
       esp32_devkit_v1: 'ESP32',
       esp32_s3: 'ESP32-S3',
       esp32_c3: 'ESP32-C3',
+      esp32_cam: 'ESP32-CAM',
       stm32f746_disco: 'STM32',
       pico2w: 'Pico 2 W',
       teensy41: 'Teensy 4.1',
@@ -2133,6 +2599,7 @@ _newProject() {
     this._setBoard2Code('');
     this.plcEditor?.reset();
     this._setProjectName('Untitled Project');
+    this.editor?.syncHexModeTab?.();
     this.output?.log('New project created', 'system');
   }
 
@@ -2251,7 +2718,15 @@ _newProject() {
         const badge = window.ComponentSvg ? window.ComponentSvg.getBadge(id, def) : null;
         const badgeHtml = badge ? `<span class="comp-badge">${this._escHtml(badge)}</span>` : '';
 
-        item.innerHTML = `<span class="comp-icon">${svgPreview}</span><span class="comp-info"><span class="comp-name-row"><span class="comp-name">${this._escHtml(def.name)}</span>${badgeHtml}</span>${shortDesc ? `<span class="comp-desc">${this._escHtml(shortDesc)}</span>` : ''}</span><span class="comp-add-btn" title="Place ${this._escHtml(def.name)}">+</span>`;
+        const isCustomSubckt = !!window.SubcircuitManager?.isSubcircuitType?.(id);
+        item.innerHTML = `<span class="comp-icon">${svgPreview}</span><span class="comp-info"><span class="comp-name-row"><span class="comp-name">${this._escHtml(def.name)}</span>${badgeHtml}</span>${shortDesc ? `<span class="comp-desc">${this._escHtml(shortDesc)}</span>` : ''}</span>${isCustomSubckt ? `<span class="comp-subckt-del" data-del-subckt="${id}" title="Delete Custom Module">×</span>` : ''}<span class="comp-add-btn" title="Place ${this._escHtml(def.name)}">+</span>`;
+        if (isCustomSubckt) {
+          item.querySelector('[data-del-subckt]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            window.SubcircuitManager?.remove(id);
+            this.showToast(`Deleted module "${def.name}"`, 'info');
+          });
+        }
         item.addEventListener('click', () => {
           if (this.canvas) {
             this.canvas.startPlacing(id);
@@ -2389,14 +2864,9 @@ _newProject() {
       return;
     }
 
-    // Default starter circuit if canvas is empty
-    if (this.canvas && this.canvas.components.length === 0) {
-      this._loadExampleCircuit('blink');
-    }
-    if (this._freshStart && this.editor?.activeFile && this.editor.BLINK_STARTER_CODE) {
-      this.editor.setCode(this.editor.BLINK_STARTER_CODE);
-      this._freshStart = false;
-    }
+    // Start with a blank canvas and default empty sketch on a new browser
+    this._freshStart = false;
+    this._refreshCanvasSummary();
   }
 
   /* ---------------------- RUNNING STATE ---------------------- */
@@ -2472,6 +2942,12 @@ _newProject() {
 
   /* ---------------------- PIN MONITOR ---------------------- */
   _updatePinMonitor(force = false) {
+    if (!force && this._pinMonitorPendingRaf) return;
+    if (!force && this._pinMonitorDirty) {
+      const now = performance.now();
+      if (this._pinMonitorHiddenCheckAt && (now - this._pinMonitorHiddenCheckAt) < 50) return;
+      this._pinMonitorHiddenCheckAt = now;
+    }
     const grid = document.getElementById('pin-monitor-grid');
     if (!grid || !this.sim) return;
 
@@ -2546,6 +3022,7 @@ _newProject() {
     const esp32 = boardType === 'esp32_devkit_v1';
     const esp32s3 = boardType === 'esp32_s3';
     const esp32c3 = boardType === 'esp32_c3';
+    const esp32cam = boardType === 'esp32_cam';
     const nano  = boardType === 'arduino_nano';
     const stm32 = boardType === 'stm32f746_disco';
     const lpc2148 = boardType === 'lpc2148';
@@ -2630,6 +3107,13 @@ _newProject() {
       { key: 'pin_40', label: 'D40' },       { key: 'pin_41', label: 'D41' },
       { key: 'pin_42', label: 'D42' },       { key: 'pin_43', label: 'TX0' },
       { key: 'pin_44', label: 'RX0' },       { key: 'pin_48', label: 'D48 · RGB' },
+    ] : esp32cam ? [
+      { key: 'pin_0',  label: 'IO0 · XCLK' }, { key: 'pin_1',  label: 'IO1 · U0T' },
+      { key: 'pin_2',  label: 'IO2 · SD0' },  { key: 'pin_3',  label: 'IO3 · U0R' },
+      { key: 'pin_4',  label: 'IO4 · FLASH' },{ key: 'pin_12', label: 'IO12 · SD2' },
+      { key: 'pin_13', label: 'IO13 · SD3' }, { key: 'pin_14', label: 'IO14 · CLK' },
+      { key: 'pin_15', label: 'IO15 · CMD' }, { key: 'pin_16', label: 'IO16 · U2R' },
+      { key: 'pin_33', label: 'IO33 · LED' },
     ] : esp32c3 ? [
       { key: 'pin_0',  label: 'D0 · A0' },   { key: 'pin_1',  label: 'D1 · A1' },
       { key: 'pin_2',  label: 'D2 · A2' },   { key: 'pin_3',  label: 'D3 · A3' },
@@ -3466,6 +3950,7 @@ _newProject() {
     const annPalette  = document.getElementById('annotation-palette');
     const annColorPicker = document.getElementById('ctx-ann-color-picker');
     const itemWireAuto = document.getElementById('ctx-wire-auto');
+    const itemWireAutoAll = document.getElementById('ctx-wire-auto-all');
     const wirePalette = document.getElementById('wire-palette');
     const itemWireOrthogonal = document.getElementById('ctx-wire-orthogonal');
     const itemWireBezier = document.getElementById('ctx-wire-bezier');
@@ -3542,6 +4027,12 @@ _newProject() {
           cleanup();
         };
       }
+      if (itemWireAutoAll) {
+        itemWireAutoAll.onclick = () => {
+          this.canvas?.autoColorWires();
+          cleanup();
+        };
+      }
 
       // Wire style toggle
       const currentStyle = wireObj ? (wireObj.routeStyle || 'orthogonal') : 'orthogonal';
@@ -3577,6 +4068,24 @@ _newProject() {
       itemDuplicate?.removeEventListener('click', itemDuplicate._handler);
       itemDuplicate._handler = () => { this.canvas?.duplicateSelected?.(); cleanup(); };
       itemDuplicate?.addEventListener('click', itemDuplicate._handler, { once: true });
+
+      const itemPackSubckt = document.getElementById('ctx-pack-subcircuit');
+      if (itemPackSubckt) {
+        itemPackSubckt.onclick = () => {
+          cleanup();
+          if (inst && !inst.selected) inst.selected = true;
+          this.openCreateSubcircuitModal();
+        };
+      }
+      const itemExplodeSubckt = document.getElementById('ctx-explode-subcircuit');
+      if (itemExplodeSubckt) {
+        const isSubckt = !!(inst && (window.SubcircuitManager?.isSubcircuitType?.(inst.type) || inst.props?.subcircuitDef));
+        itemExplodeSubckt.classList.toggle('hidden', !isSubckt);
+        itemExplodeSubckt.onclick = () => {
+          if (inst) this.canvas?.explodeSubcircuit?.(inst.id);
+          cleanup();
+        };
+      }
 
       itemRotate?.removeEventListener('click', itemRotate._handler);
       itemRotate._handler = () => { this.canvas?.rotateSelected?.(); cleanup(); };
@@ -3737,6 +4246,7 @@ _newProject() {
     document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.toggle('active', pane.id === `pane-${target}`));
     this._activeBottomTab = target;
     if (target === 'pins') this._updatePinMonitor(true);
+    if (target === 'debugger') this._refreshDebuggerUI();
     if (target === 'registers') { this._buildRegisterViewer(); this._updateRegisters(); }
     if (target === 'memory') { this._buildMemoryViewer(); this._updateMemory(); }
     if (target === 'oscilloscope' && this.osc) {
@@ -3744,6 +4254,11 @@ _newProject() {
     }
     if (target === 'logic-analyzer' && this.la) {
       this.la.refreshProbeOptions?.();
+    }
+    if (target === 'plc-hmi' && window.PLCHmi) {
+      window.PLCHmi.init?.();
+      window.PLCHmi.renderLive?.();
+      window.PLCHmi.syncFloatButton?.();
     }
   }
 
@@ -3780,6 +4295,8 @@ _newProject() {
       memory: { label: 'Memory Dump', icon: '💾' },
       webbrowser: { label: 'Web Browser', icon: '🌐' },
       packets: { label: 'Network & Packets', icon: '📡' },
+      debugger: { label: 'Interactive Debugger', icon: '🐞' },
+      'plc-hmi': { label: 'PLC Operator HMI', icon: '🏭' },
     };
 
     const meta = tabTitles[targetTab] || { label: targetTab, icon: '📊' };
@@ -3795,6 +4312,11 @@ _newProject() {
     popoutBody.appendChild(pane);
     pane.classList.add('active');
     popout.classList.remove('hidden');
+    if (targetTab === 'plc-hmi') {
+      window.PLCHmi?.init?.();
+      window.PLCHmi?.renderLive?.();
+    }
+    window.PLCHmi?.syncFloatButton?.();
 
     setTimeout(() => {
       if (targetTab === 'oscilloscope') this.osc?._resize?.();
@@ -3815,6 +4337,7 @@ _newProject() {
 
     const tabBtn = document.getElementById(`tab-${tab}`);
     if (tabBtn) this._switchBottomTab(tabBtn);
+    window.PLCHmi?.syncFloatButton?.();
 
     setTimeout(() => {
       if (tab === 'oscilloscope') this.osc?._resize?.();
@@ -3889,10 +4412,12 @@ _newProject() {
     if (this._activeView === view) {
       // Clicking the active view restores the default layout
       this._activeView = null;
+      this._mobileDefaultCircuitFocus = false;
       document.body.classList.remove('view-code', 'view-circuit', 'view-serial');
       this._restoreResizedLayout();
     } else {
       this._activeView = view;
+      this._mobileDefaultCircuitFocus = false;
       document.body.classList.remove('view-code', 'view-circuit', 'view-serial');
       document.body.classList.add(`view-${view}`);
       // Clear inline sizes so the view-specific CSS rules take over
@@ -3946,10 +4471,23 @@ _newProject() {
       const btn = document.getElementById(`btn-view-${v}`);
       if (btn) btn.classList.toggle('active', this._activeView === v);
     });
+    const isCanvasFs = document.body.classList.contains('canvas-fullscreen');
+    const isEditorFs = document.body.classList.contains('editor-fullscreen');
     const canvasFsBtn = document.getElementById('btn-view-fullscreen-canvas');
-    if (canvasFsBtn) canvasFsBtn.classList.toggle('active', document.body.classList.contains('canvas-fullscreen'));
+    if (canvasFsBtn) canvasFsBtn.classList.toggle('active', isCanvasFs);
     const editorFsBtn = document.getElementById('btn-view-fullscreen-editor');
-    if (editorFsBtn) editorFsBtn.classList.toggle('active', document.body.classList.contains('editor-fullscreen'));
+    if (editorFsBtn) editorFsBtn.classList.toggle('active', isEditorFs);
+    document.querySelectorAll('.mobile-more-btn[data-more-action]').forEach(btn => {
+      const act = btn.dataset.moreAction;
+      const isActive =
+        (act === 'view-circuit' && this._activeView === 'circuit') ||
+        (act === 'view-code' && this._activeView === 'code') ||
+        (act === 'view-serial' && this._activeView === 'serial') ||
+        (act === 'layout-default' && !this._activeView && !isCanvasFs && !isEditorFs) ||
+        (act === 'fullscreen-canvas' && isCanvasFs) ||
+        (act === 'fullscreen-editor' && isEditorFs);
+      btn.classList.toggle('active', isActive);
+    });
   }
 
   /* ---------------------- LAYOUT PRESETS ---------------------- */
@@ -3959,6 +4497,7 @@ _newProject() {
     document.body.classList.remove('canvas-fullscreen', 'editor-fullscreen');
 
     this._activeView = null;
+    this._mobileDefaultCircuitFocus = false;
     this._activeLayoutPreset = preset;
 
     const editorPanel = document.getElementById('panel-editor');
@@ -4360,7 +4899,11 @@ _newProject() {
 
   closeBluetoothPhoneModal() {
     if (window.BluetoothPhoneModal) {
-      window.BluetoothPhoneModal.close();
+      if (typeof window.BluetoothPhoneModal.closeAll === 'function') {
+        window.BluetoothPhoneModal.closeAll();
+      } else {
+        window.BluetoothPhoneModal.close();
+      }
     }
   }
 
@@ -4373,7 +4916,11 @@ _newProject() {
 
   closeGSMPhoneModal() {
     if (window.GSMPhoneModal) {
-      window.GSMPhoneModal.close();
+      if (typeof window.GSMPhoneModal.closeAll === 'function') {
+        window.GSMPhoneModal.closeAll();
+      } else {
+        window.GSMPhoneModal.close();
+      }
     }
   }
 
@@ -4415,15 +4962,84 @@ _newProject() {
   }
 
   /* ---------------------- EXAMPLES ---------------------- */
-  _loadExamplesDataBundle() {
+  _isExampleHydrated(ex) {
+    return Boolean(ex && (ex.circuit !== undefined || ex.code !== undefined || ex.files !== undefined));
+  }
+
+  async _loadExamplesIndex() {
     if (Array.isArray(window.EXAMPLE_SKETCHES) && window.EXAMPLE_SKETCHES.length > 0) {
+      return;
+    }
+    if (this._examplesIndexLoadPromise) return this._examplesIndexLoadPromise;
+
+    this._examplesIndexLoadPromise = (async () => {
+      try {
+        const res = await fetch(new URL('js/examples-index.json?v=20261225-1', document.baseURI).href);
+        if (res.ok) {
+          const list = await res.json();
+          if (Array.isArray(list) && list.length > 0) {
+            window.EXAMPLE_SKETCHES = list;
+            return;
+          }
+        }
+      } catch (_) {
+        // Fallback to full bundle below (e.g. file:// protocol or missing index)
+      }
+      await this._loadExamplesDataBundle();
+    })().catch((err) => {
+      this._examplesIndexLoadPromise = null;
+      throw err;
+    });
+
+    return this._examplesIndexLoadPromise;
+  }
+
+  async _hydrateExample(ex) {
+    if (!ex || this._isExampleHydrated(ex)) return ex;
+    if (!this._exampleDetailPromises) this._exampleDetailPromises = new Map();
+    const key = ex._file || ex.id;
+    if (this._exampleDetailPromises.has(key)) {
+      return this._exampleDetailPromises.get(key);
+    }
+
+    const promise = (async () => {
+      if (ex._file) {
+        try {
+          const url = new URL('Examples/' + encodeURIComponent(ex._file), document.baseURI).href;
+          const res = await fetch(url);
+          if (res.ok) {
+            const full = await res.json();
+            Object.assign(ex, full);
+            return ex;
+          }
+        } catch (_) {
+          // Fall through to full bundle fallback
+        }
+      }
+      await this._loadExamplesDataBundle();
+      const fromBundle = (window.EXAMPLE_SKETCHES || []).find(item => item.id === ex.id && this._isExampleHydrated(item));
+      if (fromBundle) Object.assign(ex, fromBundle);
+      return ex;
+    })();
+
+    this._exampleDetailPromises.set(key, promise);
+    try {
+      return await promise;
+    } finally {
+      this._exampleDetailPromises.delete(key);
+    }
+  }
+
+  _loadExamplesDataBundle() {
+    const existing = window.EXAMPLE_SKETCHES;
+    if (Array.isArray(existing) && existing.length > 0 && existing.some(ex => this._isExampleHydrated(ex))) {
       return Promise.resolve();
     }
     if (this._examplesDataLoadPromise) return this._examplesDataLoadPromise;
 
     this._examplesDataLoadPromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = new URL('js/examples-data.js?v=20261127-2', document.baseURI).href;
+      script.src = new URL('js/examples-data.js?v=20261225-1', document.baseURI).href;
       script.onload = () => {
         if (Array.isArray(window.EXAMPLE_SKETCHES) && window.EXAMPLE_SKETCHES.length > 0) {
           resolve();
@@ -4449,9 +5065,9 @@ _newProject() {
     container.innerHTML = '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;grid-column:1/-1;min-height:300px;padding:40px 20px;color:var(--text-muted)"><div class="loading-spinner" style="width:32px;height:32px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin 0.8s linear infinite;margin-bottom:12px"></div><span style="font-size:13px">Loading examples...</span></div>';
 
     try {
-      await this._loadExamplesDataBundle();
+      await this._loadExamplesIndex();
     } catch (e) {
-      console.error('[ArduSim] Failed to load examples bundle:', e);
+      console.error('[ArduSim] Failed to load examples index:', e);
     }
 
     try {
@@ -4513,7 +5129,7 @@ _newProject() {
       const item = document.createElement('button');
       item.className = 'example-item';
       item.type = 'button';
-      const thumb = window.CircuitThumbnail?.render(example.circuit, 260, 150);
+      const thumb = example.circuit ? window.CircuitThumbnail?.render(example.circuit, 260, 150) : null;
       item.innerHTML = `
         <div class="example-thumb">${thumb ? `<img src="${thumb}" alt="" loading="lazy">` : `<span class="example-thumb-icon">${example.icon || '📄'}</span>`}</div>
         <div class="example-info">
@@ -4521,7 +5137,18 @@ _newProject() {
           <span class="example-desc">${this._escHtml(example.desc)}</span>
           <div class="example-tags">${(example.tags || []).map(t => `<span class="tag">${this._escHtml(t)}</span>`).join('')}</div>
         </div>`;
-      item.addEventListener('click', () => {
+      if (!example.circuit && !this._isExampleHydrated(example)) {
+        this._hydrateExample(example).then((hydrated) => {
+          if (!item.isConnected || !hydrated?.circuit) return;
+          const lazyThumb = window.CircuitThumbnail?.render(hydrated.circuit, 260, 150);
+          const thumbEl = item.querySelector('.example-thumb');
+          if (thumbEl && lazyThumb) {
+            thumbEl.innerHTML = `<img src="${lazyThumb}" alt="" loading="lazy">`;
+          }
+        }).catch(() => {});
+      }
+      item.addEventListener('click', async () => {
+        await this._hydrateExample(example);
         this._setProjectName(example.name);
         if (this.editor && example.files) {
           this.editor.loadFiles(example.files);
@@ -4561,9 +5188,13 @@ _newProject() {
   }
 
   /* Load a built-in example by its id (used by the guide tutorials). */
-  loadExampleById(id) {
+  async loadExampleById(id) {
+    if (!Array.isArray(window.EXAMPLE_SKETCHES) || window.EXAMPLE_SKETCHES.length === 0) {
+      try { await this._loadExamplesIndex(); } catch (_) {}
+    }
     const ex = (window.EXAMPLE_SKETCHES || []).find(x => x.id === id);
     if (!ex) { this.showToast(`Example "${id}" not found`, 'error'); return; }
+    await this._hydrateExample(ex);
     this._setProjectName(ex.name);
     if (this.editor && ex.files) {
       this.editor.loadFiles(ex.files);
@@ -4598,10 +5229,13 @@ _newProject() {
         : this.sim.board === 'esp32_devkit_v1' ? 'esp32_devkit_v1'
         : this.sim.board === 'esp32_s3' ? 'esp32_s3'
         : this.sim.board === 'esp32_c3' ? 'esp32_c3'
+        : this.sim.board === 'esp32_cam' ? 'esp32_cam'
         : this.sim.board === 'arduino_nano' ? 'arduino_nano'
         : this.sim.board === 'stm32f746_disco' ? 'stm32f746_disco'
         : this.sim.board === 'pico2w' ? 'pico2w'
         : this.sim.board === 'teensy41' ? 'teensy41'
+        : this.sim.board === 'intel_8085' ? 'intel_8085'
+        : this.sim.board === 'intel_8051' ? 'intel_8051'
         : this.sim.board === 'lpc2148' ? 'lpc2148' : 'arduino_uno';
       const board = this.canvas.addComponent(boardType, 200, 100);
       if (boardType === 'industrial_plc') {
@@ -4613,10 +5247,20 @@ _newProject() {
       const led   = this.canvas.addComponent('led', 120, 280);
       const res   = this.canvas.addComponent('resistor', 120, 360);
       if (board && led && res) {
-        const pin13 = boardType === 'teensy41' ? '13' : (boardType === 'pico2w' ? 'GP15' : (boardType === 'esp32_s3' ? 'D48' : (boardType === 'esp32_c3' ? 'D8' : 'D13')));
-        this.canvas.addWire(board.id, pin13, led.id, 'anode');
-        this.canvas.addWire(led.id, 'cathode', res.id, 'p1');
-        this.canvas.addWire(res.id, 'p2', board.id, 'GND1');
+        if (boardType === 'intel_8085') {
+          this.canvas.addWire(board.id, 'PB.5', led.id, 'anode');
+          this.canvas.addWire(led.id, 'cathode', res.id, 'p1');
+          this.canvas.addWire(res.id, 'p2', board.id, 'GND');
+        } else if (boardType === 'intel_8051') {
+          this.canvas.addWire(board.id, 'VCC', res.id, 'p1');
+          this.canvas.addWire(res.id, 'p2', led.id, 'anode');
+          this.canvas.addWire(led.id, 'cathode', board.id, 'P1.7');
+        } else {
+          const pin13 = boardType === 'teensy41' ? '13' : (boardType === 'pico2w' ? 'GP15' : (boardType === 'esp32_s3' ? 'D48' : (boardType === 'esp32_c3' ? 'D8' : (boardType === 'esp32_cam' ? 'D4' : 'D13'))));
+          this.canvas.addWire(board.id, pin13, led.id, 'anode');
+          this.canvas.addWire(led.id, 'cathode', res.id, 'p1');
+          this.canvas.addWire(res.id, 'p2', board.id, 'GND1');
+        }
       }
       this._syncBoardFromCanvas();
       this._refreshCanvasSummary();
@@ -5014,6 +5658,21 @@ _newProject() {
   _initMobile() {
     this._isMobile = window.matchMedia('(max-width: 768px)').matches;
     this._openSheet = null;
+    this._mobileDefaultCircuitFocus = false;
+
+    if (
+      this._isMobile &&
+      !this._activeView &&
+      !document.body.classList.contains('view-code') &&
+      !document.body.classList.contains('view-serial') &&
+      !document.body.classList.contains('canvas-fullscreen') &&
+      !document.body.classList.contains('editor-fullscreen')
+    ) {
+      this._setView('circuit');
+      this._mobileDefaultCircuitFocus = true;
+      if (this.canvas?._resize) this.canvas._resize();
+      if (this.canvas?.render) this.canvas.render();
+    }
 
     // Bottom nav buttons
     const nav = document.getElementById('mobile-nav');
@@ -5101,6 +5760,19 @@ _newProject() {
       this._isMobile = window.matchMedia('(max-width: 768px)').matches;
       if (wasMobile !== this._isMobile) {
         this._closeAllMobileSheets();
+        if (this._isMobile) {
+          if (
+            !this._activeView &&
+            !document.body.classList.contains('canvas-fullscreen') &&
+            !document.body.classList.contains('editor-fullscreen')
+          ) {
+            this._setView('circuit');
+            this._mobileDefaultCircuitFocus = true;
+          }
+        } else if (this._mobileDefaultCircuitFocus && this._activeView === 'circuit') {
+          this._setView('circuit');
+          this._mobileDefaultCircuitFocus = false;
+        }
       }
     });
 
@@ -5198,7 +5870,8 @@ _newProject() {
         'registers': 'Registers',
         'memory': 'Memory',
         'webbrowser': 'Web Browser',
-        'packets': 'Network & Packets'
+        'packets': 'Network & Packets',
+        'debugger': 'Interactive Debugger'
       };
       titleEl.textContent = titles[targetTab] || 'Console & Tools';
     }
@@ -5218,7 +5891,9 @@ _newProject() {
       document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === `pane-${targetTab}`));
     }
 
-    if (targetTab === 'serial' && window.SerialMonitor) {
+    if (targetTab === 'debugger') {
+      this._refreshDebuggerUI();
+    } else if (targetTab === 'serial' && window.SerialMonitor) {
       setTimeout(() => window.SerialMonitor.rebind(), 50);
     } else if (targetTab === 'oscilloscope') {
       requestAnimationFrame(() => this.osc?._resize?.());
@@ -5333,7 +6008,7 @@ _newProject() {
       if (serialBody) {
         const btmBody = document.getElementById('btm-panel-body') || document.getElementById('bottom-panel');
         if (btmBody) {
-          ['pane-output', 'pane-oscilloscope', 'pane-logic-analyzer', 'pane-plotter', 'pane-pins', 'pane-registers', 'pane-memory', 'pane-webbrowser', 'pane-packets'].forEach(paneId => {
+          ['pane-output', 'pane-oscilloscope', 'pane-logic-analyzer', 'pane-plotter', 'pane-pins', 'pane-registers', 'pane-memory', 'pane-webbrowser', 'pane-packets', 'pane-debugger'].forEach(paneId => {
             const p = document.getElementById(paneId);
             if (p && serialBody.contains(p)) {
               btmBody.appendChild(p);
@@ -5861,6 +6536,9 @@ _newProject() {
       // Actions
       { id: 'run', title: 'Run Simulation', subtitle: 'Compile and start running', category: 'action', shortcut: 'F5', run: () => this.run() },
       { id: 'pause', title: 'Pause / Resume Simulation', subtitle: 'Pause or resume execution', category: 'action', shortcut: 'F7', run: () => this.pauseResume() },
+      { id: 'dbg-continue', title: 'Debugger: Continue Execution', subtitle: 'Resume from paused breakpoint', category: 'action', shortcut: 'F8', run: () => this.debugContinue() },
+      { id: 'dbg-step', title: 'Debugger: Step Over Line', subtitle: 'Execute next line and pause', category: 'action', shortcut: 'F10', run: () => this.debugStepOver() },
+      { id: 'dbg-bp', title: 'Debugger: Toggle Breakpoint on Line', subtitle: 'Toggle breakpoint at current cursor line', category: 'action', shortcut: 'F9', run: () => this.debugToggleBreakpoint() },
       { id: 'stop', title: 'Stop Simulation', subtitle: 'Halt running microcontroller and reset state', category: 'action', run: () => this.stop() },
       { id: 'compile', title: 'Compile / Verify Sketch', subtitle: 'Verify syntax and check compile errors', category: 'action', shortcut: 'Ctrl+R', run: () => this.compile() },
       { id: 'format', title: 'Format Code', subtitle: 'Reformat sketch with standard indentation', category: 'action', shortcut: 'Alt+Shift+F', run: () => window.EditorManager?.formatCode?.() },
@@ -5868,12 +6546,18 @@ _newProject() {
       { id: 'fit-view', title: 'Fit Circuit to View', subtitle: 'Reset zoom and center circuit', category: 'action', shortcut: 'F', run: () => this.canvas?.fitView?.() },
       { id: 'toggle-minimap', title: 'Toggle Canvas Mini-Map Navigator', subtitle: 'Show or hide circuit overview thumbnail', category: 'action', shortcut: 'M', run: () => this.canvas?.toggleMinimap?.() },
       { id: 'toggle-current-flow', title: 'Toggle Animated Current / Signal Flow', subtitle: 'Show or hide live flowing signal animation on wires', category: 'action', shortcut: 'Alt+C', run: () => this.canvas?.toggleCurrentAnimation?.() },
+      { id: 'toggle-heatmap', title: 'Toggle Live Current & Power Heatmap', subtitle: 'Visualize live wire current (mA) and component power (mW)', category: 'action', shortcut: 'Alt+H', run: () => this.canvas?.toggleHeatmap?.() },
+      { id: 'erc-check', title: 'Run Electrical Rule Check (ERC)', subtitle: 'Audit circuit for shorts, missing resistors, polarity & ground issues', category: 'action', shortcut: 'Alt+E', run: () => this.openERCCheck() },
       { id: 'toggle-mesh-topology', title: 'Toggle Wireless & Mesh Network Topology Overlay', subtitle: 'Show or hide RF signal coverage and mesh links on canvas', category: 'action', shortcut: 'Alt+N', run: () => this.canvas?.toggleNetworkTopology?.() },
       { id: 'clear-canvas', title: 'Clear Circuit Canvas', subtitle: 'Remove all components and wires', category: 'action', run: () => this.clearCanvas() },
       { id: 'export-png', title: 'Export Circuit as PNG', subtitle: 'Download high-res schematic image', category: 'action', run: () => this.exportImage() },
       { id: 'save-project', title: 'Save Project', subtitle: 'Save sketch and circuit to local library', category: 'action', shortcut: 'Ctrl+S', run: () => this.saveProject() },
       { id: 'download-json', title: 'Download Project (JSON)', subtitle: 'Export project file to computer', category: 'action', shortcut: 'Ctrl+Shift+S', run: () => this.downloadProject() },
       { id: 'download-zip', title: 'Download Project as ZIP', subtitle: 'Package source, circuit, and libraries', category: 'action', run: () => this.downloadProjectZip() },
+      { id: 'export-arduino-ide', title: 'Export: Arduino IDE & PlatformIO Package (.zip)', subtitle: 'Export .ino sketch folder, platformio.ini, BOM & pin wiring guide', category: 'action', run: () => this.openHardwareBridgeModal() },
+      { id: 'hw-webserial-connect', title: 'Hardware: Connect / Disconnect Board via WebSerial', subtitle: 'Bridge live USB serial and pin sync to a physical Arduino/ESP32', category: 'action', run: () => this.toggleWebSerialConnect() },
+      { id: 'subckt-create', title: 'Subcircuit: Create Black-Box Module from Selection', subtitle: 'Package selected components into a reusable custom IC module', category: 'action', run: () => this.openCreateSubcircuitModal() },
+      { id: 'subckt-explode', title: 'Subcircuit: Unpack / Explode Selected Module', subtitle: 'Expand a placed Black-Box module back into discrete components', category: 'action', run: () => { if (this.canvas?.selected) this.canvas.explodeSubcircuit(this.canvas.selected.id); } },
       { id: 'examples', title: 'Browse Example Projects', subtitle: 'Open library of built-in sample sketches', category: 'action', run: () => this._showModal('modal-examples') },
       { id: 'shortcuts', title: 'Show Keyboard Shortcuts', subtitle: 'Quick reference guide', category: 'action', run: () => this._showModal('modal-shortcuts') },
       { id: 'ai-assistant', title: 'Open AI Assistant', subtitle: 'Free AI Copilot for Arduino code & circuit help', category: 'action', shortcut: 'Ctrl+I', run: () => window.AIManager?.open() },
@@ -5906,6 +6590,7 @@ _newProject() {
       { id: 'board-esp32', title: 'Target: ESP32 DevKit V1', subtitle: 'Dual-core Xtensa LX6 with WiFi & Bluetooth', category: 'board', run: () => this._setBoard('esp32_devkit_v1') },
       { id: 'board-esp32-s3', title: 'Target: ESP32-S3 DevKitC', subtitle: 'Dual-core Xtensa LX7, 8MB PSRAM, USB-OTG, WiFi & BLE 5', category: 'board', run: () => this._setBoard('esp32_s3') },
       { id: 'board-esp32-c3', title: 'Target: ESP32-C3 SuperMini', subtitle: 'Single-core RISC-V 160MHz with WiFi & BLE 5', category: 'board', run: () => this._setBoard('esp32_c3') },
+      { id: 'board-esp32-cam', title: 'Target: ESP32-CAM (AI-Thinker)', subtitle: 'OV2640 camera, 4MB PSRAM, MicroSD, Flash LED & WiFi', category: 'board', run: () => this._setBoard('esp32_cam') },
       { id: 'board-nano', title: 'Target: Arduino Nano', subtitle: 'ATmega328P compact board', category: 'board', run: () => this._setBoard('arduino_nano') },
       { id: 'board-teensy', title: 'Target: Teensy 4.1', subtitle: 'ARM Cortex-M7 at 600MHz (NXP i.MX RT1062)', category: 'board', run: () => this._setBoard('teensy41') },
       { id: 'board-pico', title: 'Target: Raspberry Pi Pico 2 W', subtitle: 'RP2350 dual Arm Cortex-M33 with Wi-Fi', category: 'board', run: () => this._setBoard('pico2w') },
@@ -5950,6 +6635,10 @@ _newProject() {
       }},
       { id: 'inst-packets', title: 'Open Network & Packet Monitor', subtitle: 'UART, ESP-NOW, LoRa, Zigbee live packet sniffer', category: 'instrument', run: () => {
         const tab = document.getElementById('tab-packets');
+        if (tab) this._switchBottomTab(tab);
+      }},
+      { id: 'inst-debugger', title: 'Open Interactive Debugger', subtitle: 'Breakpoints, step-over, live variables & watch expressions', category: 'instrument', run: () => {
+        const tab = document.getElementById('tab-debugger');
         if (tab) this._switchBottomTab(tab);
       }},
       { id: 'export-la-vcd', title: 'Export Logic Analyzer (VCD)', subtitle: 'Value Change Dump for PulseView / GTKWave', category: 'instrument', run: () => this.la?.exportVCD() },
@@ -6091,6 +6780,315 @@ _newProject() {
     } catch (err) {
       console.error('[ArduSim] Command palette execute error:', err);
       this.showToast?.(`Error running command: ${err.message || err}`, 'error');
+    }
+  }
+
+  /* ---------------------- ELECTRICAL RULE CHECK (ERC) ---------------------- */
+  runPreRunERC(code = '') {
+    if (!this.canvas || typeof this.canvas.runERC !== 'function') return null;
+    const sketchCode = code || this.editor?.getValue?.() || '';
+    const report = this.canvas.runERC(sketchCode);
+    this._updateERCBadge(report);
+    return report;
+  }
+
+  openERCCheck(isPreRun = false) {
+    let code = '';
+    try { code = this._getExecutionCode?.() || this.editor?.getValue?.() || ''; } catch { code = this.editor?.getValue?.() || ''; }
+    const report = this.runPreRunERC(code);
+    if (!report) return null;
+    this._renderERCModal(report, isPreRun);
+    if (document.getElementById('modal-erc')) {
+      this._showModal('modal-erc');
+    } else if (report.issues.length === 0) {
+      this.showToast?.('ERC passed with 0 errors and 0 warnings', 'success');
+    }
+    return report;
+  }
+
+  _updateERCBadge(report) {
+    const badge = document.getElementById('erc-badge');
+    if (!badge || !report) return;
+    badge.classList.remove('hidden', 'err', 'warn', 'ok');
+    if (report.errorCount > 0) {
+      badge.textContent = String(report.errorCount);
+      badge.classList.add('err');
+    } else if (report.warningCount > 0) {
+      badge.textContent = String(report.warningCount);
+      badge.classList.add('warn');
+    } else {
+      badge.textContent = '✓';
+      badge.classList.add('ok');
+    }
+  }
+
+  _renderERCModal(report, isPreRun = false) {
+    this._ercPendingRun = !!isPreRun;
+    const summaryEl = document.getElementById('erc-summary');
+    const listEl = document.getElementById('erc-list');
+    const runAnywayBtn = document.getElementById('btn-erc-run-anyway');
+    const esc = (s) => String(s || '').replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+
+    if (runAnywayBtn) {
+      runAnywayBtn.classList.toggle('hidden', !(isPreRun && report.errorCount > 0));
+    }
+
+    if (summaryEl) {
+      if (report.issues.length === 0) {
+        summaryEl.innerHTML = `<span class="erc-sev-badge info" style="background:rgba(34,197,94,0.2);color:#86efac;">PASS</span> <strong>All electrical rule checks passed!</strong> <span>0 errors · 0 warnings</span>`;
+      } else {
+        summaryEl.innerHTML = `${isPreRun ? '<strong>Pre-Run Check:</strong> ' : ''}<span class="erc-sev-badge error">${report.errorCount} Error(s)</span> <span class="erc-sev-badge warning">${report.warningCount} Warning(s)</span>`;
+      }
+    }
+
+    if (listEl) {
+      if (report.issues.length === 0) {
+        listEl.innerHTML = `<div class="erc-item"><div class="erc-item-msg" style="margin:0;">No short circuits, voltage contentions, polarity faults, floating grounds, or unprotected LEDs were detected.</div></div>`;
+      } else {
+        listEl.innerHTML = report.issues.map((issue, idx) => `
+          <div class="erc-item ${esc(issue.severity)}" data-erc-idx="${idx}">
+            <div class="erc-item-head">
+              <span class="erc-sev-badge ${esc(issue.severity)}">${esc(issue.severity)}</span>
+              <span class="erc-item-title">${esc(issue.title)}</span>
+            </div>
+            <div class="erc-item-msg">${esc(issue.message)}</div>
+            ${issue.fix ? `<div class="erc-fix-tip">Fix: ${esc(issue.fix)}</div>` : ''}
+            <div class="erc-actions-row">
+              <button type="button" class="erc-mini-btn" data-erc-locate="${idx}">Locate on Canvas</button>
+              <button type="button" class="erc-mini-btn" data-erc-ai="${idx}">Ask AI</button>
+            </div>
+          </div>
+        `).join('');
+
+        listEl.querySelectorAll('[data-erc-locate]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-erc-locate'));
+            const iss = report.issues[idx];
+            if (iss) {
+              this.canvas?.focusERCItem?.(iss);
+              this._closeModal();
+            }
+          });
+        });
+
+        listEl.querySelectorAll('[data-erc-ai]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-erc-ai'));
+            const iss = report.issues[idx];
+            if (iss && window.AIManager) {
+              this._closeModal();
+              window.AIManager.open();
+              const input = document.getElementById('ai-input');
+              if (input) {
+                input.value = `Fix this ERC ${iss.severity}: ${iss.title} — ${iss.message}`;
+                input.focus();
+              }
+            }
+          });
+        });
+      }
+    }
+  }
+
+  /* ---------------------- HARDWARE BRIDGE & IDE EXPORT ---------------------- */
+  openHardwareBridgeModal() {
+    this._refreshHardwareBridgeUI();
+    if (document.getElementById('modal-hardware-bridge')) {
+      this._showModal('modal-hardware-bridge');
+    }
+  }
+
+  async toggleWebSerialConnect() {
+    const bridge = window.HardwareBridge;
+    if (!bridge) return;
+    if (bridge.isConnected) {
+      await bridge.disconnect();
+      this.serial?.log('[USB WebSerial] Disconnected from hardware board.', 'system');
+      this.showToast?.('USB hardware disconnected', 'info');
+      this._refreshHardwareBridgeUI();
+      return;
+    }
+    if (!window.HardwareBridgeClass?.isSupported()) {
+      this.showToast?.('WebSerial requires Chrome, Edge, or Opera on HTTPS / localhost.', 'warning');
+      this.openHardwareBridgeModal();
+      return;
+    }
+    try {
+      const baudEl = document.getElementById('serial-baud');
+      const baudRate = Number(baudEl?.value) || 115200;
+      await bridge.connect({ baudRate });
+      this.serial?.log(`[USB WebSerial] Connected at ${baudRate} baud (${bridge.mode} mode).`, 'success');
+      this.showToast?.(`Connected to USB hardware (${baudRate} baud)`, 'success');
+    } catch (err) {
+      if (err?.name !== 'NotFoundError') {
+        this.showToast?.(`WebSerial error: ${err?.message || err}`, 'error');
+      }
+    }
+    this._refreshHardwareBridgeUI();
+  }
+
+  async resetWebSerialBoard() {
+    const bridge = window.HardwareBridge;
+    if (!bridge || !bridge.isConnected) return;
+    const ok = await bridge.resetBoard();
+    if (ok) {
+      this.serial?.log('[USB WebSerial] Sent hardware reset pulse (DTR).', 'system');
+      this.showToast?.('Sent board reset pulse', 'info');
+    }
+  }
+
+  loadCompanionBridgeSketch() {
+    const sketch = window.HardwareBridgeClass?.getCompanionSketch?.();
+    if (!sketch) return;
+    const files = this.editor?.getAllFiles?.() || {};
+    const targetName = Object.keys(files).find(n => n.endsWith('.ino')) || 'sketch.ino';
+    if (this.editor?.loadFiles) {
+      this.editor.loadFiles({ ...files, [targetName]: sketch });
+    }
+    this._closeModal?.();
+    this.showToast?.('Companion WebSerial Bridge sketch loaded into editor', 'success');
+  }
+
+  downloadArduinoIdePackage() {
+    const files = this.editor?.getAllFiles?.() || { [this._getDefaultSketchName()]: '' };
+    const board2Code = this._getBoard2Code();
+    const circuitData = this._getProjectCircuit();
+    const opts = {
+      board2Code,
+      boardType: this._getActiveBoardType?.(),
+      includePlatformIO: document.getElementById('hw-pkg-pio')?.checked ?? true,
+      includeReadme: document.getElementById('hw-pkg-readme')?.checked ?? true,
+      includeBomCsv: document.getElementById('hw-pkg-csv')?.checked ?? true,
+    };
+    return window.StorageManager?.downloadArduinoIdePackage?.(files, circuitData, this._projectName, opts);
+  }
+
+  _refreshHardwareBridgeUI() {
+    const bridge = window.HardwareBridge;
+    const status = bridge?.getStatus?.() || { supported: false, isConnected: false, rxBytes: 0, txBytes: 0, mode: 'serial', baudRate: 115200 };
+
+    const toolbarBtn = document.getElementById('btn-hw-connect');
+    if (toolbarBtn) {
+      toolbarBtn.classList.toggle('connected', !!status.isConnected);
+      toolbarBtn.textContent = status.isConnected ? 'USB Connected' : 'Connect USB';
+    }
+    const modalConnBtn = document.getElementById('btn-modal-hw-connect');
+    if (modalConnBtn) {
+      modalConnBtn.textContent = status.isConnected ? 'Disconnect USB Board' : 'Connect USB Board';
+      modalConnBtn.disabled = !status.supported && !status.isConnected;
+    }
+    const resetBtn = document.getElementById('btn-modal-hw-reset');
+    if (resetBtn) resetBtn.disabled = !status.isConnected;
+    const flashBtn = document.getElementById('btn-modal-hw-flash-hex');
+    if (flashBtn) flashBtn.disabled = !status.isConnected;
+
+    const statusEl = document.getElementById('hw-status-text');
+    if (statusEl) {
+      statusEl.textContent = status.isConnected ? `Connected (${status.baudRate} baud)` : (status.supported ? 'Disconnected' : 'Unsupported Browser');
+    }
+    const bytesEl = document.getElementById('hw-bytes-text');
+    if (bytesEl) bytesEl.textContent = `${status.rxBytes} B / ${status.txBytes} B`;
+
+    const modeEl = document.getElementById('hw-bridge-mode');
+    if (modeEl && modeEl.value !== status.mode) modeEl.value = status.mode;
+
+    const pkgPreview = document.getElementById('hw-pkg-preview');
+    if (pkgPreview && window.StorageManager?.buildArduinoIdePackage) {
+      const files = this.editor?.getAllFiles?.() || { [this._getDefaultSketchName()]: '' };
+      const circuitData = this._getProjectCircuit();
+      const pkg = window.StorageManager.buildArduinoIdePackage(files, circuitData, this._projectName, {
+        board2Code: this._getBoard2Code(),
+        boardType: this._getActiveBoardType?.(),
+      });
+      const libsText = pkg.libraries.length ? pkg.libraries.map(l => l.libManager).join(', ') : 'Core Arduino only';
+      pkgPreview.innerHTML = `<div><strong>Folder:</strong> <code>${pkg.folderName}/</code> &nbsp; <strong>Board:</strong> ${pkg.boardSpec.name} (<code>${pkg.boardSpec.fqbn}</code>)</div><div><strong>Libraries:</strong> ${libsText}</div><div><strong>Hardware:</strong> ${pkg.bomCount} unique BOM line(s) · ${pkg.wireCount} wire connection(s) · Serial ${pkg.baudRate} baud</div>`;
+    }
+  }
+
+  /* ---------------------- CUSTOM SUBCIRCUITS / BLACK-BOX MODULES ---------------------- */
+  openCreateSubcircuitModal() {
+    const mgr = window.SubcircuitManager;
+    if (!mgr || !this.canvas) return;
+
+    const selected = this.canvas.components.filter(c => c.selected);
+    if (selected.length === 0 && this.canvas.selected) {
+      this.canvas.selected.selected = true;
+    }
+
+    const analysis = mgr.analyzeSelection(this.canvas.components, this.canvas.wires);
+    if (!analysis || analysis.components.length === 0) {
+      this.showToast?.('Select components first (Shift+Click or Shift+Drag on canvas) to pack into a subcircuit', 'info');
+      return;
+    }
+
+    this._pendingSubcircuitAnalysis = analysis;
+    const nameInput = document.getElementById('subckt-name');
+    const colorInput = document.getElementById('subckt-color');
+    const summaryEl = document.getElementById('subckt-summary');
+    const portsList = document.getElementById('subckt-ports-list');
+
+    if (nameInput) nameInput.value = `Custom Module ${mgr.list().length + 1}`;
+    if (colorInput) colorInput.value = '#0f766e';
+    if (summaryEl) {
+      summaryEl.innerHTML = `<strong>Selected:</strong> ${analysis.components.length} component(s), ${analysis.wires.length} internal wire(s), ${analysis.boundaryWires.length} boundary connection(s)`;
+    }
+
+    if (portsList) {
+      const esc = (s) => String(s || '').replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+      if (analysis.candidatePorts.length === 0) {
+        portsList.innerHTML = `<div class="hw-muted" style="margin:0;">No unconnected or boundary pins detected inside selection.</div>`;
+      } else {
+        portsList.innerHTML = analysis.candidatePorts.map((p, idx) => `
+          <div class="subckt-port-row" data-port-idx="${idx}">
+            <input type="checkbox" class="subckt-port-check" ${p.selected ? 'checked' : ''} />
+            <input type="text" class="subckt-port-label" value="${esc(p.label)}" title="Exposed black-box pin label" />
+            <select class="serial-select subckt-port-side">
+              <option value="auto">Auto Side</option>
+              <option value="left">Left Pin</option>
+              <option value="right">Right Pin</option>
+            </select>
+            <span class="subckt-port-origin">${esc(p.compLabel)} : ${esc(p.pinLabel)}${p.isBoundary ? ' (wired)' : ''}</span>
+          </div>
+        `).join('');
+      }
+    }
+
+    if (document.getElementById('modal-subcircuit')) {
+      this._showModal('modal-subcircuit');
+    }
+  }
+
+  _confirmCreateSubcircuit() {
+    const analysis = this._pendingSubcircuitAnalysis;
+    if (!analysis || !this.canvas) return;
+    const name = document.getElementById('subckt-name')?.value?.trim() || 'Custom Module';
+    const color = document.getElementById('subckt-color')?.value || '#0f766e';
+    const portsList = document.getElementById('subckt-ports-list');
+    const selectedPorts = [];
+
+    if (portsList) {
+      portsList.querySelectorAll('.subckt-port-row').forEach(row => {
+        const checked = row.querySelector('.subckt-port-check')?.checked;
+        if (!checked) return;
+        const idx = Number(row.getAttribute('data-port-idx'));
+        const orig = analysis.candidatePorts[idx];
+        if (!orig) return;
+        const customLabel = row.querySelector('.subckt-port-label')?.value?.trim() || orig.label;
+        const side = row.querySelector('.subckt-port-side')?.value || 'auto';
+        selectedPorts.push({
+          ...orig,
+          label: customLabel,
+          id: customLabel,
+          side: side === 'auto' ? undefined : side,
+        });
+      });
+    }
+
+    const res = this.canvas.packSelectionAsSubcircuit({ name, color, selectedPorts });
+    this._pendingSubcircuitAnalysis = null;
+    this._closeModal();
+    if (res?.modDef) {
+      this.showToast?.(`Created reusable subcircuit "${res.modDef.name}" — saved in Custom Modules!`, 'success');
     }
   }
 }

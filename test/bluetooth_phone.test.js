@@ -302,4 +302,61 @@ describe('Virtual Smartphone Bluetooth Controller', () => {
     controller.sendData('OFF');
     expect(mockSim._softSerial._ss_10_11.buf.join('')).toBe('OFF');
   });
+
+  it('supports opening two independent Bluetooth Virtual Phones simultaneously on the same canvas', () => {
+    const mockSim2 = {
+      isRunning: true,
+      serialInputBuffer: [],
+      pinStates: {},
+      sendSerialInput(text) {
+        for (const ch of text) this.serialInputBuffer.push(ch);
+      },
+      setPinState(pinKey, val) {
+        this.pinStates[pinKey] = val;
+      },
+    };
+
+    const bt2 = {
+      id: 'bt2',
+      type: 'hc05',
+      props: { label: 'HC-05 B', connected: false, onPayload: 'ON2', offPayload: 'OFF2' },
+      runtimeState: { connected: false },
+    };
+
+    global.window.CircuitCanvas.components.push(bt2);
+    global.window.CircuitCanvas._getSimForInst = (inst) => (inst.id === 'bt2' ? mockSim2 : mockSim);
+
+    const p1 = controller.open(mockComp);
+    const p2 = controller.open(bt2);
+
+    expect(p1).not.toBe(p2);
+    expect(p1.isOpen).toBe(true);
+    expect(p2.isOpen).toBe(true);
+    expect(controller.getAllInstances().length).toBe(2);
+    expect(p1.wrapperEl.id).toBe('bt-phone-wrapper');
+    expect(p2.wrapperEl.id).toBe('bt-phone-wrapper-1');
+
+    // Sending from Phone 2 routes strictly to Board 2 simulator
+    p2.sendData('ON2');
+    expect(mockSim2.serialInputBuffer.join('')).toBe('ON2');
+    expect(mockSim.serialInputBuffer.length).toBe(0);
+
+    // Serial RX from Board 1 vs Board 2 updates only the matching connected phone
+    p1.toggleConnect(mockComp);
+    p1.ledState = false;
+    p2.ledState = false;
+    controller.dispatchSerialData('LED ON', mockSim2);
+    expect(p2.ledState).toBe(true);
+    expect(p1.ledState).toBe(false);
+
+    // Minimizing and closing all
+    p2.minimize();
+    expect(p2.isMinimized).toBe(true);
+    expect(p1.isOpen).toBe(true);
+
+    controller.closeAll();
+    expect(p1.isOpen).toBe(false);
+    expect(p2.isOpen).toBe(false);
+    expect(p2.isMinimized).toBe(false);
+  });
 });

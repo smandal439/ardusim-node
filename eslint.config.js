@@ -5,6 +5,8 @@ const globals = require('globals');
 const projectGlobals = {
   roundRect: 'readonly',
   drawSelectionRect: 'readonly',
+  drawTftFramebuffer: 'readonly',
+  drawOledFramebuffer: 'readonly',
   Component: 'readonly',
   COMPONENT_DEFS: 'readonly',
   COMPONENT_CLASSES: 'readonly',

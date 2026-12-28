@@ -395,4 +395,191 @@ describe('GSM / 4G LTE / 5G NR Modules Simulation', () => {
     expect(typeof controller.makeCall).toBe('function');
     expect(typeof controller.hangup).toBe('function');
   });
+
+  it('supports two concurrent GSM Virtual Phones on the same canvas with live SMS and voice routing', () => {
+    const gsm1 = {
+      id: 'gsm1',
+      type: 'gsm_module_2g',
+      name: 'SIM800L #1',
+      props: { simNumber: '+1111111111', operator: 'CarrierA', signalStrength: 24 },
+      runtimeState: { simNumber: '+1111111111', operator: 'CarrierA', signalStrength: 24 },
+    };
+    const gsm2 = {
+      id: 'gsm2',
+      type: 'gsm_module_4g',
+      name: 'SIM7600 #2',
+      props: { simNumber: '+2222222222', operator: 'CarrierB', signalStrength: 28 },
+      runtimeState: { simNumber: '+2222222222', operator: 'CarrierB', signalStrength: 28 },
+    };
+
+    global.window.CircuitCanvas = {
+      components: [gsm1, gsm2],
+      wires: [],
+    };
+
+    new Function('window', readSrc('js/gsm-controller.js'))(global.window);
+    const hub = global.window.GSMPhoneModal;
+
+    const p1 = hub.open(gsm1);
+    const p2 = hub.open(gsm2);
+
+    expect(p1).not.toBe(p2);
+    expect(p1.isOpen).toBe(true);
+    expect(p2.isOpen).toBe(true);
+    expect(hub.getAllInstances().length).toBe(2);
+    expect(p1.wrapperEl.id).toBe('gsm-phone-wrapper');
+    expect(p2.wrapperEl.id).toBe('gsm-phone-wrapper-1');
+
+    // Focusing an already-open module returns the same controller instance
+    expect(hub.open(gsm1)).toBe(p1);
+
+    // Cross-phone SMS delivery between Phone 1 and Phone 2
+    const rxSms = [];
+    const origIncoming = p2.onIncomingSMS.bind(p2);
+    p2.onIncomingSMS = (entry) => {
+      rxSms.push(entry);
+      origIncoming(entry);
+    };
+
+    p1.sendSMS('+2222222222', 'Hello Phone 2!');
+    expect(rxSms.length).toBe(1);
+    expect(rxSms[0].from).toBe('+1111111111');
+    expect(rxSms[0].text).toBe('Hello Phone 2!');
+
+    // Cross-phone Voice Call: Phone 1 dials Phone 2, Phone 2 rings and answers, then hangs up
+    p1.makeCall('+2222222222');
+    expect(p2.callState).toBe('ringing');
+    p2.answerCall();
+    expect(p2.callState).toBe('active');
+    p1.hangup();
+    expect(p1.callState).toBe('idle');
+    expect(p2.callState).toBe('idle');
+
+    hub.closeAll();
+    expect(p1.isOpen).toBe(false);
+    expect(p2.isOpen).toBe(false);
+  });
+
+  it('auto-assigns distinct SIM numbers and delivers UI SMS from Phone 1 to Phone 2', () => {
+    const g1 = {
+      id: 'gsm_a',
+      type: 'gsm_module_2g',
+      name: 'SIM800L A',
+      props: { simNumber: '+1234567890' },
+      runtimeState: {},
+      _state: {},
+    };
+    const g2 = {
+      id: 'gsm_b',
+      type: 'gsm_module_2g',
+      name: 'SIM800L B',
+      props: { simNumber: '+1234567890' }, // both start with identical default SIM number
+      runtimeState: {},
+      _state: {},
+    };
+
+    // Build minimal queryable DOM elements so UI fields (To, Body, Send btn, SMS list) work end-to-end
+    const elementsById = {};
+    const makeDomNode = (tag = 'div') => {
+      const clsSet = new Set();
+      const listeners = {};
+      const node = {
+        tagName: tag.toUpperCase(),
+        id: '',
+        value: '',
+        checked: false,
+        textContent: '',
+        placeholder: '',
+        innerHTML: '',
+        style: {},
+        dataset: {},
+        attributes: {},
+        children: [],
+        scrollHeight: 100,
+        scrollTop: 0,
+        classList: {
+          add: (...c) => c.forEach((x) => clsSet.add(x)),
+          remove: (...c) => c.forEach((x) => clsSet.delete(x)),
+          toggle: (c, f) => (f === undefined ? (clsSet.has(c) ? clsSet.delete(c) : clsSet.add(c)) : (f ? clsSet.add(c) : clsSet.delete(c))),
+          contains: (c) => clsSet.has(c),
+        },
+        appendChild: (ch) => { node.children.push(ch); return ch; },
+        addEventListener: (ev, fn) => { (listeners[ev] ||= []).push(fn); },
+        click: () => { (listeners.click || []).forEach((fn) => fn({ target: node, currentTarget: node })); },
+        setAttribute: (k, v) => {
+          node.attributes[k] = v;
+          if (k === 'data-gid') node._gid = v;
+        },
+        getAttribute: (k) => node.attributes[k],
+        querySelector: (sel) => {
+          if (sel.startsWith('[data-gid="')) {
+            const gid = sel.slice(11, -2);
+            return node._slots?.[gid] || null;
+          }
+          if (sel === '.gsm-sms-empty') return null;
+          return null;
+        },
+        querySelectorAll: () => [],
+      };
+      return node;
+    };
+
+    global.document.createElement = (tag) => {
+      const el = makeDomNode(tag);
+      // When phone wrapper is created, populate tracked _slots for data-gid elements
+      Object.defineProperty(el, 'innerHTML', {
+        get: () => el._html || '',
+        set: (val) => {
+          el._html = val;
+          el._slots = el._slots || {};
+          const re = /data-gid="([^"]+)"/g;
+          let m;
+          while ((m = re.exec(val)) !== null) {
+            const gid = m[1];
+            const child = makeDomNode('div');
+            child.attributes['data-gid'] = gid;
+            el._slots[gid] = child;
+          }
+        },
+      });
+      return el;
+    };
+    global.document.body = {
+      appendChild: (el) => { if (el.id) elementsById[el.id] = el; },
+    };
+    global.document.getElementById = (id) => elementsById[id] || null;
+
+    global.window.CircuitCanvas = { components: [g1, g2], wires: [] };
+
+    new Function('window', readSrc('js/gsm-controller.js'))(global.window);
+    const hub = global.window.GSMPhoneModal;
+
+    const p1 = hub.open(g1);
+    const p2 = hub.open(g2);
+
+    // Distinct SIM numbers assigned automatically
+    expect(g1.props.simNumber).toBe('+1234567890');
+    expect(g2.props.simNumber).toBe('+1234567891');
+
+    // Phone 1 To: input auto-populated with Phone 2's number
+    expect(p1._q('gsm-sms-to').value).toBe('+1234567891');
+
+    // Type message and click Send SMS via Phone 1 UI (while simulation is stopped)
+    p1._q('gsm-sms-body').value = 'UI Hello 1->2';
+    p1._q('gsm-btn-send-sms').click();
+    expect(p2._q('gsm-sms-list').children.length).toBe(1);
+    expect(p2._q('gsm-sms-list').children[0].innerHTML).toContain('UI Hello 1-&gt;2');
+
+    // Also verify when both modules are active on _gsmBus (simulation running)
+    const def = COMPONENT_DEFS.gsm_module_2g;
+    const activeSim = { isRunning: true, simTime: 1000, setPinState: () => {}, sendSerialInput: () => {} };
+    def.step(g1, activeSim);
+    def.step(g2, activeSim);
+
+    p1._q('gsm-sms-body').value = 'Live Bus Hello';
+    p1._q('gsm-btn-send-sms').click();
+    expect(p2._q('gsm-sms-list').children.length).toBe(2);
+    expect(p2._q('gsm-sms-list').children[1].innerHTML).toContain('Live Bus Hello');
+    expect(g2._state.smsInbox.length).toBe(2);
+  });
 });

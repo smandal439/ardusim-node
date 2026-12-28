@@ -17,10 +17,14 @@ class WebBrowser {
     this.clearBtn   = document.getElementById('btn-webbrowser-clear');
     this._lastContent = '';
     this._lastUrl = '';
+    this._activeBoardIndex = 0;
     this._autoRefresh = false;
     this._autoTimer = null;
     this._metaRefreshTimer = null;
     this._activeSockets = new Set();
+    this._streamTimers = new Set();
+    this._imgObserver = null;
+    this._blobUrls = new Set();
 
     this._bind();
   }
@@ -44,24 +48,52 @@ class WebBrowser {
     if (!rawUrl) return;
     var path = rawUrl.trim();
     var targetBoardIndex = null;
+    if (typeof window !== 'undefined' && window.NetworkTopology && typeof window.NetworkTopology.resolveLocalHttpUrl === 'function') {
+      var localTarget = window.NetworkTopology.resolveLocalHttpUrl(path.startsWith('http') ? path : ('http://' + path));
+      if (localTarget) {
+        var srvResp = window.NetworkTopology.sendHttpRequest({
+          host: localTarget.host,
+          port: localTarget.port,
+          path: localTarget.path,
+          method: 'GET',
+        });
+        if (srvResp && srvResp.ok && typeof this.showPage === 'function') {
+          this.showPage({
+            code: srvResp.code,
+            type: srvResp.type,
+            content: srvResp.content,
+            url: 'http://' + localTarget.host + ':' + localTarget.port + localTarget.path,
+          });
+          return;
+        }
+      }
+    }
     try {
       if (path.startsWith('http://') || path.startsWith('https://')) {
         var u = new URL(path);
         var host = (u.hostname || '').toLowerCase();
+        var port = Number(u.port) || 80;
         if (host.endsWith('.local') && typeof window !== 'undefined' && window._mdnsRegistry) {
           var mdns = window._mdnsRegistry.get(host.replace(/\.local$/, ''));
           if (mdns) targetBoardIndex = mdns.boardIndex;
+        }
+        if (targetBoardIndex === null && typeof window !== 'undefined' && window._wifiBus && window._wifiBus.servers) {
+          var wSrv = window._wifiBus.servers[host + ':' + port];
+          if (wSrv && wSrv._sim) targetBoardIndex = wSrv._sim.boardIndex || 0;
         }
         path = u.pathname + (u.search || '');
       }
     } catch (_) {}
     if (!path.startsWith('/')) path = '/' + path;
+    if (targetBoardIndex !== null) this._activeBoardIndex = targetBoardIndex;
     var sim = (window.parent && window.parent.ArduinoSim) || window.ArduinoSim || (window.App && window.App.sim);
-    if (targetBoardIndex === 1 && window.App && window.App.sim2) {
+    if (this._activeBoardIndex === 1 && window.App && window.App.sim2) {
       sim = window.App.sim2;
     }
     if (sim && sim._web && typeof sim._web._triggerRoute === 'function') {
       sim._web._triggerRoute(path);
+    } else if (sim && typeof sim._emitWebNavigate === 'function') {
+      sim._emitWebNavigate(path);
     }
   }
 
@@ -78,8 +110,11 @@ class WebBrowser {
     if (this._autoRefresh) {
       this._autoTimer = setInterval(() => {
         var sim = (window.parent && window.parent.ArduinoSim) || window.ArduinoSim || (window.App && window.App.sim);
+        if (this._activeBoardIndex === 1 && window.App && window.App.sim2) sim = window.App.sim2;
         if (sim && sim._web && typeof sim._web._triggerRoute === 'function') {
           sim._web._triggerRoute(this._lastUrl || '/');
+        } else if (sim && (sim._wifiNet || sim._ethernet) && typeof sim._emitWebNavigate === 'function') {
+          sim._emitWebNavigate(this._lastUrl || '/');
         }
       }, 1000);
     }
@@ -98,6 +133,18 @@ class WebBrowser {
     if (this._autoTimer) {
       clearInterval(this._autoTimer);
       this._autoTimer = null;
+    }
+    if (this._streamTimers) {
+      this._streamTimers.forEach(function(t) { clearInterval(t); });
+      this._streamTimers.clear();
+    }
+    if (this._imgObserver) {
+      try { this._imgObserver.disconnect(); } catch (_) {}
+      this._imgObserver = null;
+    }
+    if (this._blobUrls) {
+      this._blobUrls.forEach(function(u) { try { URL.revokeObjectURL(u); } catch (_) {} });
+      this._blobUrls.clear();
     }
     this._autoRefresh = false;
     if (this.autoBtn) {
@@ -133,23 +180,75 @@ class WebBrowser {
     this._activeSockets.clear();
   }
 
-  render(resp) {
-    if (!resp || !resp.content) return;
-    this._closeActiveSockets();
+  _respToImgSrc(resp) {
+    if (!resp) return '';
+    if (resp.dataUrl) return resp.dataUrl;
+    if (resp.bytes instanceof Uint8Array && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      var u = URL.createObjectURL(new Blob([resp.bytes], { type: resp.type || 'image/jpeg' }));
+      if (this._blobUrls) this._blobUrls.add(u);
+      return u;
+    }
+    return '';
+  }
 
-    this._lastContent = resp.content;
+  _buildMediaViewerHtml(resp) {
+    var src = this._respToImgSrc(resp);
+    var isStream = (resp.url && resp.url.indexOf('stream') !== -1) || (resp.type && resp.type.indexOf('multipart') !== -1);
+    var sizeText = resp.bytes ? (resp.bytes.length + ' bytes') : '';
+    var title = isStream ? 'ESP32-CAM Live Stream' : 'ESP32-CAM Snapshot';
+    var imgAttr = isStream ? ('src="' + (resp.url || '/stream') + '" data-stream="1"') : ('src="' + src + '"');
+    return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' +
+      'body{margin:0;background:#0b1120;color:#e2e8f0;font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:12px;box-sizing:border-box;}' +
+      '.bar{font-size:12px;color:#94a3b8;margin-bottom:8px;display:flex;gap:10px;align-items:center;}' +
+      '.badge{background:#1e293b;border:1px solid #334155;border-radius:999px;padding:2px 8px;color:#38bdf8;font-weight:600;}' +
+      'img{max-width:100%;max-height:78vh;border-radius:8px;border:1px solid #334155;background:#020617;}' +
+      'a{color:#38bdf8;text-decoration:none;margin-top:8px;font-size:12px;}' +
+      '</style></head><body>' +
+      '<div class="bar"><span class="badge">' + title + '</span><span>' + (resp.url || '') + '</span><span>' + sizeText + '</span></div>' +
+      '<img id="cam-view" ' + imgAttr + ' alt="ESP32-CAM frame"/>' +
+      '<a href="/">← Back to Dashboard</a>' +
+      '</body></html>';
+  }
+
+  render(resp) {
+    if (!resp) return;
+    var isMedia = (resp.type && (resp.type.indexOf('image/') === 0 || resp.type.indexOf('multipart/') === 0));
+    if (!resp.content && !isMedia) return;
+    this._closeActiveSockets();
+    this.stopTimers();
+
+    var htmlContent = isMedia ? this._buildMediaViewerHtml(resp) : resp.content;
+    this._lastContent = htmlContent;
     this._lastUrl = resp.url || '/';
 
     if (this.addrBar) {
-      var ip = '192.168.4.1';
-      try {
-        var canvas = window.CircuitCanvas;
-        if (canvas && Array.isArray(canvas.components)) {
-          var wifi = canvas.components.find(function (c) { return c.type === 'wifi_module'; });
-          if (wifi && wifi.props && wifi.props.ipAddress) ip = wifi.props.ipAddress;
-        }
-      } catch (_) {}
-      this.addrBar.value = 'http://' + ip + this._lastUrl;
+      if (/^https?:\/\//i.test(this._lastUrl)) {
+        this.addrBar.value = this._lastUrl;
+      } else {
+        var ip = '192.168.4.1';
+        try {
+          var activeSim = (this._activeBoardIndex === 1 && window.App && window.App.sim2)
+            ? window.App.sim2
+            : ((window.parent && window.parent.ArduinoSim) || window.ArduinoSim || (window.App && window.App.sim));
+          if (activeSim && activeSim._ethernet && activeSim._ethernet.initialized && activeSim._ethernet.ip) {
+            ip = activeSim._ethernet.ip.toString();
+          } else if (activeSim && activeSim._wifiClientIP) {
+            ip = activeSim._wifiClientIP;
+          } else {
+            var canvas = window.CircuitCanvas;
+            if (canvas && Array.isArray(canvas.components)) {
+              var ethDev = canvas.components.find(function (c) {
+                return c.type === 'w5500_module' || c.type === 'stm32f746_disco' || c.type === 'teensy41';
+              });
+              var wifi = canvas.components.find(function (c) { return c.type === 'wifi_module'; });
+              if (ethDev && ethDev.props && ethDev.props.ipAddress) ip = ethDev.props.ipAddress;
+              else if (wifi && wifi.props && wifi.props.ipAddress) ip = wifi.props.ipAddress;
+            }
+          }
+        } catch (_) {}
+        var cleanUrl = this._lastUrl.charAt(0) === '/' ? this._lastUrl : ('/' + this._lastUrl);
+        this.addrBar.value = 'http://' + ip + cleanUrl;
+      }
     }
 
     if (this.statusEl) {
@@ -163,7 +262,7 @@ class WebBrowser {
         var doc = this.iframe.contentDocument || this.iframe.contentWindow.document;
         doc.open();
         this._installShims(this.iframe.contentWindow);
-        doc.write(resp.content);
+        doc.write(htmlContent);
         doc.close();
         this._injectLinkInterceptor();
       } catch (e) {
@@ -172,7 +271,7 @@ class WebBrowser {
             URL.revokeObjectURL(this.iframe.src);
           }
           var self = this;
-          var blob = new Blob([resp.content], { type: 'text/html' });
+          var blob = new Blob([htmlContent], { type: 'text/html' });
           this.iframe.onload = function() { self._injectLinkInterceptor(); };
           this.iframe.src = URL.createObjectURL(blob);
         } catch (e2) {
@@ -181,7 +280,9 @@ class WebBrowser {
       }
     }
 
-    this._scheduleMetaRefresh(resp.content);
+    if (!isMedia) {
+      this._scheduleMetaRefresh(htmlContent);
+    }
   }
 
   _injectLinkInterceptor() {
@@ -189,7 +290,9 @@ class WebBrowser {
       var doc = this.iframe.contentDocument || this.iframe.contentWindow.document;
       if (!doc) return;
 
+      var browserInst = this;
       var getSim = function() {
+        if (browserInst._activeBoardIndex === 1 && window.App && window.App.sim2) return window.App.sim2;
         return (window.parent && window.parent.ArduinoSim) ||
                window.ArduinoSim ||
                (window.parent && window.parent.App && window.parent.App.sim) ||
@@ -238,8 +341,88 @@ class WebBrowser {
 
       var win = this.iframe.contentWindow;
       this._installShims(win);
+      this._hydrateMediaElements(doc, getSim);
     } catch (e) {
       // cross-origin — ignore
+    }
+  }
+
+  _hydrateMediaElements(doc, getSim) {
+    if (!doc || typeof doc.querySelectorAll !== 'function') return;
+    var self = this;
+
+    function isLocalMediaSrc(src) {
+      if (!src) return false;
+      if (/^(?:data:|blob:|https?:|\/\/)/i.test(src)) return false;
+      return src.charAt(0) === '/';
+    }
+
+    function bindImg(img) {
+      if (!img || img.__ardusimMediaBound) return;
+      var rawSrc = img.getAttribute('src');
+      if (!isLocalMediaSrc(rawSrc)) return;
+      img.__ardusimMediaBound = true;
+      img.setAttribute('data-route-src', rawSrc);
+
+      var sim = getSim();
+      if (!sim || !sim._web || typeof sim._web._triggerRoute !== 'function') return;
+
+      var isStream = img.hasAttribute('data-stream') || /stream/i.test(rawSrc);
+      var inFlight = false;
+
+      function pullFrame() {
+        var curSim = getSim();
+        if (!curSim || !curSim._web || typeof curSim._web._triggerRoute !== 'function') return;
+        if (inFlight) return;
+        inFlight = true;
+        curSim._web._triggerRoute(rawSrc, {
+          raw: true,
+          onResponse: function(resp) {
+            inFlight = false;
+            var url = self._respToImgSrc(resp);
+            if (url) {
+              img.__ardusimApplying = true;
+              img.setAttribute('src', url);
+              img.__ardusimApplying = false;
+            }
+          }
+        });
+      }
+
+      pullFrame();
+      if (isStream) {
+        var timer = setInterval(function() {
+          if (!doc.contains || doc.contains(img)) {
+            pullFrame();
+          } else {
+            clearInterval(timer);
+            self._streamTimers.delete(timer);
+          }
+        }, 125);
+        self._streamTimers.add(timer);
+      }
+    }
+
+    var imgs = doc.querySelectorAll('img');
+    for (var i = 0; i < imgs.length; i++) bindImg(imgs[i]);
+
+    if (typeof MutationObserver === 'function' && doc.body) {
+      if (this._imgObserver) {
+        try { this._imgObserver.disconnect(); } catch (_) {}
+      }
+      this._imgObserver = new MutationObserver(function(mutations) {
+        for (var m = 0; m < mutations.length; m++) {
+          var mut = mutations[m];
+          if (mut.type === 'attributes' && mut.target && mut.target.tagName === 'IMG' && !mut.target.__ardusimApplying) {
+            var nextSrc = mut.target.getAttribute('src');
+            if (isLocalMediaSrc(nextSrc)) {
+              mut.target.__ardusimMediaBound = false;
+              bindImg(mut.target);
+            }
+          }
+        }
+      });
+      this._imgObserver.observe(doc.body, { attributes: true, attributeFilter: ['src'], subtree: true });
     }
   }
 
@@ -258,24 +441,35 @@ class WebBrowser {
         var url = typeof input === 'string' ? input : (input && input.url) || '';
         var sim = getSim();
         if (sim && sim._web && sim._web._triggerRoute) {
-          sim._web._triggerRoute(url, { ajax: true });
-        }
-        // Wait for the handler to execute and produce a response
-        return new Promise(function(resolve) {
-          var checks = 0;
-          var poll = function() {
-            var resp = (sim && sim._webResp) || null;
-            if (resp || checks++ > 20) {
-              resolve(new Response((resp && resp.content) || 'OK', {
-                status: (resp && resp.code) || 200,
-                headers: { 'Content-Type': (resp && resp.type) || 'text/plain' }
+          return new Promise(function(resolve) {
+            var settled = false;
+            var timer = setTimeout(function() {
+              if (settled) return;
+              settled = true;
+              var fallback = (sim && sim._webResp) || null;
+              var body = (fallback && fallback.bytes) ? fallback.bytes : ((fallback && fallback.content) || 'OK');
+              resolve(new Response(body, {
+                status: (fallback && fallback.code) || 200,
+                headers: { 'Content-Type': (fallback && fallback.type) || 'text/plain' }
               }));
-            } else {
-              setTimeout(poll, 10);
-            }
-          };
-          poll();
-        });
+            }, 250);
+            sim._web._triggerRoute(url, {
+              ajax: true,
+              raw: true,
+              onResponse: function(resp) {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                var body = (resp && resp.bytes) ? resp.bytes : ((resp && resp.content) || 'OK');
+                resolve(new Response(body, {
+                  status: (resp && resp.code) || 200,
+                  headers: { 'Content-Type': (resp && resp.type) || 'text/plain' }
+                }));
+              }
+            });
+          });
+        }
+        return Promise.resolve(new Response('OK', { status: 200, headers: { 'Content-Type': 'text/plain' } }));
       };
     }
 
@@ -397,9 +591,15 @@ class WebBrowser {
   }
 
   _refresh() {
-    var sim = (window.parent && window.parent.ArduinoSim) || window.ArduinoSim || (window.App && window.App.sim);
+    var sim = (this._activeBoardIndex === 1 && window.App && window.App.sim2)
+      ? window.App.sim2
+      : ((window.parent && window.parent.ArduinoSim) || window.ArduinoSim || (window.App && window.App.sim));
     if (sim && sim._web && typeof sim._web._triggerRoute === 'function') {
       sim._web._triggerRoute(this._lastUrl || '/');
+      return;
+    }
+    if (sim && (sim._wifiNet || sim._ethernet) && typeof sim._emitWebNavigate === 'function') {
+      sim._emitWebNavigate(this._lastUrl || '/');
       return;
     }
 

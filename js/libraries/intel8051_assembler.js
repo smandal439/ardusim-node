@@ -64,21 +64,25 @@ window.Intel8051Assembler = (function () {
 
     function err(ln, msg) { errors.push({ line: ln + 1, message: msg }); }
 
-    function pass(collectLabels) {
+    function pass(collectLabels, listingSink, segmentSink) {
       var out = [];
-      var pc = org;
+      org = 0;
+      var pc = 0;
+      var currentLineBytes = null;
       if (collectLabels) labels = {};
 
       function emit(b) {
+        var bv = b & 0xFF;
         while (out.length <= pc) out.push(0);
-        out[pc] = b & 0xFF;
+        out[pc] = bv;
+        if (currentLineBytes) currentLineBytes.push(bv);
         pc++;
       }
       function emit16(v) { emit((v >> 8) & 0xFF); emit(v & 0xFF); }
 
-      for (var i = 0; i < lines.length; i++) {
+      function assembleLine(i) {
         var parts = tokenize(lines[i]);
-        if (!parts) continue;
+        if (!parts) return 'EMPTY';
         var idx = 0;
 
         if (parts[idx] && parts[idx].endsWith(':')) {
@@ -86,12 +90,12 @@ window.Intel8051Assembler = (function () {
           if (collectLabels) labels[lbl] = pc;
           idx++;
         }
-        if (idx >= parts.length) continue;
+        if (idx >= parts.length) return 'LABEL';
         var mn = parts[idx].toUpperCase(); idx++;
 
-        if (mn === 'ORG') { var v = parseNum(parts[idx] || ''); if (v !== null) { org = v; pc = v; } continue; }
-        if (mn === 'END') break;
-        if (mn === 'EQU') continue;
+        if (mn === 'ORG') { var v = parseNum(parts[idx] || ''); if (v !== null) { org = v; pc = v; } return 'ORG'; }
+        if (mn === 'END') return 'END';
+        if (mn === 'EQU') return 'EQU';
 
         if (mn === 'DB') {
           while (idx < parts.length) {
@@ -103,7 +107,7 @@ window.Intel8051Assembler = (function () {
               emit(dv !== null ? dv : 0);
             }
           }
-          continue;
+          return null;
         }
 
         var raw1 = idx < parts.length ? parts[idx] : null;
@@ -411,17 +415,54 @@ window.Intel8051Assembler = (function () {
 
           default:
             err(i, 'Unknown instruction: ' + mn);
-            break;
+            return 'ERR';
         }
+        return null;
+      }
+
+      for (var i = 0; i < lines.length; i++) {
+        var startPc = pc;
+        currentLineBytes = collectLabels ? null : [];
+        var kind = assembleLine(i);
+        if (!collectLabels) {
+          if (listingSink) {
+            var lineAddr = kind === 'ORG' ? pc : ((currentLineBytes.length > 0 || kind === 'LABEL' || kind === 'ERR') ? startPc : null);
+            listingSink.push({
+              line: i + 1,
+              addr: lineAddr,
+              bytes: currentLineBytes.slice(),
+              source: lines[i].replace(/\r$/, ''),
+              directive: (kind === 'ORG' || kind === 'EQU' || kind === 'END') ? kind : null
+            });
+          }
+          if (segmentSink && currentLineBytes.length > 0) {
+            var lastSeg = segmentSink.length > 0 ? segmentSink[segmentSink.length - 1] : null;
+            if (lastSeg && (lastSeg.addr + lastSeg.data.length) === startPc) {
+              for (var bIdx = 0; bIdx < currentLineBytes.length; bIdx++) lastSeg.data.push(currentLineBytes[bIdx]);
+            } else {
+              segmentSink.push({ addr: startPc, data: currentLineBytes.slice() });
+            }
+          }
+        }
+        if (kind === 'END') break;
       }
       return out;
     }
 
-    pass(true);
+    pass(true, null, null);
     errors = [];
-    output = pass(false);
+    var listing = [];
+    var segments = [];
+    output = pass(false, listing, segments);
 
-    return { code: new Uint8Array(output), errors: errors, labels: labels, entryPoint: org };
+    return {
+      code: new Uint8Array(output),
+      errors: errors,
+      labels: labels,
+      entryPoint: segments.length > 0 ? segments[0].addr : org,
+      segments: segments,
+      listing: listing
+    };
   }
 
   return { assemble: assemble };

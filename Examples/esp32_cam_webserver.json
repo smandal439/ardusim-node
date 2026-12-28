@@ -1,0 +1,51 @@
+{
+  "id": "esp32_cam_webserver",
+  "name": "ESP32-CAM Live Webcam Server",
+  "icon": "📷",
+  "desc": "AI-Thinker ESP32-CAM — stream live laptop/PC webcam (or test pattern fallback), capture JPEG snapshots, and toggle the GPIO4 Flash LED in the Web Browser panel.",
+  "tags": [
+    "esp32",
+    "esp32-cam",
+    "camera",
+    "webcam",
+    "wifi",
+    "webserver",
+    "http",
+    "iot"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "cam1",
+        "type": "esp32_cam",
+        "x": 220,
+        "y": 70,
+        "rotation": 0,
+        "props": {
+          "label": "ESP32-CAM",
+          "cameraSource": "auto"
+        }
+      },
+      {
+        "id": "wifi_hotspot_1",
+        "type": "wifi_module",
+        "x": 470,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "ssid": "ArduSimCamNet",
+          "password": "simulator",
+          "channel": 6,
+          "ipAddress": "192.168.4.1",
+          "txPower": 20,
+          "security": "WPA2-PSK",
+          "hidden": false
+        }
+      }
+    ],
+    "wires": []
+  },
+  "files": {
+    "sketch.ino": "/*\n * ESP32-CAM Live Webcam & Snapshot Server\n *\n * Uses your laptop/PC webcam automatically (via localhost or HTTPS), or falls\n * back to an animated synthetic test pattern when no webcam is available.\n *\n * How to test:\n *   1. Press Run.\n *   2. Allow browser webcam access if prompted (or right-click board -> Use Test Pattern).\n *   3. Open the Web Browser tab to view the live stream, capture JPEG snapshots,\n *      change resolution/effects, and toggle the GPIO4 Flash LED.\n */\n\n#include <WiFi.h>\n#include <WebServer.h>\n#include \"esp_camera.h\"\n\n#define FLASH_LED_PIN 4\n\nWebServer server(80);\nbool flashOn = false;\n\nString buildDashboardHtml() {\n  String html = \"<!DOCTYPE html><html><head><meta charset=\\\"utf-8\\\"><title>ESP32-CAM</title>\";\n  html += \"<style>\";\n  html += \"body{margin:0;padding:14px;background:#0f172a;color:#e2e8f0;font-family:system-ui,sans-serif;text-align:center;}\";\n  html += \"h2{margin:0 0 8px;font-size:18px;color:#38bdf8;}\";\n  html += \".viewer{display:inline-block;background:#020617;border:1px solid #334155;border-radius:10px;padding:8px;margin:8px 0;}\";\n  html += \"img{max-width:100%;width:320px;height:auto;border-radius:6px;display:block;}\";\n  html += \".controls{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:10px;}\";\n  html += \".btn{padding:7px 12px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#f8fafc;cursor:pointer;text-decoration:none;font-size:12px;font-weight:600;}\";\n  html += \".btn:hover{background:#334155;}\";\n  html += \".btn-on{background:#eab308;color:#0f172a;border-color:#facc15;}\";\n  html += \"</style></head><body>\";\n  html += \"<h2>ESP32-CAM OV2640 Live View</h2>\";\n  html += \"<div class=\\\"viewer\\\"><img id=\\\"cam\\\" src=\\\"/stream\\\" data-stream=\\\"1\\\" alt=\\\"Camera Stream\\\"/></div>\";\n  html += \"<div class=\\\"controls\\\">\";\n  html += \"<a class=\\\"btn\\\" href=\\\"/capture\\\">Snapshot (/capture)</a>\";\n  html += \"<a class=\\\"btn \\\" href=\\\"/flash?state=\" + String(flashOn ? \"0\" : \"1\") + \"\\\">Flash: \" + String(flashOn ? \"ON\" : \"OFF\") + \"</a>\";\n  html += \"<a class=\\\"btn\\\" href=\\\"/control?var=framesize&val=5\\\">QVGA (320x240)</a>\";\n  html += \"<a class=\\\"btn\\\" href=\\\"/control?var=framesize&val=8\\\">VGA (640x480)</a>\";\n  html += \"<a class=\\\"btn\\\" href=\\\"/control?var=effect&val=0\\\">Normal</a>\";\n  html += \"<a class=\\\"btn\\\" href=\\\"/control?var=effect&val=2\\\">Grayscale</a>\";\n  html += \"<a class=\\\"btn\\\" href=\\\"/control?var=effect&val=1\\\">Negative</a>\";\n  html += \"</div></body></html>\";\n  return html;\n}\n\nvoid handleRoot() {\n  server.send(200, \"text/html\", buildDashboardHtml());\n}\n\nvoid handleCapture() {\n  camera_fb_t * fb = esp_camera_fb_get();\n  if (!fb) {\n    server.send(500, \"text/plain\", \"Camera capture failed\");\n    return;\n  }\n  server.send_P(200, \"image/jpeg\", (const char *)fb->buf, fb->len);\n  esp_camera_fb_return(fb);\n}\n\nvoid handleStream() {\n  camera_fb_t * fb = esp_camera_fb_get();\n  if (!fb) {\n    server.send(500, \"text/plain\", \"Stream frame failed\");\n    return;\n  }\n  server.send_P(200, \"image/jpeg\", (const char *)fb->buf, fb->len);\n  esp_camera_fb_return(fb);\n}\n\nvoid handleFlash() {\n  if (server.hasArg(\"state\")) {\n    flashOn = server.arg(\"state\") == \"1\";\n  } else {\n    flashOn = !flashOn;\n  }\n  digitalWrite(FLASH_LED_PIN, flashOn ? HIGH : LOW);\n  server.send(200, \"text/html\", buildDashboardHtml());\n}\n\nvoid handleControl() {\n  sensor_t * s = esp_camera_sensor_get();\n  if (s && server.hasArg(\"var\") && server.hasArg(\"val\")) {\n    String v = server.arg(\"var\");\n    int val = server.arg(\"val\").toInt();\n    if (v == \"framesize\") s->set_framesize(s, val);\n    else if (v == \"effect\") s->set_special_effect(s, val);\n    else if (v == \"hmirror\") s->set_hmirror(s, val);\n    else if (v == \"vflip\") s->set_vflip(s, val);\n  }\n  server.send(200, \"text/html\", buildDashboardHtml());\n}\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(FLASH_LED_PIN, OUTPUT);\n  digitalWrite(FLASH_LED_PIN, LOW);\n\n  camera_config_t config;\n  config.ledc_channel = LEDC_CHANNEL_0;\n  config.ledc_timer = LEDC_TIMER_0;\n  config.pin_d0 = Y2_GPIO_NUM;\n  config.pin_d1 = Y3_GPIO_NUM;\n  config.pin_d2 = Y4_GPIO_NUM;\n  config.pin_d3 = Y5_GPIO_NUM;\n  config.pin_d4 = Y6_GPIO_NUM;\n  config.pin_d5 = Y7_GPIO_NUM;\n  config.pin_d6 = Y8_GPIO_NUM;\n  config.pin_d7 = Y9_GPIO_NUM;\n  config.pin_xclk = XCLK_GPIO_NUM;\n  config.pin_pclk = PCLK_GPIO_NUM;\n  config.pin_vsync = VSYNC_GPIO_NUM;\n  config.pin_href = HREF_GPIO_NUM;\n  config.pin_sscb_sda = SIOD_GPIO_NUM;\n  config.pin_sscb_scl = SIOC_GPIO_NUM;\n  config.pin_pwdn = PWDN_GPIO_NUM;\n  config.pin_reset = RESET_GPIO_NUM;\n  config.xclk_freq_hz = 20000000;\n  config.pixel_format = PIXFORMAT_JPEG;\n  config.frame_size = FRAMESIZE_QVGA;\n  config.jpeg_quality = 12;\n  config.fb_count = 1;\n\n  esp_err_t err = esp_camera_init(&config);\n  if (err != ESP_OK) {\n    Serial.println(\"Camera init failed!\");\n    return;\n  }\n\n  WiFi.begin(\"ArduSimCamNet\", \"simulator\");\n  delay(800);\n  Serial.print(\"ESP32-CAM Ready! Open Web Browser: http://\");\n  Serial.println(WiFi.localIP());\n\n  server.on(\"/\", handleRoot);\n  server.on(\"/capture\", handleCapture);\n  server.on(\"/stream\", handleStream);\n  server.on(\"/flash\", handleFlash);\n  server.on(\"/control\", handleControl);\n  server.begin();\n}\n\nvoid loop() {\n  server.handleClient();\n  delay(100);\n}\n"
+  }
+}

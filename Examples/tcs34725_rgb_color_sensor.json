@@ -1,0 +1,145 @@
+{
+  "id": "tcs34725_rgb_color_sensor",
+  "name": "TCS34725 RGB Color Sensor",
+  "icon": "🎨",
+  "desc": "Read true 16-bit R/G/B/C channels, color temperature (Kelvin), and lux over I2C with a TCS34725 sensor and mirror the color onto an RGB LED.",
+  "tags": [
+    "sensor",
+    "rgb",
+    "color",
+    "i2c",
+    "tcs34725",
+    "arduino"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 140,
+        "y": 140,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "s1",
+        "type": "tcs34725",
+        "x": 430,
+        "y": 150,
+        "rotation": 0,
+        "props": {
+          "red": 210,
+          "green": 90,
+          "blue": 45,
+          "clear": 520,
+          "ledOn": 1
+        }
+      },
+      {
+        "id": "rgb1",
+        "type": "rgb_led",
+        "x": 450,
+        "y": 25,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "r_gnd",
+        "type": "resistor",
+        "x": 510,
+        "y": 60,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": { "instId": "b1", "pinId": "5V" },
+        "to": { "instId": "s1", "pinId": "VIN" },
+        "color": "#ef4444",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w2",
+        "from": { "instId": "b1", "pinId": "GND1" },
+        "to": { "instId": "s1", "pinId": "GND" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w3",
+        "from": { "instId": "b1", "pinId": "A5" },
+        "to": { "instId": "s1", "pinId": "SCL" },
+        "color": "#3b82f6",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w4",
+        "from": { "instId": "b1", "pinId": "A4" },
+        "to": { "instId": "s1", "pinId": "SDA" },
+        "color": "#22c55e",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w5",
+        "from": { "instId": "b1", "pinId": "D9" },
+        "to": { "instId": "rgb1", "pinId": "red" },
+        "color": "#ef4444",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w6",
+        "from": { "instId": "b1", "pinId": "D10" },
+        "to": { "instId": "rgb1", "pinId": "green" },
+        "color": "#22c55e",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w7",
+        "from": { "instId": "b1", "pinId": "D11" },
+        "to": { "instId": "rgb1", "pinId": "blue" },
+        "color": "#3b82f6",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w8",
+        "from": { "instId": "rgb1", "pinId": "gnd" },
+        "to": { "instId": "r_gnd", "pinId": "p1" },
+        "color": "#94a3b8",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w9",
+        "from": { "instId": "r_gnd", "pinId": "p2" },
+        "to": { "instId": "b1", "pinId": "GND2" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ]
+  },
+  "code": "/*\n * TCS34725 I2C RGB Color Sensor Example\n *\n * Wiring:\n *   TCS34725 VIN -> 5V, GND -> GND\n *   TCS34725 SCL -> A5, SDA -> A4\n *   RGB LED R/G/B -> D9/D10/D11, Common Cathode -> 220Ω -> GND\n */\n\n#include <Wire.h>\n#include <Adafruit_TCS34725.h>\n\nAdafruit_TCS34725 tcs = Adafruit_TCS34725(TCS34725_INTEGRATIONTIME_50MS, TCS34725_GAIN_4X);\n\nconst int RED_PIN = 9;\nconst int GREEN_PIN = 10;\nconst int BLUE_PIN = 11;\n\nvoid setup() {\n  Serial.begin(115200);\n  Wire.begin();\n  pinMode(RED_PIN, OUTPUT);\n  pinMode(GREEN_PIN, OUTPUT);\n  pinMode(BLUE_PIN, OUTPUT);\n\n  if (tcs.begin()) {\n    Serial.println(\"TCS34725 RGB Color Sensor Initialized\");\n  } else {\n    Serial.println(\"TCS34725 not found!\");\n  }\n}\n\nvoid loop() {\n  uint16_t r, g, b, c;\n  float rf, gf, bf;\n  tcs.getRawData(&r, &g, &b, &c);\n  tcs.getRGB(&rf, &gf, &bf);\n\n  uint16_t colorTemp = tcs.calculateColorTemperature(r, g, b);\n  uint16_t lux = tcs.calculateLux(r, g, b);\n\n  analogWrite(RED_PIN, (int)rf);\n  analogWrite(GREEN_PIN, (int)gf);\n  analogWrite(BLUE_PIN, (int)bf);\n\n  Serial.print(\"Color Temp: \"); Serial.print(colorTemp); Serial.print(\" K | \");\n  Serial.print(\"Lux: \"); Serial.print(lux); Serial.print(\" | \");\n  Serial.print(\"RGB: (\"); Serial.print((int)rf); Serial.print(\", \");\n  Serial.print((int)gf); Serial.print(\", \"); Serial.print((int)bf); Serial.println(\")\");\n  delay(400);\n}\n"
+}

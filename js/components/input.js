@@ -863,10 +863,13 @@ class PushButtonComponent extends Component {
     ];
   }
   update(canvas) {
+    const sim = (canvas && typeof canvas._getSimForInst === 'function')
+      ? canvas._getSimForInst(this.inst)
+      : window.ArduinoSim;
     const pressed = this.runtimeState.pressed;
     const p1 = this.getConnectedPinNum('p1');
-    if (p1 !== null && window.ArduinoSim && window.ArduinoSim.pinStates) {
-      window.ArduinoSim.pinStates[`pin_${p1}`] = pressed ? 0 : 1;
+    if (p1 !== null && sim && sim.pinStates) {
+      sim.pinStates[`pin_${p1}`] = pressed ? 0 : 1;
     }
   }
 }
@@ -933,7 +936,9 @@ class DipSwitchComponent extends Component {
     ];
   }
   update(canvas) {
-    const sim = window.ArduinoSim;
+    const sim = (canvas && typeof canvas._getSimForInst === 'function')
+      ? canvas._getSimForInst(this.inst)
+      : window.ArduinoSim;
     if (!sim || !sim.pinStates) return;
     const switches = this.runtimeState?.switches ?? this.props.switches ?? 0;
     for (let i = 0; i < 8; i++) {

@@ -158,7 +158,7 @@ describe('STM32 Enhanced Peripherals & HAL', () => {
     expect(compiled.ok, compiled.error).toBe(true);
     expect(compiled.compiledJs).toContain('_regR(0x40000010) == 0');
     expect(compiled.compiledJs).toContain('108000000 / 10000 - 1');
-    expect(compiled.compiledJs).toContain('async function HAL_TIM_PeriodElapsedCallback(htim)');
+    expect(compiled.compiledJs).toContain('function HAL_TIM_PeriodElapsedCallback(htim)');
   });
 
   it('captures and invokes sketch-defined HAL_TIM_PeriodElapsedCallback automatically', async () => {

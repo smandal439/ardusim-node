@@ -1,0 +1,73 @@
+{
+  "id": "plc_analog_tank_level",
+  "name": "PLC - Analog Tank Level & Hysteresis Pump",
+  "icon": "🛢️",
+  "desc": "Reads tank level on AI0 (potentiometer), scales 0–1023 to 0–100%, latches fill pump Q0.0 below 25% and stops at 80% with proportional valve AQ0 and Modbus telemetry.",
+  "tags": ["plc", "ladder", "analog", "scale", "cmp", "set", "reset", "modbus", "industrial automation"],
+  "code": "",
+  "circuit": {
+    "components": [
+      { "id": "plc_board", "type": "industrial_plc", "x": 0, "y": 0, "rotation": 0, "props": { "label": "ARDU-PLC 328" } },
+      { "id": "level_pot", "type": "potentiometer", "x": -120, "y": 210, "rotation": 0, "props": { "value": 200, "maxValue": 1023, "resistance": 10, "unit": "kΩ" } },
+      { "id": "plc_5v", "type": "power_5v", "x": -180, "y": 150, "rotation": 0, "props": {} },
+      { "id": "pump_motor", "type": "dc_motor", "x": 410, "y": 40, "rotation": 0, "props": { "label": "FILL PUMP" } },
+      { "id": "valve_led", "type": "led", "x": 410, "y": 170, "rotation": 0, "props": { "color": "#00e5ff", "colorName": "Cyan" } },
+      { "id": "alarm_buzzer", "type": "buzzer", "x": 410, "y": 250, "rotation": 0, "props": { "frequency": 1200 } }
+    ],
+    "wires": [
+      { "id": "w_pot_vcc", "from": { "instId": "level_pot", "pinId": "vcc" }, "to": { "instId": "plc_5v", "pinId": "vcc" }, "color": null, "waypoints": [] },
+      { "id": "w_pot_wiper", "from": { "instId": "level_pot", "pinId": "wiper" }, "to": { "instId": "plc_board", "pinId": "AI0_0" }, "color": null, "waypoints": [] },
+      { "id": "w_pot_gnd", "from": { "instId": "level_pot", "pinId": "gnd" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] },
+      { "id": "w_pump_q0", "from": { "instId": "pump_motor", "pinId": "in" }, "to": { "instId": "plc_board", "pinId": "Q0_0" }, "color": null, "waypoints": [] },
+      { "id": "w_pump_com", "from": { "instId": "pump_motor", "pinId": "gnd" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] },
+      { "id": "w_valve_aq0", "from": { "instId": "valve_led", "pinId": "anode" }, "to": { "instId": "plc_board", "pinId": "AQ0_0" }, "color": null, "waypoints": [] },
+      { "id": "w_valve_com", "from": { "instId": "valve_led", "pinId": "cathode" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] },
+      { "id": "w_alm_q1", "from": { "instId": "alarm_buzzer", "pinId": "vcc" }, "to": { "instId": "plc_board", "pinId": "Q0_1" }, "color": null, "waypoints": [] },
+      { "id": "w_alm_com", "from": { "instId": "alarm_buzzer", "pinId": "gnd" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] }
+    ],
+    "plcProgram": {
+      "mode": "ladder",
+      "tags": {
+        "AI0_0": "TANK_LVL",
+        "R0": "LVL_PCT",
+        "Q0_0": "FILL_PUMP",
+        "Q0_1": "HI_ALARM",
+        "AQ0_0": "VALVE_PWM"
+      },
+      "rungs": [
+        {
+          "comment": "Scale AI0 (0-1023) into R0 (0-100%) and log Modbus telemetry",
+          "elements": [
+            { "type": "SCALE", "input": "AI0_0", "inMin": 0, "inMax": 1023, "outMin": 0, "outMax": 100, "dest": "R0" },
+            { "type": "MODBUS", "slaveId": 1, "regAddr": 100, "source": "R0", "intervalMs": 1000 }
+          ],
+          "output": "M0_0"
+        },
+        {
+          "comment": "Start fill pump below 25%",
+          "elements": [{ "type": "CMP", "left": "R0", "op": "<", "right": 25 }],
+          "output": "Q0_0",
+          "coilType": "SET"
+        },
+        {
+          "comment": "Stop fill pump at or above 80%",
+          "elements": [{ "type": "CMP", "left": "R0", "op": ">=", "right": 80 }],
+          "output": "Q0_0",
+          "coilType": "RESET"
+        },
+        {
+          "comment": "High-level alarm above 90%",
+          "elements": [{ "type": "CMP", "left": "R0", "op": ">", "right": 90 }],
+          "output": "Q0_1"
+        },
+        {
+          "comment": "Proportional analog valve output",
+          "elements": [{ "type": "SCALE", "input": "AI0_0", "inMin": 0, "inMax": 1023, "outMin": 0, "outMax": 255, "dest": "R1" }],
+          "output": "AQ0_0",
+          "coilType": "AO",
+          "aoSource": "R1"
+        }
+      ]
+    }
+  }
+}

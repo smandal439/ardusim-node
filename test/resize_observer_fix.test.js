@@ -73,4 +73,15 @@ describe('ResizeObserver loop fix and error suppression', () => {
     expect(appJs).toContain("targetTab === 'logic-analyzer'");
     expect(appJs).toContain("targetTab === 'plotter'");
   });
+
+  it('ignores opaque cross-origin Script error. events and enables crossorigin on CORS-enabled CDN scripts', () => {
+    expect(appJs).toContain("msg === 'Script error.' && !e.filename && !e.lineno && !e.error");
+
+    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+    expect(html).toContain('mqtt.min.js" crossorigin="anonymous"');
+    expect(html).toContain('loader.min.js" crossorigin="anonymous"');
+    expect(html).toContain('qrcode.min.js" crossorigin="anonymous"');
+    expect(html).toContain('firebase-app-compat.js" crossorigin="anonymous"');
+    expect(html).toContain('<script src="https://js.puter.com/v2/"></script>');
+  });
 });

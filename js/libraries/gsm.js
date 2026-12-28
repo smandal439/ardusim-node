@@ -39,13 +39,19 @@
           options = options || {};
           var normTo = String(to || '').replace(/[\s\-()]/g, '');
           var delivered = false;
-          var nodes = Object.values(this.nodes);
+          var seenTargets = [];
+          var uniqueNodes = [];
+          Object.values(this.nodes).forEach(function(n) {
+            if (!n || seenTargets.indexOf(n) >= 0) return;
+            seenTargets.push(n);
+            uniqueNodes.push(n);
+          });
 
-          nodes.forEach(function(target) {
-            if (target.id === senderId || !target.active) return;
+          uniqueNodes.forEach(function(target) {
+            if (target.id === senderId || (target.inst && target.inst.id === senderId) || !target.active) return;
             var targetNum = String(target.simNumber || (target.inst && target.inst.props && target.inst.props.simNumber) || '').replace(/[\s\-()]/g, '');
             var match = !normTo || normTo === targetNum || String(target.id) === normTo || (target.simulator && String(target.simulator.boardIndex) === normTo);
-            if (!match && nodes.length > 2 && normTo) return;
+            if (!match && uniqueNodes.length > 2 && normTo) return;
 
             delivered = true;
             target.rxCount = (target.rxCount || 0) + 1;
@@ -86,9 +92,19 @@
               target.onIncomingURC(urc);
             }
 
-            // Notify GSM Phone modal if open for this instance
-            if (global.GSMPhoneModal && target.inst && global.GSMPhoneModal.targetInst === target.inst) {
-              global.GSMPhoneModal.onIncomingSMS?.(smsEntry);
+            // Notify GSM Phone modal(s) if open for this instance
+            if (global.GSMPhoneModal) {
+              if (typeof global.GSMPhoneModal.dispatchIncomingSMS === 'function') {
+                global.GSMPhoneModal.dispatchIncomingSMS(target.inst, smsEntry);
+                if (options.notifiedInstIds && target.inst && target.inst.id) {
+                  options.notifiedInstIds.add(target.inst.id);
+                }
+              } else if (target.inst && global.GSMPhoneModal.targetInst === target.inst) {
+                global.GSMPhoneModal.onIncomingSMS?.(smsEntry);
+                if (options.notifiedInstIds && target.inst.id) {
+                  options.notifiedInstIds.add(target.inst.id);
+                }
+              }
             }
           });
 
@@ -153,8 +169,12 @@
               target.inst._state.netLed = true;
             }
 
-            if (global.GSMPhoneModal && target.inst && global.GSMPhoneModal.targetInst === target.inst) {
-              global.GSMPhoneModal.onVoiceEvent?.(action, callerNumber || senderId);
+            if (global.GSMPhoneModal) {
+              if (typeof global.GSMPhoneModal.dispatchVoiceEvent === 'function') {
+                global.GSMPhoneModal.dispatchVoiceEvent(target.inst, action, callerNumber || senderId);
+              } else if (target.inst && global.GSMPhoneModal.targetInst === target.inst) {
+                global.GSMPhoneModal.onVoiceEvent?.(action, callerNumber || senderId);
+              }
             }
           });
 

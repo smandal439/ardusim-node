@@ -30,7 +30,9 @@ defComp({
     { field: 'hidden', label: 'Hide SSID', type: 'boolean' },
   ],
 
-  pins: [],
+  pins: [
+    { id: 'WAN', label: 'WAN', type: 'signal', x: 40, y: 80, side: 'bottom' },
+  ],
 
   step(inst, sim) {
     if (!window._wifiBus) {
@@ -414,10 +416,21 @@ defComp({
       const payloadSymbols = 8 + Math.max(0, Math.ceil(payloadNumerator / bitsPerSymbol)) * cr;
       const airtimeMs = Math.round(tPreamble + (payloadSymbols * tSymbol));
 
+      // Determine attached board index via NSS/SCK wire or nodeIndex prop
+      let bIdx = inst.props && inst.props.nodeIndex != null ? Number(inst.props.nodeIndex) : 0;
+      if (window.CircuitCanvas && window.CircuitCanvas._getWireTarget) {
+        const nssTarget = window.CircuitCanvas._getWireTarget(inst.id, 'NSS');
+        if (nssTarget && nssTarget.instId && window.CircuitCanvas.getBoardIndex) {
+          const foundIdx = window.CircuitCanvas.getBoardIndex(nssTarget.instId);
+          if (foundIdx != null && foundIdx >= 0) bIdx = foundIdx;
+        }
+      }
+
       // Register / update node on the central bus
       window._loraBus.nodes[inst.id] = {
         id: inst.id,
         inst,
+        boardIndex: bIdx,
         frequency: Number(inst.props.frequency) || 868000000,
         spreadingFactor: sf,
         bandwidth: bw,
@@ -1450,7 +1463,16 @@ function gsmModuleDef(v) {
           const effOperator = rs.operator ?? (props.operator || 'Home Network');
           const effImei = rs.imei ?? (props.imei || ('35' + String(inst.id).replace(/\D/g, '').padEnd(13, '0')));
           const effApn = rs.apn ?? (props.apn || 'internet');
-          const effSimNumber = rs.simNumber ?? (props.simNumber || '+1234567890');
+          let effSimNumber = rs.simNumber ?? (props.simNumber || '+1234567890');
+          if (effSimNumber === '+1234567890' && window.CircuitCanvas?.components) {
+            const gsmList = window.CircuitCanvas.components.filter((c) => c && c.type && c.type.startsWith('gsm_module_'));
+            const gIdx = gsmList.indexOf(inst);
+            if (gIdx > 0 && gsmList.slice(0, gIdx).some((o) => (o.runtimeState?.simNumber || o.props?.simNumber || '+1234567890') === '+1234567890')) {
+              effSimNumber = `+123456789${gIdx}`;
+              props.simNumber = effSimNumber;
+              rs.simNumber = effSimNumber;
+            }
+          }
           const effSimInserted = rs.simInserted ?? (props.simInserted !== false);
           const effNetState = rs.networkState ?? (props.networkState || 'home');
           const effSignal = Number(rs.signalStrength ?? props.signalStrength ?? 24);
@@ -1462,44 +1484,59 @@ function gsmModuleDef(v) {
           if (!inst._gsmNodeRegistered) {
             inst._gsmNodeRegistered = true;
             inst._gsmNodeId = inst.id;
-            window._gsmBus.nodes[inst.id] = {
-              id: inst.id,
-              inst,
-              tech: g.tech,
-              band: effBand,
-              operator: effOperator,
-              imei: effImei,
-              apn: effApn,
-              simNumber: effSimNumber,
-              simInserted: effSimInserted,
-              active: true,
-              smsInbox: state.smsInbox,
-              x: inst.x + (inst.width || 104) / 2,
-              y: inst.y + (inst.height || 110) / 2,
-              sendSMS: (to, text) => {
-                state.lastTxTime = Date.now();
-                state.txCount = (state.txCount || 0) + 1;
-                window._gsmBus.deliverSMS(inst.id, to, text, effSimNumber);
-              },
-              makeCall: (to) => {
-                state.lastTxTime = Date.now();
-                state.txCount = (state.txCount || 0) + 1;
-                window._gsmBus.deliverVoice(inst.id, to, 'call', effSimNumber);
-              },
-              hangup: () => {
-                window._gsmBus.deliverVoice(inst.id, null, 'hangup', effSimNumber);
-              },
-              sendUSSD: (code) => {
-                state.lastTxTime = Date.now();
-                state.txCount = (state.txCount || 0) + 1;
-                window._gsmBus.deliverUSSD(inst.id, code, 'OK');
-              },
-              httpGet: (url) => {
-                state.lastTxTime = Date.now();
-                state.txCount = (state.txCount || 0) + 1;
-                window._gsmBus.deliverHTTP(inst.id, url, 'GET', 200, 'OK');
-              },
-            };
+            const existingNode = window._gsmBus.nodes[inst.id];
+            if (existingNode) {
+              existingNode.inst = inst;
+              existingNode.tech = existingNode.tech || g.tech;
+              existingNode.band = effBand;
+              existingNode.operator = effOperator;
+              existingNode.imei = effImei;
+              existingNode.apn = effApn;
+              existingNode.simNumber = effSimNumber;
+              existingNode.simInserted = effSimInserted;
+              existingNode.active = true;
+              existingNode.x = inst.x + (inst.width || 104) / 2;
+              existingNode.y = inst.y + (inst.height || 110) / 2;
+            } else {
+              window._gsmBus.nodes[inst.id] = {
+                id: inst.id,
+                inst,
+                tech: g.tech,
+                band: effBand,
+                operator: effOperator,
+                imei: effImei,
+                apn: effApn,
+                simNumber: effSimNumber,
+                simInserted: effSimInserted,
+                active: true,
+                smsInbox: state.smsInbox,
+                x: inst.x + (inst.width || 104) / 2,
+                y: inst.y + (inst.height || 110) / 2,
+                sendSMS: (to, text) => {
+                  state.lastTxTime = Date.now();
+                  state.txCount = (state.txCount || 0) + 1;
+                  window._gsmBus.deliverSMS(inst.id, to, text, effSimNumber);
+                },
+                makeCall: (to) => {
+                  state.lastTxTime = Date.now();
+                  state.txCount = (state.txCount || 0) + 1;
+                  window._gsmBus.deliverVoice(inst.id, to, 'call', effSimNumber);
+                },
+                hangup: () => {
+                  window._gsmBus.deliverVoice(inst.id, null, 'hangup', effSimNumber);
+                },
+                sendUSSD: (code) => {
+                  state.lastTxTime = Date.now();
+                  state.txCount = (state.txCount || 0) + 1;
+                  window._gsmBus.deliverUSSD(inst.id, code, 'OK');
+                },
+                httpGet: (url) => {
+                  state.lastTxTime = Date.now();
+                  state.txCount = (state.txCount || 0) + 1;
+                  window._gsmBus.deliverHTTP(inst.id, url, 'GET', 200, 'OK');
+                },
+              };
+            }
           }
 
           const now = Date.now();
@@ -1938,7 +1975,18 @@ defComp({
     }
 
     var isRunning = !!(sim && sim.isRunning);
-    if (isRunning) {
+    var isPowered = true;
+    var cc = window.CircuitCanvas;
+    if (isRunning && cc && Array.isArray(cc.wires) && typeof cc._tracePinNet === 'function') {
+      var vccNet = cc._tracePinNet(inst.id, 'VCC');
+      var gndNet = cc._tracePinNet(inst.id, 'GND');
+      var vccOk = !!(vccNet && Array.isArray(vccNet.sources) && vccNet.sources.some(function(s) { return s.voltage >= 3.0; }));
+      var gndOk = !!(gndNet && Array.isArray(gndNet.grounds) && gndNet.grounds.some(function(g) { return g.type === 'gnd'; }));
+      isPowered = vccOk && gndOk;
+    }
+    inst._isPowered = isPowered;
+
+    if (isRunning && isPowered) {
       window._ethernetBus.devices[inst.id] = {
         id: inst.id,
         ipAddress: inst.props.ipAddress || '192.168.1.177',
@@ -1962,9 +2010,10 @@ defComp({
     var w = inst.width || 116, h = inst.height || 84;
     var props = inst.props || {};
     var isRunning = !!(sim && sim.isRunning);
+    var isPowered = inst._isPowered !== false;
     var cableConnected = props.cableConnected !== false;
     var lastActivity = inst._lastActivity || (window._ethernetBus && window._ethernetBus.devices[inst.id] && window._ethernetBus.devices[inst.id].lastActivity) || 0;
-    var isActActive = isRunning && (Date.now() - lastActivity < 200);
+    var isActActive = isRunning && isPowered && (Date.now() - lastActivity < 200);
 
     ctx.save();
     ctx.translate(x, y);
@@ -2110,7 +2159,7 @@ defComp({
     // ── 7. Integrated MagJack LEDs ──
     // Left: Green Link LED
     var linkLedX = rjX + 5, linkLedY = rjY + 4.5;
-    var linkOn = isRunning && cableConnected;
+    var linkOn = isRunning && isPowered && cableConnected;
     ctx.fillStyle = linkOn ? '#10b981' : '#064e3b';
     if (linkOn) {
       ctx.shadowColor = '#10b981';
@@ -2498,6 +2547,755 @@ defComp({
       drawSelectionRect(ctx, -2, -2, w + 4, h + 4);
     }
 
+    ctx.restore();
+  }
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Shared Network Hardware Drawing Helpers (RJ45 Ports, Chassis, Status LEDs)
+ * ───────────────────────────────────────────────────────────────────────────── */
+function _drawNetworkChassis(ctx, w, h, accentColor, powered) {
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  drawRoundedRect(ctx, 3, 4, w - 2, h - 2, 6);
+  ctx.fill();
+
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, '#273244');
+  grad.addColorStop(0.5, '#1a2230');
+  grad.addColorStop(1, '#101620');
+  ctx.fillStyle = grad;
+  drawRoundedRect(ctx, 0, 0, w, h, 6);
+  ctx.fill();
+
+  ctx.strokeStyle = powered ? (accentColor || '#38bdf8') : '#334155';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // Top accent strip
+  ctx.fillStyle = powered ? (accentColor || '#38bdf8') : '#475569';
+  drawRoundedRect(ctx, 8, 2, w - 16, 2.2, 1);
+  ctx.fill();
+}
+
+function _drawRj45PortArray(ctx, inst, pins, chassisH, powered) {
+  const topo = (typeof window !== 'undefined' && window.NetworkTopology) ? window.NetworkTopology : null;
+  const st = topo ? topo.getState(inst.id) : null;
+  const now = Date.now();
+
+  for (let i = 0; i < pins.length; i++) {
+    const p = pins[i];
+    const portState = st && st.ports && st.ports[p.id];
+    const isUp = !!(powered && portState && portState.up);
+    const isActive = !!(isUp && portState && (now - portState.lastActivity < 280));
+    const px = p.x - 9;
+    const py = chassisH - 18;
+
+    // Metallic RJ45 housing
+    ctx.fillStyle = '#334155';
+    drawRoundedRect(ctx, px, py, 18, 15, 2);
+    ctx.fill();
+    ctx.strokeStyle = isUp ? '#64748b' : '#1e293b';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Inner jack cavity
+    ctx.fillStyle = '#090d16';
+    drawRoundedRect(ctx, px + 3, py + 4, 12, 9, 1.5);
+    ctx.fill();
+
+    // Gold pins inside cavity
+    ctx.fillStyle = '#eab308';
+    for (let g = 0; g < 4; g++) {
+      ctx.fillRect(px + 4.8 + g * 2.5, py + 5, 1, 3.5);
+    }
+
+    // Left Link LED (Green) & Right Activity LED (Amber)
+    ctx.fillStyle = isUp ? '#10b981' : '#064e3b';
+    ctx.fillRect(px + 2, py + 1.5, 4, 2);
+    ctx.fillStyle = isActive ? '#f59e0b' : '#451a03';
+    ctx.fillRect(px + 12, py + 1.5, 4, 2);
+
+    // Port label
+    ctx.fillStyle = p.id === 'WAN' ? '#fbbf24' : (p.id === 'UPLINK' ? '#38bdf8' : '#cbd5e1');
+    ctx.font = 'bold 5px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(p.label, p.x, py - 2.5);
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * 1. Ethernet Hub (Layer 1 Multi-Port Repeater)
+ * ───────────────────────────────────────────────────────────────────────────── */
+defComp({
+  id: 'network_hub',
+  name: 'Ethernet Hub (L1)',
+  category: 'Communication',
+  icon: '🔌',
+  desc: '4-port Layer-1 Ethernet repeater hub. Floods every incoming frame to all other active ports (shared collision domain).',
+  search: 'hub ethernet repeater lan network layer1 collision port',
+  width: 120,
+  height: 68,
+
+  defaultProps: {
+    label: '4-Port Hub',
+    powered: true,
+  },
+
+  interactive: [
+    { field: 'label', label: 'Label', type: 'text' },
+    { field: 'powered', label: 'Power On', type: 'boolean' },
+  ],
+
+  contextMenu: [
+    {
+      label: 'Inspect Hub Ports & Traffic',
+      icon: '🔍',
+      action(inst) {
+        if (window.NetworkDeviceModal) window.NetworkDeviceModal.open(inst);
+      }
+    },
+    {
+      label: 'Toggle Power',
+      icon: '⚡',
+      action(inst) {
+        inst.props = inst.props || {};
+        inst.props.powered = inst.props.powered === false;
+        window.NetworkTopology?.rebuildLinks();
+        window.CircuitCanvas?.render?.();
+      }
+    },
+    {
+      label: 'Reset Traffic Counters',
+      icon: '🧹',
+      action(inst) {
+        const st = window.NetworkTopology?.ensureState(inst);
+        if (st) {
+          st.rxPackets = 0;
+          st.txPackets = 0;
+          st.floodCount = 0;
+          st.logs = [];
+        }
+        window.CircuitCanvas?.render?.();
+      }
+    },
+  ],
+
+  pins: [
+    { id: 'PORT1', label: 'P1', type: PIN_TYPE.SIGNAL, x: 24, y: 68, side: 'bottom' },
+    { id: 'PORT2', label: 'P2', type: PIN_TYPE.SIGNAL, x: 48, y: 68, side: 'bottom' },
+    { id: 'PORT3', label: 'P3', type: PIN_TYPE.SIGNAL, x: 72, y: 68, side: 'bottom' },
+    { id: 'PORT4', label: 'P4', type: PIN_TYPE.SIGNAL, x: 96, y: 68, side: 'bottom' },
+  ],
+
+  step(inst) {
+    if (window.NetworkTopology) {
+      window.NetworkTopology.ensureState(inst);
+      window.NetworkTopology.rebuildLinks();
+    }
+  },
+
+  draw(ctx, inst) {
+    const { x, y } = inst;
+    const w = inst.width || 120;
+    const h = inst.height || 68;
+    const powered = inst.props?.powered !== false;
+    const st = window.NetworkTopology?.getState(inst.id);
+    const isBusy = !!(powered && st && (Date.now() - st.lastActivity < 280));
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    _drawNetworkChassis(ctx, w, h, '#f59e0b', powered);
+
+    // Header badge
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 7px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('ETHERNET HUB (L1)', 8, 15);
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '5.5px monospace';
+    ctx.fillText('10BASE-T REPEATER · FLOODS ALL', 8, 24);
+
+    // Status LEDs (PWR & COL/ACT)
+    ctx.fillStyle = powered ? '#10b981' : '#334155';
+    ctx.beginPath();
+    ctx.arc(w - 22, 12, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = isBusy ? '#f59e0b' : '#451a03';
+    ctx.beginPath();
+    ctx.arc(w - 11, 12, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#64748b';
+    ctx.font = '4.2px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('PWR', w - 22, 20);
+    ctx.fillText('ACT', w - 11, 20);
+
+    // Flood counter bar
+    ctx.fillStyle = '#090d16';
+    drawRoundedRect(ctx, 8, 29, w - 16, 11, 2);
+    ctx.fill();
+    ctx.fillStyle = powered ? '#fbbf24' : '#64748b';
+    ctx.font = '5.5px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(`FLOOD:${st ? st.floodCount : 0} RX:${st ? st.rxPackets : 0} TX:${st ? st.txPackets : 0}`, 12, 36.5);
+
+    _drawRj45PortArray(ctx, inst, inst.pins || this.pins, h, powered);
+
+    if (inst.selected && typeof drawSelectionRect === 'function') {
+      drawSelectionRect(ctx, -2, -2, w + 4, h + 4);
+    }
+    ctx.restore();
+  }
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * 2. Network Switch (Layer 2 Learning Switch with MAC Table)
+ * ───────────────────────────────────────────────────────────────────────────── */
+defComp({
+  id: 'network_switch',
+  name: 'Network Switch (L2)',
+  category: 'Communication',
+  icon: '🔀',
+  desc: '5-port Layer-2 Ethernet switch with dynamic MAC address learning, unicast forwarding, and broadcast flooding.',
+  search: 'switch ethernet layer2 mac table lan uplink network',
+  width: 146,
+  height: 74,
+
+  defaultProps: {
+    label: 'L2 Switch',
+    powered: true,
+  },
+
+  interactive: [
+    { field: 'label', label: 'Label', type: 'text' },
+    { field: 'powered', label: 'Power On', type: 'boolean' },
+  ],
+
+  contextMenu: [
+    {
+      label: 'View MAC Address Table & Ports',
+      icon: '📋',
+      action(inst) {
+        if (window.NetworkDeviceModal) window.NetworkDeviceModal.open(inst);
+      }
+    },
+    {
+      label: 'Clear MAC Address Table',
+      icon: '🧹',
+      action(inst) {
+        const st = window.NetworkTopology?.ensureState(inst);
+        if (st) {
+          st.macTable = {};
+          window.NetworkTopology?._pushLog(inst, 'MAC address table cleared');
+        }
+        window.CircuitCanvas?.render?.();
+      }
+    },
+    {
+      label: 'Toggle Power',
+      icon: '⚡',
+      action(inst) {
+        inst.props = inst.props || {};
+        inst.props.powered = inst.props.powered === false;
+        window.NetworkTopology?.rebuildLinks();
+        window.CircuitCanvas?.render?.();
+      }
+    },
+  ],
+
+  pins: [
+    { id: 'PORT1',  label: 'P1',  type: PIN_TYPE.SIGNAL, x: 23,  y: 74, side: 'bottom' },
+    { id: 'PORT2',  label: 'P2',  type: PIN_TYPE.SIGNAL, x: 48,  y: 74, side: 'bottom' },
+    { id: 'PORT3',  label: 'P3',  type: PIN_TYPE.SIGNAL, x: 73,  y: 74, side: 'bottom' },
+    { id: 'PORT4',  label: 'P4',  type: PIN_TYPE.SIGNAL, x: 98,  y: 74, side: 'bottom' },
+    { id: 'UPLINK', label: 'UP',  type: PIN_TYPE.SIGNAL, x: 123, y: 74, side: 'bottom' },
+  ],
+
+  step(inst) {
+    if (window.NetworkTopology) {
+      window.NetworkTopology.ensureState(inst);
+      window.NetworkTopology.rebuildLinks();
+    }
+  },
+
+  draw(ctx, inst) {
+    const { x, y } = inst;
+    const w = inst.width || 146;
+    const h = inst.height || 74;
+    const powered = inst.props?.powered !== false;
+    const st = window.NetworkTopology?.getState(inst.id);
+    const macCount = st && st.macTable ? Object.keys(st.macTable).length : 0;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    _drawNetworkChassis(ctx, w, h, '#06b6d4', powered);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 7.2px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('GIGABIT SWITCH (L2)', 8, 15);
+
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '5.5px monospace';
+    ctx.fillText('STORE & FORWARD · MAC LEARNING', 8, 24);
+
+    // Mini status OLED
+    ctx.fillStyle = '#090d16';
+    drawRoundedRect(ctx, 8, 29, w - 16, 13, 2);
+    ctx.fill();
+    ctx.fillStyle = powered ? '#22d3ee' : '#64748b';
+    ctx.font = '5.5px monospace';
+    ctx.fillText(`MACs:${macCount}  RX:${st ? st.rxPackets : 0}  TX:${st ? st.txPackets : 0}`, 12, 37.5);
+
+    // PWR LED
+    ctx.fillStyle = powered ? '#10b981' : '#334155';
+    ctx.beginPath();
+    ctx.arc(w - 12, 12, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    _drawRj45PortArray(ctx, inst, inst.pins || this.pins, h, powered);
+
+    if (inst.selected && typeof drawSelectionRect === 'function') {
+      drawSelectionRect(ctx, -2, -2, w + 4, h + 4);
+    }
+    ctx.restore();
+  }
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * 3. Network Router (Layer 3 WAN/LAN Gateway + DHCP + NAT)
+ * ───────────────────────────────────────────────────────────────────────────── */
+defComp({
+  id: 'network_router',
+  name: 'Network Router (L3)',
+  category: 'Communication',
+  icon: '📡',
+  desc: 'Layer-3 Router with 1 WAN + 4 LAN ports, subnet routing, NAT, ARP table, and built-in DHCP server.',
+  search: 'router gateway wan lan dhcp nat layer3 subnet ip network',
+  width: 152,
+  height: 86,
+
+  defaultProps: {
+    label: 'L3 Router',
+    lanIp: '192.168.1.1',
+    lanSubnet: '255.255.255.0',
+    wanIp: '10.0.0.2',
+    wanSubnet: '255.255.255.0',
+    wanGateway: '10.0.0.1',
+    dhcpEnabled: true,
+    dhcpStart: '192.168.1.100',
+    dhcpEnd: '192.168.1.200',
+    natEnabled: true,
+    mac: '02:00:52:00:00:01',
+    powered: true,
+  },
+
+  interactive: [
+    { field: 'label', label: 'Label', type: 'text' },
+    { field: 'lanIp', label: 'LAN IP', type: 'text' },
+    { field: 'lanSubnet', label: 'LAN Subnet', type: 'text' },
+    { field: 'wanIp', label: 'WAN IP', type: 'text' },
+    { field: 'wanGateway', label: 'WAN Gateway', type: 'text' },
+    { field: 'dhcpEnabled', label: 'DHCP Server', type: 'boolean' },
+    { field: 'dhcpStart', label: 'DHCP Start', type: 'text' },
+    { field: 'dhcpEnd', label: 'DHCP End', type: 'text' },
+    { field: 'natEnabled', label: 'Enable NAT', type: 'boolean' },
+    { field: 'powered', label: 'Power On', type: 'boolean' },
+  ],
+
+  contextMenu: [
+    {
+      label: 'Open Router Console (DHCP / ARP / Routes)',
+      icon: '📡',
+      action(inst) {
+        if (window.NetworkDeviceModal) window.NetworkDeviceModal.open(inst);
+      }
+    },
+    {
+      label: 'Release All DHCP Leases',
+      icon: '🧹',
+      action(inst) {
+        const st = window.NetworkTopology?.ensureState(inst);
+        if (st) {
+          st.dhcpLeases = {};
+          window.NetworkTopology?._pushLog(inst, 'Released all DHCP leases');
+        }
+        window.CircuitCanvas?.render?.();
+      }
+    },
+    {
+      label: 'Toggle Power',
+      icon: '⚡',
+      action(inst) {
+        inst.props = inst.props || {};
+        inst.props.powered = inst.props.powered === false;
+        window.NetworkTopology?.rebuildLinks();
+        window.CircuitCanvas?.render?.();
+      }
+    },
+  ],
+
+  pins: [
+    { id: 'WAN',  label: 'WAN',  type: PIN_TYPE.SIGNAL, x: 24,  y: 86, side: 'bottom' },
+    { id: 'LAN1', label: 'L1',   type: PIN_TYPE.SIGNAL, x: 52,  y: 86, side: 'bottom' },
+    { id: 'LAN2', label: 'L2',   type: PIN_TYPE.SIGNAL, x: 77,  y: 86, side: 'bottom' },
+    { id: 'LAN3', label: 'L3',   type: PIN_TYPE.SIGNAL, x: 102, y: 86, side: 'bottom' },
+    { id: 'LAN4', label: 'L4',   type: PIN_TYPE.SIGNAL, x: 127, y: 86, side: 'bottom' },
+  ],
+
+  step(inst) {
+    if (window.NetworkTopology) {
+      window.NetworkTopology.ensureState(inst);
+      window.NetworkTopology.rebuildLinks();
+    }
+  },
+
+  draw(ctx, inst) {
+    const { x, y } = inst;
+    const w = inst.width || 152;
+    const h = inst.height || 86;
+    const p = inst.props || {};
+    const powered = p.powered !== false;
+    const st = window.NetworkTopology?.getState(inst.id);
+    const leases = st && st.dhcpLeases ? Object.keys(st.dhcpLeases).length : 0;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Side antennas
+    const drawAnt = (ax) => {
+      ctx.fillStyle = '#334155';
+      drawRoundedRect(ctx, ax, -10, 5, 13, 2);
+      ctx.fill();
+      ctx.fillStyle = powered ? '#38bdf8' : '#475569';
+      ctx.fillRect(ax + 1, -10, 3, 3);
+    };
+    drawAnt(10);
+    drawAnt(w - 15);
+
+    _drawNetworkChassis(ctx, w, h, '#8b5cf6', powered);
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 7.2px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('ROUTER (L3 GATEWAY)', 8, 15);
+
+    // Status OLED box
+    ctx.fillStyle = '#090d16';
+    drawRoundedRect(ctx, 8, 21, w - 16, 33, 3);
+    ctx.fill();
+    ctx.strokeStyle = powered ? 'rgba(139,92,246,0.45)' : '#1e293b';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+
+    ctx.font = '5.5px monospace';
+    ctx.fillStyle = powered ? '#38bdf8' : '#64748b';
+    ctx.fillText(`LAN: ${p.lanIp || '192.168.1.1'}`, 12, 30);
+    ctx.fillStyle = powered ? '#fbbf24' : '#64748b';
+    ctx.fillText(`WAN: ${p.wanIp || '10.0.0.2'}`, 12, 39);
+    ctx.fillStyle = powered ? '#34d399' : '#64748b';
+    ctx.fillText(`DHCP:${p.dhcpEnabled !== false ? 'ON' : 'OFF'}(${leases}) NAT:${p.natEnabled !== false ? 'ON' : 'OFF'}`, 12, 48);
+
+    // Power LED
+    ctx.fillStyle = powered ? '#10b981' : '#334155';
+    ctx.beginPath();
+    ctx.arc(w - 12, 12, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    _drawRj45PortArray(ctx, inst, inst.pins || this.pins, h, powered);
+
+    if (inst.selected && typeof drawSelectionRect === 'function') {
+      drawSelectionRect(ctx, -2, -2, w + 4, h + 4);
+    }
+    ctx.restore();
+  }
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * 4. Standalone Network Server (HTTP / JSON API / Echo Server)
+ * ───────────────────────────────────────────────────────────────────────────── */
+defComp({
+  id: 'network_server',
+  name: 'Network Server',
+  category: 'Communication',
+  icon: '🖥️',
+  desc: 'Standalone HTTP / JSON API / Echo / MQTT Local Broker server node. Serves web pages, REST endpoints, and MQTT pub/sub topics to MCU boards, PC, and Web Browser.',
+  search: 'server http web api mqtt broker host backend rack tcp udp network',
+  width: 112,
+  height: 88,
+
+  defaultProps: {
+    label: 'Web Server',
+    hostname: 'server1.lan',
+    ipAddress: '192.168.1.10',
+    subnet: '255.255.255.0',
+    gateway: '192.168.1.1',
+    port: 80,
+    serverMode: 'HTTP',
+    responseBody: 'Hello from ArduSim Network Server!',
+    mac: '02:00:53:00:00:10',
+    powered: true,
+  },
+
+  interactive: [
+    { field: 'label', label: 'Label', type: 'text' },
+    { field: 'hostname', label: 'Hostname', type: 'text' },
+    { field: 'ipAddress', label: 'IP Address', type: 'text' },
+    { field: 'subnet', label: 'Subnet Mask', type: 'text' },
+    { field: 'gateway', label: 'Default Gateway', type: 'text' },
+    { field: 'port', label: 'Listen Port', type: 'number', min: 1, max: 65535, step: 1 },
+    { field: 'serverMode', label: 'Mode', type: 'select', options: [
+      { value: 'HTTP', label: 'HTTP Web Server' },
+      { value: 'JSON_API', label: 'JSON REST API' },
+      { value: 'ECHO', label: 'Echo Server' },
+      { value: 'MQTT_BROKER', label: 'MQTT Local Broker (1883)' },
+    ] },
+    { field: 'responseBody', label: 'Response Body', type: 'text' },
+    { field: 'powered', label: 'Power On', type: 'boolean' },
+  ],
+
+  contextMenu: [
+    {
+      label: 'Open Server Dashboard & Editor',
+      icon: '🖥️',
+      action(inst) {
+        if (window.NetworkDeviceModal) window.NetworkDeviceModal.open(inst);
+      }
+    },
+    {
+      label: 'Open in Web Browser',
+      icon: '🌐',
+      action(inst) {
+        const topo = window.NetworkTopology;
+        if (!topo) return;
+        const ip = topo.getDeviceIp(inst);
+        const port = inst.props?.port || 80;
+        const resp = topo.handleServerHttp(inst, { method: 'GET', path: '/', clientIp: 'WebBrowser' });
+        if (window.App?.webBrowser?.showPage) {
+          window.App.webBrowser.showPage({
+            code: resp.code,
+            type: resp.type,
+            content: resp.content,
+            url: `http://${ip}:${port}/`,
+          });
+          window.App.switchBottomTab?.('webbrowser');
+        }
+      }
+    },
+    {
+      label: 'Toggle Power',
+      icon: '⚡',
+      action(inst) {
+        inst.props = inst.props || {};
+        inst.props.powered = inst.props.powered === false;
+        window.NetworkTopology?.rebuildLinks();
+        window.CircuitCanvas?.render?.();
+      }
+    },
+  ],
+
+  pins: [
+    { id: 'ETH0', label: 'ETH0', type: PIN_TYPE.SIGNAL, x: 56, y: 88, side: 'bottom' },
+  ],
+
+  step(inst, sim) {
+    if (window.NetworkTopology) {
+      window.NetworkTopology.ensureState(inst);
+      window.NetworkTopology.rebuildLinks();
+      window.NetworkTopology.registerServerOnBus(inst, sim || { isRunning: true });
+    }
+  },
+
+  draw(ctx, inst) {
+    const { x, y } = inst;
+    const w = inst.width || 112;
+    const h = inst.height || 88;
+    const p = inst.props || {};
+    const powered = p.powered !== false;
+    const st = window.NetworkTopology?.getState(inst.id);
+    const reqs = st ? st.requestCount : 0;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    const isMqtt = p.serverMode === 'MQTT_BROKER';
+    const effPort = window.NetworkTopology?.getEffectiveServerPort
+      ? window.NetworkTopology.getEffectiveServerPort(inst)
+      : (isMqtt && (!p.port || p.port === 80) ? 1883 : (p.port || 80));
+
+    _drawNetworkChassis(ctx, w, h, isMqtt ? '#ec4899' : '#10b981', powered);
+
+    // Server rack vent slits
+    ctx.fillStyle = '#090d16';
+    for (let i = 0; i < 4; i++) {
+      ctx.fillRect(8 + i * 7, 10, 4, 5);
+    }
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 6.8px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(isMqtt ? 'MQTT BRK' : 'SERVER', w - 18, 14.5);
+
+    // Status LED
+    ctx.fillStyle = powered ? (isMqtt ? '#ec4899' : '#10b981') : '#334155';
+    ctx.beginPath();
+    ctx.arc(w - 10, 12.5, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // OLED Display
+    ctx.fillStyle = '#090d16';
+    drawRoundedRect(ctx, 8, 20, w - 16, 36, 3);
+    ctx.fill();
+    ctx.strokeStyle = powered ? (isMqtt ? 'rgba(236,72,153,0.45)' : 'rgba(16,185,129,0.45)') : '#1e293b';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 5.5px monospace';
+    ctx.fillStyle = powered ? (isMqtt ? '#f472b6' : '#34d399') : '#64748b';
+    ctx.fillText(String(p.hostname || 'server1.lan').slice(0, 17), 12, 29);
+
+    ctx.font = '5.5px monospace';
+    ctx.fillStyle = powered ? '#38bdf8' : '#64748b';
+    ctx.fillText(`${p.ipAddress || '192.168.1.10'}:${effPort}`, 12, 38.5);
+
+    ctx.fillStyle = powered ? '#cbd5e1' : '#64748b';
+    if (isMqtt && st && st.mqtt) {
+      ctx.fillText(`CLI:${st.mqtt.clients.size} MSG:${st.mqtt.msgCount}`, 12, 48);
+    } else {
+      ctx.fillText(`${p.serverMode || 'HTTP'} · REQ:${reqs}`, 12, 48);
+    }
+
+    _drawRj45PortArray(ctx, inst, inst.pins || this.pins, h, powered);
+
+    if (inst.selected && typeof drawSelectionRect === 'function') {
+      drawSelectionRect(ctx, -2, -2, w + 4, h + 4);
+    }
+    ctx.restore();
+  }
+});
+
+/* ─────────────────────────────────────────────────────────────────────────────
+ * 5. Workstation / Client PC (Ping, HTTP Client, DHCP Client)
+ * ───────────────────────────────────────────────────────────────────────────── */
+defComp({
+  id: 'network_pc',
+  name: 'Workstation PC',
+  category: 'Communication',
+  icon: '💻',
+  desc: 'Interactive network client workstation with Ping, HTTP GET, and DHCP client tools for testing Hub/Switch/Router/Server topologies.',
+  search: 'pc computer client workstation ping dhcp http host network',
+  width: 108,
+  height: 88,
+
+  defaultProps: {
+    label: 'PC-1',
+    hostname: 'PC-1',
+    ipAddress: '192.168.1.50',
+    subnet: '255.255.255.0',
+    gateway: '192.168.1.1',
+    targetIp: '192.168.1.10',
+    targetPort: 80,
+    targetPath: '/',
+    mac: '02:00:50:00:00:50',
+    powered: true,
+  },
+
+  interactive: [
+    { field: 'label', label: 'Label', type: 'text' },
+    { field: 'hostname', label: 'Hostname', type: 'text' },
+    { field: 'ipAddress', label: 'IP Address', type: 'text' },
+    { field: 'subnet', label: 'Subnet Mask', type: 'text' },
+    { field: 'gateway', label: 'Gateway', type: 'text' },
+    { field: 'targetIp', label: 'Target IP / Host', type: 'text' },
+    { field: 'targetPort', label: 'Target Port', type: 'number', min: 1, max: 65535, step: 1 },
+    { field: 'powered', label: 'Power On', type: 'boolean' },
+  ],
+
+  contextMenu: [
+    {
+      label: 'Open Network Terminal (Ping / HTTP / DHCP)',
+      icon: '💻',
+      action(inst) {
+        if (window.NetworkDeviceModal) window.NetworkDeviceModal.open(inst);
+      }
+    },
+    {
+      label: 'Ping Target Now',
+      icon: '📶',
+      action(inst) {
+        const res = window.NetworkTopology?.ping(inst, inst.props?.targetIp || '192.168.1.10');
+        if (window.App?.showToast) {
+          window.App.showToast(res?.ok ? `Ping OK (${res.rttMs}ms)` : `Ping Failed: ${res?.error || 'Unreachable'}`, res?.ok ? 'success' : 'error');
+        }
+      }
+    },
+    {
+      label: 'Request DHCP IP from Router',
+      icon: '🔄',
+      action(inst) {
+        const res = window.NetworkTopology?.requestDhcpLease(inst);
+        if (window.App?.showToast) {
+          window.App.showToast(res?.ok ? `DHCP IP: ${res.ip}` : `DHCP Failed: ${res?.error || 'No Router'}`, res?.ok ? 'success' : 'error');
+        }
+        window.CircuitCanvas?.render?.();
+      }
+    },
+  ],
+
+  pins: [
+    { id: 'ETH0', label: 'ETH0', type: PIN_TYPE.SIGNAL, x: 54, y: 88, side: 'bottom' },
+  ],
+
+  step(inst) {
+    if (window.NetworkTopology) {
+      window.NetworkTopology.ensureState(inst);
+      window.NetworkTopology.rebuildLinks();
+    }
+  },
+
+  draw(ctx, inst) {
+    const { x, y } = inst;
+    const w = inst.width || 108;
+    const h = inst.height || 88;
+    const p = inst.props || {};
+    const powered = p.powered !== false;
+    const st = window.NetworkTopology?.getState(inst.id);
+    const up = !!(powered && st && st.ports && st.ports.ETH0 && st.ports.ETH0.up);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    _drawNetworkChassis(ctx, w, h, '#3b82f6', powered);
+
+    // Monitor bezel & screen
+    ctx.fillStyle = '#090d16';
+    drawRoundedRect(ctx, 8, 9, w - 16, 45, 3);
+    ctx.fill();
+    ctx.strokeStyle = powered ? '#38bdf8' : '#334155';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 6px monospace';
+    ctx.fillStyle = powered ? '#60a5fa' : '#64748b';
+    ctx.fillText(String(p.hostname || p.label || 'PC-1').slice(0, 15), 12, 20);
+
+    ctx.font = '5.5px monospace';
+    ctx.fillStyle = powered ? '#e2e8f0' : '#64748b';
+    ctx.fillText(`IP: ${p.ipAddress || '192.168.1.50'}`, 12, 31);
+
+    ctx.fillStyle = up ? '#34d399' : '#f87171';
+    ctx.fillText(`LINK: ${up ? 'UP 1Gbps' : 'DOWN'}`, 12, 42);
+
+    _drawRj45PortArray(ctx, inst, inst.pins || this.pins, h, powered);
+
+    if (inst.selected && typeof drawSelectionRect === 'function') {
+      drawSelectionRect(ctx, -2, -2, w + 4, h + 4);
+    }
     ctx.restore();
   }
 });

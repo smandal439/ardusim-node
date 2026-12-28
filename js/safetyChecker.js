@@ -69,6 +69,13 @@ class SafetyChecker {
         dacPins: [],
         touchPins: [],
       },
+      esp32_cam: {
+        inputOnly: [34, 35, 36, 39],
+        noInternalPull: [34, 35, 36, 39],
+        flashPins: [6, 7, 8, 9, 10, 11],
+        dacPins: [],
+        touchPins: [0, 2, 4, 12, 13, 14, 15, 32, 33],
+      },
     };
 
     const spec = specs[boardType];

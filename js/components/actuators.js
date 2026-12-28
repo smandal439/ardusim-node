@@ -786,12 +786,21 @@ defComp({
 //   }
 // });
 
+function _traceDcMotorBladePath(ctx) {
+  ctx.beginPath();
+  ctx.moveTo(-2.5, -4);
+  ctx.bezierCurveTo(-11.5, -10, -13.5, -22.5, -2.5, -27.5);
+  ctx.quadraticCurveTo(3.5, -28.5, 6.8, -24.2);
+  ctx.bezierCurveTo(9.2, -17.5, 6.0, -9.0, 2.5, -3.5);
+  ctx.closePath();
+}
+
 defComp({
   id: 'dc_motor',
   name: 'DC Motor',
   category: 'Actuators',
   icon: '🌀',
-  desc: 'Brushed DC motor (Enlarged Front View) — speed controlled by PWM',
+  desc: 'Brushed DC motor (Enlarged Front View) — speed and direction controlled by PWM or H-bridge',
   width: 80,
   height: 100,
   defaultProps: { label: 'MOTOR' },
@@ -801,10 +810,59 @@ defComp({
   ],
   draw(ctx, inst, sim) {
     const { x, y } = inst;
-    const speed = inst.runtimeState?.speed ?? 0;
-    const rpm = inst.runtimeState?.rpm ?? Math.round(Math.abs(speed) * 3000);
-    const t = sim?.simTime ?? 0;
+    const rs = inst.runtimeState || (inst.runtimeState = {});
     const cx = 40, cy = 40; // Center of front casing
+
+    // Determine target speed [-1, 1], coasting to 0 when sim stops
+    const rawTarget = Number(rs.speed ?? 0);
+    let targetSpeed = Number.isFinite(rawTarget) ? Math.max(-1, Math.min(1, rawTarget)) : 0;
+    if (!sim && (rs._driveSource === 'sim' || rs._driveSource === 'l298n')) {
+      targetSpeed = 0;
+    } else if (!sim && rs._driveSource === 'power' && typeof window !== 'undefined' && window.CircuitCanvas && !window.CircuitCanvas._hasStandalonePower) {
+      targetSpeed = 0;
+    }
+
+    // Wall-clock delta with deterministic simTime fallback for unit tests
+    const nowMs = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+      ? performance.now()
+      : Date.now();
+    const isPaused = !!(sim && sim.isPaused);
+    let dt = 0;
+    if (!isPaused && rs._lastAnimMs !== undefined) {
+      dt = Math.min(0.05, Math.max(0, (nowMs - rs._lastAnimMs) / 1000));
+    }
+    if (!isPaused && dt < 0.001 && sim && typeof sim.simTime === 'number' && rs._lastSimTime !== undefined && sim.simTime > rs._lastSimTime) {
+      dt = Math.min(0.05, (sim.simTime - rs._lastSimTime) / 1000);
+    }
+    rs._lastAnimMs = nowMs;
+    if (sim && typeof sim.simTime === 'number') rs._lastSimTime = sim.simTime;
+
+    // Smooth rotational inertia (brisk active drive/reversal, natural passive coast-down)
+    if (rs._animSpeed === undefined) rs._animSpeed = targetSpeed;
+    if (rs._animAngle === undefined) rs._animAngle = 0;
+
+    if (dt > 0) {
+      const activeDrive = Math.abs(targetSpeed) > Math.abs(rs._animSpeed)
+        || (targetSpeed !== 0 && Math.sign(targetSpeed) !== Math.sign(rs._animSpeed));
+      const accelRate = activeDrive ? 7.5 : 3.8;
+      const alpha = 1 - Math.exp(-dt * accelRate);
+      rs._animSpeed += (targetSpeed - rs._animSpeed) * alpha;
+      if (Math.abs(targetSpeed - rs._animSpeed) < 0.004) {
+        rs._animSpeed = targetSpeed;
+      }
+    }
+
+    const vel = rs._animSpeed;
+    const absVel = Math.abs(vel);
+    const dir = vel >= 0 ? 1 : -1;
+
+    // Continuous phase integration tuned to avoid 3-blade stroboscopic aliasing at 60 FPS
+    if (dt > 0 && absVel > 0.002) {
+      const omega = 1.6 + Math.pow(absVel, 0.85) * 20.5;
+      rs._animAngle = (rs._animAngle + dir * omega * dt) % (Math.PI * 200);
+    }
+    const angle = rs._animAngle;
+    const displayRpm = absVel > 0.004 ? Math.round(absVel * 3000) : 0;
 
     ctx.save();
     ctx.translate(x, y);
@@ -840,18 +898,18 @@ defComp({
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Front Face Stamped Ring
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    // Front Face Stamped Ring (subtle cool airflow rim when spinning fast)
+    ctx.strokeStyle = absVel > 0.25
+      ? `rgba(125, 211, 252, ${Math.min(0.6, 0.3 + absVel * 0.3)})`
+      : 'rgba(255, 255, 255, 0.35)';
     ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.arc(cx, cy, 30, 0, Math.PI * 2); ctx.stroke();
 
     // --- 3. Mounting Holes & Heat Vents ---
     ctx.fillStyle = '#18191c';
-    // Left & Right Screw Mounts
     ctx.beginPath(); ctx.arc(22, cy, 3.2, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(58, cy, 3.2, 0, Math.PI * 2); ctx.fill();
 
-    // Stamped Air Vent Slits
     roundRect(ctx, 33, 13, 14, 3.5, 1.5); ctx.fill();
     roundRect(ctx, 33, 63.5, 14, 3.5, 1.5); ctx.fill();
 
@@ -872,68 +930,220 @@ defComp({
     ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(cx, cy, 7.5, 0, Math.PI * 2); ctx.stroke();
 
-    // --- 5. Front Fan & Rotor Shaft ---
+    // --- 5. Front Impeller Blade Animation & Rotor Shaft ---
     ctx.save();
     ctx.translate(cx, cy);
 
-    const absSpeed = Math.abs(speed);
-    const angle = t * 0.05 * speed;
+    // 5a. Low-voltage subtle amber power halo around hub
+    if (absVel > 0.004 && absVel <= 0.25) {
+      const pulse = Math.sin(nowMs * 0.008) * 0.2 + 0.8;
+      ctx.strokeStyle = `rgba(245, 176, 65, ${(0.38 * pulse).toFixed(3)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 12.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 5b. Outer airflow swirl shimmer (high speed)
+    if (absVel > 0.30) {
+      const airStrength = Math.min(1, (absVel - 0.30) / 0.70);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.1;
+      for (let i = 0; i < 3; i++) {
+        const aBase = angle * 0.65 + (i * Math.PI * 2) / 3;
+        const aEnd = aBase - dir * (0.45 + airStrength * 0.45);
+        ctx.strokeStyle = `rgba(186, 230, 253, ${(airStrength * 0.32).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, 29.4, aBase, aEnd, dir > 0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 5c. Swept motion-blur rotor disc (smooth fade-in above absVel > 0.14)
+    if (absVel > 0.14) {
+      const discT = Math.min(1, (absVel - 0.14) / 0.86);
+      const blurAlpha = Math.pow(discT, 1.15) * 0.52;
+      const blurGrad = ctx.createRadialGradient(0, 0, 5, 0, 0, 28);
+      blurGrad.addColorStop(0.0, 'rgba(56, 189, 248, 0)');
+      blurGrad.addColorStop(0.32, `rgba(56, 189, 248, ${(blurAlpha * 0.38).toFixed(3)})`);
+      blurGrad.addColorStop(0.68, `rgba(37, 99, 235, ${(blurAlpha * 0.55).toFixed(3)})`);
+      blurGrad.addColorStop(0.92, `rgba(56, 189, 248, ${(blurAlpha * 0.28).toFixed(3)})`);
+      blurGrad.addColorStop(1.0, 'rgba(29, 78, 216, 0)');
+
+      ctx.fillStyle = blurGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle swept outer blade-tip halo ring
+      ctx.strokeStyle = `rgba(186, 230, 253, ${(blurAlpha * 0.45).toFixed(3)})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26.8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 5d. Multi-pass trailing motion-blur ghost blades
+    const ghostCount = absVel > 0.65 ? 5 : absVel > 0.40 ? 4 : absVel > 0.25 ? 3 : absVel > 0.16 ? 2 : 0;
+    if (ghostCount > 0) {
+      const blurWeight = Math.min(1, (absVel - 0.16) / 0.35);
+      const stepSpacing = 0.065 + absVel * 0.085;
+      for (let g = ghostCount; g >= 1; g--) {
+        const ghostAngle = angle - dir * g * stepSpacing;
+        const falloff = Math.pow(1 - g / (ghostCount + 1), 1.35);
+        const ghostAlpha = blurWeight * 0.36 * falloff;
+        if (ghostAlpha <= 0.01) continue;
+
+        ctx.save();
+        ctx.rotate(ghostAngle);
+        ctx.fillStyle = `rgba(56, 189, 248, ${ghostAlpha.toFixed(3)})`;
+        for (let i = 0; i < 3; i++) {
+          ctx.save();
+          ctx.rotate((i * Math.PI * 2) / 3);
+          _traceDcMotorBladePath(ctx);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+    }
+
+    // 5e. Soft drop shadow beneath primary impeller blades
+    ctx.save();
+    ctx.translate(1.0, 1.8);
     ctx.rotate(angle);
+    const shadowAlpha = Math.max(0.10, 0.24 - absVel * 0.12);
+    ctx.fillStyle = `rgba(0, 0, 0, ${shadowAlpha.toFixed(3)})`;
+    for (let i = 0; i < 3; i++) {
+      ctx.save();
+      ctx.rotate((i * Math.PI * 2) / 3);
+      _traceDcMotorBladePath(ctx);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
 
-    const opacity = Math.max(0.35, 1 - absSpeed * 0.45);
+    // 5f. Primary sculpted 3-blade impeller
+    const primaryAlpha = Math.max(0.54, 0.96 - absVel * 0.42);
+    const crispness = Math.max(0.25, 1 - absVel * 0.75);
+    const bladeGrad = ctx.createLinearGradient(-11, -10, 8, -26);
+    bladeGrad.addColorStop(0.0, '#7dd3fc');
+    bladeGrad.addColorStop(0.45, '#3498db');
+    bladeGrad.addColorStop(1.0, '#1b4f72');
 
-    // 3-Blade Front Fan
-    ctx.fillStyle = `rgba(52, 152, 219, ${opacity})`;
-    ctx.strokeStyle = `rgba(41, 128, 185, ${opacity})`;
-    ctx.lineWidth = 1.5;
-
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.globalAlpha = primaryAlpha;
     for (let i = 0; i < 3; i++) {
       ctx.save();
       ctx.rotate((i * Math.PI * 2) / 3);
 
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.bezierCurveTo(-10, -10, -11, -25, 0, -27);
-      ctx.bezierCurveTo(11, -25, 10, -10, 0, 0);
+      _traceDcMotorBladePath(ctx);
+      ctx.fillStyle = bladeGrad;
       ctx.fill();
+      ctx.strokeStyle = absVel <= 0.3 ? '#154360' : '#2980b9';
+      ctx.lineWidth = absVel <= 0.3 ? 1.35 : 1.0;
+      ctx.stroke();
+
+      // Leading-edge specular highlight
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.55 * crispness).toFixed(3)})`;
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(-2.5, -5.5);
+      ctx.bezierCurveTo(-10.0, -11.0, -11.5, -21.5, -2.0, -26.2);
+      ctx.stroke();
+
+      // High-contrast tip rim accent
+      ctx.strokeStyle = `rgba(224, 242, 254, ${(0.72 * crispness + 0.18).toFixed(3)})`;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(-2.0, -26.8);
+      ctx.quadraticCurveTo(3.2, -27.7, 6.0, -24.0);
       ctx.stroke();
 
       ctx.restore();
     }
+    ctx.restore();
 
-    // High-Speed Motion Blur Arc
-    if (absSpeed > 0.01) {
-      ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(0.65, absSpeed * 0.5)})`;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(0, 0, 21, 0, Math.PI * 1.6 * Math.sign(speed));
-      ctx.stroke();
+    // 5g. Dynamic tip-vortex comet arcs & inner velocity streaks (medium/high speed)
+    if (absVel > 0.22) {
+      const streakT = Math.min(1, (absVel - 0.22) / 0.78);
+      const arcAlpha = streakT * 0.75;
+      const arcSpan = 0.25 + streakT * 0.95;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 3; i++) {
+        // Blade tip sits near -PI/2 in local coords after rotation by angle + i*2PI/3
+        const tipAngle = angle + (i * Math.PI * 2) / 3 - Math.PI / 2;
+        const wakeEnd = tipAngle - dir * arcSpan;
+
+        ctx.strokeStyle = `rgba(224, 242, 254, ${arcAlpha.toFixed(3)})`;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 26.2, tipAngle, wakeEnd, dir > 0);
+        ctx.stroke();
+
+        // Inner velocity streak
+        const innerStart = tipAngle + dir * 0.25;
+        const innerEnd = innerStart - dir * (arcSpan * 0.65);
+        ctx.strokeStyle = `rgba(125, 211, 252, ${(arcAlpha * 0.62).toFixed(3)})`;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 17.5, innerStart, innerEnd, dir > 0);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
-    // Steel Shaft Tip (D-Profile)
-    const shaftGrad = ctx.createRadialGradient(-1.5, -1.5, 0, 0, 0, 5.5);
+    // 5h. Central Anodized Impeller Hub Collar & Steel D-Shaft (rotates synchronously)
+    ctx.save();
+    ctx.rotate(angle);
+
+    const collarGrad = ctx.createRadialGradient(-2, -2, 1, 0, 0, 8.2);
+    collarGrad.addColorStop(0, '#5d6d7e');
+    collarGrad.addColorStop(0.65, '#2c3e50');
+    collarGrad.addColorStop(1, '#17202a');
+    ctx.fillStyle = collarGrad;
+    ctx.beginPath(); ctx.arc(0, 0, 8.2, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    const shaftGrad = ctx.createRadialGradient(-1.5, -1.5, 0, 0, 0, 5.2);
     shaftGrad.addColorStop(0, '#ffffff');
-    shaftGrad.addColorStop(0.7, '#7f8c8d');
+    shaftGrad.addColorStop(0.7, '#85929e');
     shaftGrad.addColorStop(1, '#2c3e50');
 
     ctx.fillStyle = shaftGrad;
-    ctx.beginPath(); ctx.arc(0, 0, 5.5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, 5.2, 0, Math.PI * 2); ctx.fill();
 
     // D-Shaft Cutout Line
     ctx.strokeStyle = '#1a1a1a';
     ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(-4, -1.5); ctx.lineTo(4, -1.5); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-3.8, -1.4); ctx.lineTo(3.8, -1.4); ctx.stroke();
 
     ctx.restore();
+    ctx.restore();
 
-    // --- 6. RPM & Readout Text ---
-    const isActive = absSpeed > 0.01;
-    ctx.fillStyle = isActive ? '#00ffcc' : '#8a8e96';
+    // --- 6. RPM & Direction Readout ---
+    const isActive = absVel > 0.008;
+    if (!isActive) {
+      ctx.fillStyle = '#8a8e96';
+    } else if (dir < 0) {
+      ctx.fillStyle = '#38bdf8';
+    } else if (absVel <= 0.25) {
+      ctx.fillStyle = '#f5b041';
+    } else {
+      ctx.fillStyle = '#00ffcc';
+    }
     ctx.font = '600 10px "Courier New", monospace';
     ctx.textAlign = 'center';
 
-    const dirSymbol = speed > 0.01 ? '↻ ' : speed < -0.01 ? '↺ ' : '';
-    ctx.fillText(`${dirSymbol}${rpm} RPM`, cx, 94);
+    const dirSymbol = isActive ? (dir > 0 ? '↻ ' : '↺ ') : '';
+    ctx.fillText(`${dirSymbol}${displayRpm} RPM`, cx, 94);
 
     if (inst.selected && typeof drawSelectionRect === 'function') {
       drawSelectionRect(ctx, 3, 3, 74, 95);
@@ -2248,6 +2458,10 @@ class SSR8ChComponent extends Component {
 }
 
 class DCMotorComponent extends Component {
+  constructor(instance) {
+    super(instance);
+    if (!this.inst.runtimeState) this.inst.runtimeState = this.runtimeState;
+  }
   getPins() {
     return [
       { id: 'in', label: 'IN', type: PIN_TYPE.PWM, x: 30, y: 100, side: 'bottom' },
@@ -2255,35 +2469,102 @@ class DCMotorComponent extends Component {
     ];
   }
   update(canvas) {
-    let pwm = 0;
-    const inPin = this.getConnectedPinNum('in');
-    if (inPin !== null && window.ArduinoSim && window.ArduinoSim.pinStates) {
-      pwm = window.ArduinoSim.pinStates[`pin_${inPin}`] || 0;
+    if (canvas) this.canvas = canvas;
+    const cv = canvas || (typeof window !== 'undefined' ? window.CircuitCanvas : null);
+    const sim = (cv && typeof cv._getSimForInst === 'function' ? cv._getSimForInst(this.inst) : null)
+      || (typeof window !== 'undefined' ? window.ArduinoSim : null);
+    const simRunning = !!(sim && sim.isRunning !== false && sim.pinStates);
+
+    let speed = 0;
+    let driveSource = 'none';
+
+    // 1. Direct MCU / PLC pin drive (PWM or digital HIGH/LOW)
+    if (simRunning) {
+      const inPin = this.getConnectedPinNum('in');
+      const gndPin = this.getConnectedPinNum('gnd');
+      const readNormalizedPin = (pinNum) => {
+        if (pinNum === null) return 0;
+        const key = `pin_${pinNum}`;
+        const raw = Number(sim.pinStates[key] || 0);
+        if (raw <= 0) return 0;
+        const mode = sim.pinModes && sim.pinModes[key];
+        if (raw === 1 && mode !== 'PWM') return 1;
+        return Math.max(0, Math.min(1, raw / 255));
+      };
+
+      const inDrive = readNormalizedPin(inPin);
+      const gndDrive = readNormalizedPin(gndPin);
+      if (inDrive > 0 && (gndPin === null || gndDrive === 0 || this.hasGround('gnd'))) {
+        speed = inDrive;
+        driveSource = 'sim';
+      } else if (gndDrive > 0 && inDrive === 0 && (inPin !== null || this.hasGround('in'))) {
+        speed = -gndDrive;
+        driveSource = 'sim';
+      }
     }
-    if (pwm === 0) {
-      const targets = this.findConnected('in', 'l298n');
-      if (targets.length > 0) {
-        const l298 = targets[0];
-        const canvas = window.CircuitCanvas;
-        let pinId = null;
-        if (canvas && canvas._getWireTarget) {
-          const wt = canvas._getWireTarget(this.id, 'in');
-          if (wt && wt.inst.type === 'l298n') pinId = wt.pinId;
+
+    // 2. L298N H-bridge motor driver (preserves direction & terminal polarity)
+    if (speed === 0 && simRunning) {
+      const readL298Channel = (motorPinId) => {
+        let target = null;
+        if (cv && typeof cv._getWireTarget === 'function') {
+          const wt = cv._getWireTarget(this.id, motorPinId);
+          if (wt && wt.inst && wt.inst.type === 'l298n') target = wt;
         }
-        if (pinId === 'OUT1' || pinId === 'OUT2') pwm = Math.abs((l298.runtimeState?.motorA || 0)) * 255;
-        else if (pinId === 'OUT3' || pinId === 'OUT4') pwm = Math.abs((l298.runtimeState?.motorB || 0)) * 255;
+        if (!target) {
+          const targets = this.findConnected(motorPinId, 'l298n');
+          if (targets.length > 0 && cv && cv.wires) {
+            const l298Inst = targets[0];
+            const w = cv.wires.find(wire =>
+              (wire.from.instId === this.id && wire.from.pinId === motorPinId && wire.to.instId === l298Inst.id) ||
+              (wire.to.instId === this.id && wire.to.pinId === motorPinId && wire.from.instId === l298Inst.id)
+            );
+            if (w) {
+              const l298Pin = w.from.instId === l298Inst.id ? w.from.pinId : w.to.pinId;
+              target = { inst: l298Inst, pinId: l298Pin };
+            }
+          }
+        }
+        if (!target) return 0;
+        const l298Rs = target.inst.runtimeState || {};
+        if (target.pinId === 'OUT1') return Number(l298Rs.motorA || 0);
+        if (target.pinId === 'OUT2') return -Number(l298Rs.motorA || 0);
+        if (target.pinId === 'OUT3') return Number(l298Rs.motorB || 0);
+        if (target.pinId === 'OUT4') return -Number(l298Rs.motorB || 0);
+        return 0;
+      };
+
+      const inL298 = readL298Channel('in');
+      const gndL298 = readL298Channel('gnd');
+      if (inL298 !== 0) {
+        speed = Math.max(-1, Math.min(1, inL298));
+        driveSource = 'l298n';
+      } else if (gndL298 !== 0) {
+        speed = Math.max(-1, Math.min(1, -gndL298));
+        driveSource = 'l298n';
       }
     }
-    let speed = Math.max(0, Math.min(1, (Number(pwm) || 0) / 255));
+
+    // 3. Direct DC power / electrical net (bench supply, power_5v, battery, etc.)
     if (speed === 0) {
-      const source = this.getSource('in');
+      const sourceIn = this.getSource('in');
       const hasGnd = this.hasGround('gnd');
-      if (hasGnd && source && source.voltage > 0) {
-        speed = Math.min(1, source.voltage / 12);
+      const sourceGnd = this.getSource('gnd');
+      const hasInGnd = this.hasGround('in');
+      const isSimType = (src) => src && (src.type === 'digital' || src.type === 'dac');
+
+      if (hasGnd && sourceIn && sourceIn.voltage > 0 && (simRunning || !isSimType(sourceIn))) {
+        speed = Math.min(1, sourceIn.voltage / 12);
+        driveSource = isSimType(sourceIn) ? 'sim' : 'power';
+      } else if (hasInGnd && sourceGnd && sourceGnd.voltage > 0 && (simRunning || !isSimType(sourceGnd))) {
+        speed = -Math.min(1, sourceGnd.voltage / 12);
+        driveSource = isSimType(sourceGnd) ? 'sim' : 'power';
       }
     }
+
     this.runtimeState.speed = speed;
-    this.runtimeState.rpm = Math.round(speed * 120);
+    this.runtimeState.rpm = Math.round(Math.abs(speed) * 3000);
+    this.runtimeState._driveSource = driveSource;
   }
 }
 
@@ -2305,15 +2586,30 @@ class L298NComponent extends Component {
     ];
   }
   update(canvas) {
-    const sim = window.ArduinoSim;
-    if (!sim || !sim.pinStates) return;
+    if (canvas) this.canvas = canvas;
+    const cv = canvas || (typeof window !== 'undefined' ? window.CircuitCanvas : null);
+    const sim = (cv && typeof cv._getSimForInst === 'function' ? cv._getSimForInst(this.inst) : null)
+      || (typeof window !== 'undefined' ? window.ArduinoSim : null);
+    if (!sim || sim.isRunning === false || !sim.pinStates) {
+      this.runtimeState.motorA = 0;
+      this.runtimeState.motorB = 0;
+      return;
+    }
     const readPin = (pid) => {
       const pn = this.getConnectedPinNum(pid);
       return pn !== null ? (sim.pinStates[`pin_${pn}`] || 0) : 0;
     };
+    const readEnable = (pid) => {
+      const pn = this.getConnectedPinNum(pid);
+      if (pn === null) return 0;
+      const key = `pin_${pn}`;
+      const raw = Number(sim.pinStates[key] || 0);
+      if (raw === 1 && sim.pinModes?.[key] !== 'PWM') return 255;
+      return raw;
+    };
     const in1 = readPin('IN1'), in2 = readPin('IN2');
     const in3 = readPin('IN3'), in4 = readPin('IN4');
-    const ena = readPin('ENA'), enb = readPin('ENB');
+    const ena = readEnable('ENA'), enb = readEnable('ENB');
     let motorA = 0;
     if (in1 && !in2) motorA = ena / 255;
     else if (!in1 && in2) motorA = -(ena / 255);
@@ -3390,3 +3686,297 @@ registerComponent('l298n', L298NComponent);
 registerComponent('stepper_28byj', Stepper28BYJComponent);
 registerComponent('tb6600', TB6600Component);
 registerComponent('nema17', Nema17Component);
+
+/* ═══════════════════════ Smart Irrigation Actuators: DC Water Pump & Solenoid Valve ═══════════════════════ */
+
+function _resolveTwoPinActuatorDrive(comp, canvas, posPinId, negPinId, ratedVoltage = 5) {
+  const cv = canvas || (typeof window !== 'undefined' ? window.CircuitCanvas : null);
+  const sim = (cv && typeof cv._getSimForInst === 'function' ? cv._getSimForInst(comp.inst) : null)
+    || (typeof window !== 'undefined' ? window.ArduinoSim : null);
+  const simRunning = !!(sim && sim.isRunning !== false && sim.pinStates);
+  const eng = comp.engine || cv?.engine || null;
+
+  let voltage = 0;
+  let duty = 0;
+
+  // 1. Solved nodal voltages first (captures Battery, Bench PSU, Power 5V, Relay, MOSFET, NPN, BJT drivers, and active MCU HIGH)
+  if (eng && typeof eng.getVoltageAtPin === 'function') {
+    const netPos = eng.getNetForPin(comp.id, posPinId);
+    const netNeg = eng.getNetForPin(comp.id, negPinId);
+    const posHasGndOrSrc = netPos && ((netPos.sources && netPos.sources.length > 0) || (netPos.grounds && netPos.grounds.length > 0));
+    const negHasGndOrSrc = netNeg && ((netNeg.sources && netNeg.sources.length > 0) || (netNeg.grounds && netNeg.grounds.length > 0));
+    if (posHasGndOrSrc && negHasGndOrSrc) {
+      const vP = eng.getVoltageAtPin(comp.id, posPinId) || 0;
+      const vN = eng.getVoltageAtPin(comp.id, negPinId) || 0;
+      voltage = Math.max(0, vP - vN);
+      duty = Math.min(1, voltage / Math.max(3, ratedVoltage));
+    }
+  }
+
+  // 2. Fallback direct MCU pin / PWM drive when sim is running
+  if (duty === 0 && simRunning && cv && typeof cv._getConnectedPinNum === 'function') {
+    const pNum = cv._getConnectedPinNum(comp.id, posPinId);
+    const hasNegGnd = comp.hasGround(negPinId) || (cv._getConnectedPinNum(comp.id, negPinId) !== null && !(sim.pinStates[`pin_${cv._getConnectedPinNum(comp.id, negPinId)}`] > 0));
+    if (pNum !== null && hasNegGnd) {
+      const raw = Number(sim.pinStates[`pin_${pNum}`] || 0);
+      if (raw > 0) {
+        duty = (raw === 1 && sim.pinModes?.[`pin_${pNum}`] !== 'PWM') ? 1 : Math.min(1, raw / 255);
+        voltage = duty * 5.0;
+      }
+    }
+  }
+
+  // 3. Fallback tracePinNet (e.g. relay contacts)
+  if (duty === 0) {
+    const src = comp.getSource(posPinId);
+    const gnd = comp.hasGround(negPinId);
+    if (src && gnd && src.voltage > 0) {
+      voltage = src.voltage;
+      duty = Math.min(1, voltage / Math.max(3, ratedVoltage));
+    }
+  }
+
+  const active = duty > 0.05 && voltage >= 1.5;
+  return { duty: active ? duty : 0, voltage: active ? voltage : 0, active };
+}
+
+defComp({
+  id: 'dc_water_pump',
+  name: 'DC Water Pump',
+  category: 'Actuators',
+  icon: '💧',
+  desc: 'Submersible DC centrifugal water pump (5V–12V) — animated impeller and water flow via Relay, MOSFET, or PWM',
+  width: 84,
+  height: 92,
+  defaultProps: { label: 'PUMP', ratedVoltage: 5 },
+  pins: [
+    { id: 'in', label: '+', type: PIN_TYPE.PWM, x: 30, y: 92, side: 'bottom' },
+    { id: 'gnd', label: '−', type: PIN_TYPE.GND, x: 54, y: 92, side: 'bottom' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const rs = inst.runtimeState || {};
+    const active = !!rs.active;
+    const flow = Number(rs.flowRateLPM || 0);
+    const phase = Number(rs._animPhase || 0);
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Top discharge nozzle pipe
+    ctx.fillStyle = '#e2e8f0';
+    roundRect(ctx, 36, 4, 12, 16, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Animated water jet shooting from nozzle when active
+    if (active) {
+      const streamGrad = ctx.createLinearGradient(42, 0, 42, 10);
+      streamGrad.addColorStop(0, 'rgba(56, 189, 248, 0.95)');
+      streamGrad.addColorStop(1, 'rgba(14, 165, 233, 0.3)');
+      ctx.fillStyle = streamGrad;
+      const pulseW = 6 + Math.sin(phase * 3) * 1.5;
+      roundRect(ctx, 42 - pulseW / 2, -6, pulseW, 12, 3);
+      ctx.fill();
+    }
+
+    // Pump cylindrical ABS body
+    const bodyGrad = ctx.createLinearGradient(12, 18, 72, 74);
+    bodyGrad.addColorStop(0, '#f8fafc');
+    bodyGrad.addColorStop(0.55, '#cbd5e1');
+    bodyGrad.addColorStop(1, '#94a3b8');
+    ctx.fillStyle = bodyGrad;
+    roundRect(ctx, 14, 18, 56, 56, 8);
+    ctx.fill();
+    ctx.strokeStyle = active ? '#0ea5e9' : '#475569';
+    ctx.lineWidth = active ? 1.5 : 1;
+    ctx.stroke();
+
+    // Blue intake grille / impeller sight circle
+    ctx.fillStyle = '#0c4a6e';
+    ctx.beginPath(); ctx.arc(42, 44, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Rotating 4-blade impeller
+    ctx.save();
+    ctx.translate(42, 44);
+    ctx.rotate(phase);
+    ctx.fillStyle = active ? '#7dd3fc' : '#64748b';
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      roundRect(ctx, -2, -13, 4, 11, 1.5);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    // Live flow readout pill
+    ctx.fillStyle = '#09111e';
+    roundRect(ctx, 18, 63, 48, 11, 2.5);
+    ctx.fill();
+    ctx.fillStyle = active ? '#38bdf8' : '#64748b';
+    ctx.font = 'bold 6.5px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(active ? `${flow.toFixed(1)} L/m` : 'PUMP OFF', 42, 70.5);
+
+    // Bottom pin leads (+ / -)
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(28.5, 74, 3, 18);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(52.5, 74, 3, 18);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 6px monospace';
+    ctx.fillText('+', 24, 83);
+    ctx.fillText('−', 60, 83);
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 90, 98);
+    ctx.restore();
+  }
+});
+
+class DCWaterPumpComponent extends Component {
+  constructor(inst) {
+    super(inst);
+    if (!this.inst.runtimeState) this.inst.runtimeState = this.runtimeState;
+  }
+  getPins() {
+    return [
+      { id: 'in', label: '+', type: PIN_TYPE.PWM, x: 30, y: 92, side: 'bottom' },
+      { id: 'gnd', label: '−', type: PIN_TYPE.GND, x: 54, y: 92, side: 'bottom' },
+    ];
+  }
+  update(canvas) {
+    if (canvas) this.canvas = canvas;
+    const ratedV = Number(this.props?.ratedVoltage || 5);
+    const { duty, voltage, active } = _resolveTwoPinActuatorDrive(this, canvas, 'in', 'gnd', ratedV);
+    const rs = this.inst.runtimeState || (this.inst.runtimeState = {});
+    rs.active = active;
+    rs.speed = duty;
+    rs.voltage = voltage;
+    rs.flowRateLPM = active ? Number((duty * 2.4).toFixed(2)) : 0;
+    rs.current_mA = active ? Math.round(duty * 240) : 0;
+    if (active) {
+      rs._animPhase = ((rs._animPhase || 0) + 0.35 * Math.max(0.3, duty)) % (Math.PI * 2);
+    }
+  }
+}
+registerComponent('dc_water_pump', DCWaterPumpComponent);
+
+defComp({
+  id: 'solenoid_valve',
+  name: 'Solenoid Water Valve',
+  category: 'Actuators',
+  icon: '🚰',
+  desc: 'Normally-closed electromagnetic water valve (5V/12V) — opens water flow when coil is energized',
+  width: 90,
+  height: 84,
+  defaultProps: { label: 'VALVE', coilOhms: 24 },
+  pins: [
+    { id: 'pos', label: '+', type: PIN_TYPE.SIGNAL, x: 32, y: 84, side: 'bottom' },
+    { id: 'neg', label: '−', type: PIN_TYPE.GND, x: 58, y: 84, side: 'bottom' },
+  ],
+  draw(ctx, inst, sim) {
+    const { x, y } = inst;
+    const rs = inst.runtimeState || {};
+    const open = !!rs.open;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Brass inlet & outlet pipe fittings
+    const brassGrad = ctx.createLinearGradient(4, 38, 86, 58);
+    brassGrad.addColorStop(0, '#b45309');
+    brassGrad.addColorStop(0.5, '#f59e0b');
+    brassGrad.addColorStop(1, '#92400e');
+    ctx.fillStyle = brassGrad;
+    roundRect(ctx, 4, 42, 82, 18, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Thread ridges left & right
+    ctx.strokeStyle = '#78350f';
+    for (let tx = 7; tx <= 14; tx += 3) {
+      ctx.beginPath(); ctx.moveTo(tx, 42); ctx.lineTo(tx, 60); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(86 - tx + 4, 42); ctx.lineTo(86 - tx + 4, 60); ctx.stroke();
+    }
+
+    // Blue electromagnetic coil housing
+    const coilGrad = ctx.createLinearGradient(22, 8, 68, 44);
+    coilGrad.addColorStop(0, open ? '#2563eb' : '#1e3a8a');
+    coilGrad.addColorStop(1, open ? '#1d4ed8' : '#172554');
+    ctx.fillStyle = coilGrad;
+    roundRect(ctx, 22, 8, 46, 36, 4);
+    ctx.fill();
+    ctx.strokeStyle = open ? '#38bdf8' : '#475569';
+    ctx.lineWidth = open ? 1.5 : 1;
+    ctx.stroke();
+
+    // Energized indicator LED & coil label
+    ctx.fillStyle = open ? '#4ade80' : '#334155';
+    ctx.beginPath(); ctx.arc(60, 15, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 6px "JetBrains Mono", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('SOLENOID', 45, 20);
+
+    // Valve sight-glass window showing plunger & water stream
+    ctx.fillStyle = '#09111e';
+    roundRect(ctx, 27, 25, 36, 15, 2.5);
+    ctx.fill();
+    if (open) {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.8)';
+      ctx.fillRect(28, 30, 34, 5);
+    } else {
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(42, 26, 6, 13); // closed plunger gate
+    }
+    ctx.fillStyle = open ? '#ffffff' : '#f87171';
+    ctx.font = 'bold 6px "JetBrains Mono", monospace';
+    ctx.fillText(open ? 'OPEN' : 'CLOSED', 45, 53.5);
+
+    // Coil leads (+ / -)
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(30.5, 60, 3, 24);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(56.5, 60, 3, 24);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 6px monospace';
+    ctx.fillText('+', 26, 73);
+    ctx.fillText('−', 64, 73);
+
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 96, 90);
+    ctx.restore();
+  }
+});
+
+class SolenoidValveComponent extends Component {
+  constructor(inst) {
+    super(inst);
+    if (!this.inst.runtimeState) this.inst.runtimeState = this.runtimeState;
+  }
+  getPins() {
+    return [
+      { id: 'pos', label: '+', type: PIN_TYPE.SIGNAL, x: 32, y: 84, side: 'bottom' },
+      { id: 'neg', label: '−', type: PIN_TYPE.GND, x: 58, y: 84, side: 'bottom' },
+    ];
+  }
+  update(canvas) {
+    if (canvas) this.canvas = canvas;
+    const { duty, voltage, active } = _resolveTwoPinActuatorDrive(this, canvas, 'pos', 'neg', 5);
+    const coilOhms = Math.max(5, Number(this.props?.coilOhms || 24));
+    const rs = this.inst.runtimeState || (this.inst.runtimeState = {});
+    rs.open = active;
+    rs.active = active;
+    rs.voltage = voltage;
+    rs.duty = duty;
+    rs.current_mA = active ? Math.round(((voltage > 0 ? voltage : 5.0) / coilOhms) * 1000) : 0;
+  }
+}
+registerComponent('solenoid_valve', SolenoidValveComponent);

@@ -196,6 +196,7 @@ window.ArduinoLibs['Zigbee'] = {
         bus.panId = _panId;
 
         bus.nodes[_myNodeId] = {
+          nodeId: _myNodeId,
           shortAddr: _myShortAddr,
           channel: _channel,
           panId: _panId,
@@ -362,7 +363,7 @@ window.ArduinoLibs['Zigbee'] = {
               if (node.recvCb && node.simulator) {
                 (function(n) {
                   setTimeout(function() {
-                    try { n.recvCb(payload, payload.length); } catch (e) {}
+                    try { Promise.resolve(n.recvCb(payload, payload.length)).catch(function() {}); } catch (e) {}
                   }, Math.max(5, 15 / (self.speed || 1)));
                 })(node);
                 delivered = true;
@@ -373,7 +374,7 @@ window.ArduinoLibs['Zigbee'] = {
           if (_sendCb) {
             (function(status) {
               setTimeout(function() {
-                try { _sendCb(status); } catch (e) {}
+                try { Promise.resolve(_sendCb(status)).catch(function() {}); } catch (e) {}
               }, Math.max(5, 15 / (self.speed || 1)));
             })(delivered ? 0 : 1);
           }
@@ -399,7 +400,7 @@ window.ArduinoLibs['Zigbee'] = {
             self._serialLog('[Zigbee] TX FAIL: no route to ' + _addrToStr(destAddr) + '\n', 'system');
             if (_sendCb) {
               setTimeout(function() {
-                try { _sendCb(1); } catch (e) {} // ZIGBEE_SEND_FAIL
+                try { Promise.resolve(_sendCb(1)).catch(function() {}); } catch (e) {} // ZIGBEE_SEND_FAIL
               }, Math.max(5, 15 / (self.speed || 1)));
             }
 
@@ -423,14 +424,14 @@ window.ArduinoLibs['Zigbee'] = {
           var targetRef = targetNode;
           setTimeout(function() {
             if (targetRef.recvCb) {
-              try { targetRef.recvCb(payload, payload.length); } catch (e) {}
+              try { Promise.resolve(targetRef.recvCb(payload, payload.length)).catch(function() {}); } catch (e) {}
             }
           }, Math.max(5, 15 / (self.speed || 1)));
 
           // Trigger send callback
           if (_sendCb) {
             setTimeout(function() {
-              try { _sendCb(0); } catch (e) {} // ZIGBEE_SEND_SUCCESS
+              try { Promise.resolve(_sendCb(0)).catch(function() {}); } catch (e) {} // ZIGBEE_SEND_SUCCESS
             }, Math.max(5, 15 / (self.speed || 1)));
           }
 

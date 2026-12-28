@@ -1,0 +1,121 @@
+{
+  "id": "subcircuit_r2r_dac_waveform",
+  "name": "Black-Box 4-Bit R-2R DAC & Status LED Module",
+  "icon": "📦",
+  "desc": "Demonstrates reusable black-box subcircuit modules: a 4-Bit R-2R Ladder DAC (8 resistors packaged into 1 IC-style block) generating 16 analog voltage steps read back on A0, plus a 3-LED Status Module showing live Red/Yellow/Green dots.",
+  "tags": [
+    "subcircuit",
+    "black-box",
+    "module",
+    "dac",
+    "r2r",
+    "arduino"
+  ],
+  "circuit": {
+    "subcircuits": [
+      {
+        "id": "subckt_r2r_dac_4bit",
+        "name": "4-Bit R-2R DAC",
+        "color": "#1d4ed8",
+        "builtIn": true,
+        "desc": "8-resistor R-2R ladder (10kΩ/20kΩ) converting 4 digital bits (B0-B3) into 16 analog voltage levels (0V to 4.69V)",
+        "search": "dac r2r ladder 4bit analog converter digital resistors",
+        "ports": [
+          { "id": "B0", "label": "B0", "type": "signal", "targetInstId": "r_b0", "targetPinId": "p1", "side": "left" },
+          { "id": "B1", "label": "B1", "type": "signal", "targetInstId": "r_b1", "targetPinId": "p1", "side": "left" },
+          { "id": "B2", "label": "B2", "type": "signal", "targetInstId": "r_b2", "targetPinId": "p1", "side": "left" },
+          { "id": "B3", "label": "B3", "type": "signal", "targetInstId": "r_b3", "targetPinId": "p1", "side": "left" },
+          { "id": "GND", "label": "GND", "type": "gnd", "targetInstId": "r_gnd", "targetPinId": "p2", "side": "left" },
+          { "id": "VOUT", "label": "VOUT", "type": "signal", "targetInstId": "r_b3", "targetPinId": "p2", "side": "right" }
+        ],
+        "components": [
+          { "id": "r_gnd", "type": "resistor", "x": 0, "y": 0, "rotation": 0, "props": { "value": 20, "unit": "kΩ" } },
+          { "id": "r_b0", "type": "resistor", "x": 0, "y": 70, "rotation": 0, "props": { "value": 20, "unit": "kΩ" } },
+          { "id": "r_s01", "type": "resistor", "x": 90, "y": 35, "rotation": 0, "props": { "value": 10, "unit": "kΩ" } },
+          { "id": "r_b1", "type": "resistor", "x": 90, "y": 110, "rotation": 0, "props": { "value": 20, "unit": "kΩ" } },
+          { "id": "r_s12", "type": "resistor", "x": 180, "y": 35, "rotation": 0, "props": { "value": 10, "unit": "kΩ" } },
+          { "id": "r_b2", "type": "resistor", "x": 180, "y": 110, "rotation": 0, "props": { "value": 20, "unit": "kΩ" } },
+          { "id": "r_s23", "type": "resistor", "x": 270, "y": 35, "rotation": 0, "props": { "value": 10, "unit": "kΩ" } },
+          { "id": "r_b3", "type": "resistor", "x": 270, "y": 110, "rotation": 0, "props": { "value": 20, "unit": "kΩ" } }
+        ],
+        "wires": [
+          { "id": "w1", "from": { "instId": "r_gnd", "pinId": "p1" }, "to": { "instId": "r_b0", "pinId": "p2" } },
+          { "id": "w2", "from": { "instId": "r_b0", "pinId": "p2" }, "to": { "instId": "r_s01", "pinId": "p1" } },
+          { "id": "w3", "from": { "instId": "r_s01", "pinId": "p2" }, "to": { "instId": "r_b1", "pinId": "p2" } },
+          { "id": "w4", "from": { "instId": "r_b1", "pinId": "p2" }, "to": { "instId": "r_s12", "pinId": "p1" } },
+          { "id": "w5", "from": { "instId": "r_s12", "pinId": "p2" }, "to": { "instId": "r_b2", "pinId": "p2" } },
+          { "id": "w6", "from": { "instId": "r_b2", "pinId": "p2" }, "to": { "instId": "r_s23", "pinId": "p1" } },
+          { "id": "w7", "from": { "instId": "r_s23", "pinId": "p2" }, "to": { "instId": "r_b3", "pinId": "p2" } }
+        ]
+      },
+      {
+        "id": "subckt_status_led_3ch",
+        "name": "3-LED Status Mod",
+        "color": "#047857",
+        "builtIn": true,
+        "desc": "Triple Red/Yellow/Green status LED indicator bank with built-in 220Ω series resistors and common GND",
+        "search": "traffic light status led bank red yellow green indicator module",
+        "ports": [
+          { "id": "R_IN", "label": "R_IN", "type": "signal", "targetInstId": "r_red", "targetPinId": "p1", "side": "left" },
+          { "id": "Y_IN", "label": "Y_IN", "type": "signal", "targetInstId": "r_yel", "targetPinId": "p1", "side": "left" },
+          { "id": "G_IN", "label": "G_IN", "type": "signal", "targetInstId": "r_grn", "targetPinId": "p1", "side": "left" },
+          { "id": "GND", "label": "GND", "type": "gnd", "targetInstId": "led_g", "targetPinId": "cathode", "side": "right" }
+        ],
+        "components": [
+          { "id": "r_red", "type": "resistor", "x": 0, "y": 0, "rotation": 0, "props": { "value": 220, "unit": "Ω" } },
+          { "id": "led_r", "type": "led", "x": 90, "y": 0, "rotation": 0, "props": { "color": "#ff3333", "colorName": "Red" } },
+          { "id": "r_yel", "type": "resistor", "x": 0, "y": 80, "rotation": 0, "props": { "value": 220, "unit": "Ω" } },
+          { "id": "led_y", "type": "led_yellow", "x": 90, "y": 80, "rotation": 0, "props": { "color": "#ffee33", "colorName": "Yellow" } },
+          { "id": "r_grn", "type": "resistor", "x": 0, "y": 160, "rotation": 0, "props": { "value": 220, "unit": "Ω" } },
+          { "id": "led_g", "type": "led_green", "x": 90, "y": 160, "rotation": 0, "props": { "color": "#33ff66", "colorName": "Green" } }
+        ],
+        "wires": [
+          { "id": "w1", "from": { "instId": "r_red", "pinId": "p2" }, "to": { "instId": "led_r", "pinId": "anode" } },
+          { "id": "w2", "from": { "instId": "r_yel", "pinId": "p2" }, "to": { "instId": "led_y", "pinId": "anode" } },
+          { "id": "w3", "from": { "instId": "r_grn", "pinId": "p2" }, "to": { "instId": "led_g", "pinId": "anode" } },
+          { "id": "w4", "from": { "instId": "led_r", "pinId": "cathode" }, "to": { "instId": "led_y", "pinId": "cathode" } },
+          { "id": "w5", "from": { "instId": "led_y", "pinId": "cathode" }, "to": { "instId": "led_g", "pinId": "cathode" } }
+        ]
+      }
+    ],
+    "components": [
+      {
+        "id": "uno1",
+        "type": "arduino_uno",
+        "x": 120,
+        "y": 140,
+        "rotation": 0,
+        "props": { "label": "UNO" }
+      },
+      {
+        "id": "dac_mod1",
+        "type": "subckt_r2r_dac_4bit",
+        "x": 470,
+        "y": 80,
+        "rotation": 0,
+        "props": { "label": "4-Bit R-2R DAC" }
+      },
+      {
+        "id": "led_mod1",
+        "type": "subckt_status_led_3ch",
+        "x": 470,
+        "y": 270,
+        "rotation": 0,
+        "props": { "label": "3-LED Status Mod" }
+      }
+    ],
+    "wires": [
+      { "id": "w_d2_b0", "from": { "instId": "uno1", "pinId": "D2" }, "to": { "instId": "dac_mod1", "pinId": "B0" }, "color": "#38bdf8" },
+      { "id": "w_d3_b1", "from": { "instId": "uno1", "pinId": "D3" }, "to": { "instId": "dac_mod1", "pinId": "B1" }, "color": "#818cf8" },
+      { "id": "w_d4_b2", "from": { "instId": "uno1", "pinId": "D4" }, "to": { "instId": "dac_mod1", "pinId": "B2" }, "color": "#a78bfa" },
+      { "id": "w_d5_b3", "from": { "instId": "uno1", "pinId": "D5" }, "to": { "instId": "dac_mod1", "pinId": "B3" }, "color": "#c084fc" },
+      { "id": "w_gnd_dac", "from": { "instId": "uno1", "pinId": "GND1" }, "to": { "instId": "dac_mod1", "pinId": "GND" }, "color": "#475569" },
+      { "id": "w_vout_a0", "from": { "instId": "dac_mod1", "pinId": "VOUT" }, "to": { "instId": "uno1", "pinId": "A0" }, "color": "#f59e0b" },
+      { "id": "w_d8_r", "from": { "instId": "uno1", "pinId": "D8" }, "to": { "instId": "led_mod1", "pinId": "R_IN" }, "color": "#ef4444" },
+      { "id": "w_d9_y", "from": { "instId": "uno1", "pinId": "D9" }, "to": { "instId": "led_mod1", "pinId": "Y_IN" }, "color": "#eab308" },
+      { "id": "w_d10_g", "from": { "instId": "uno1", "pinId": "D10" }, "to": { "instId": "led_mod1", "pinId": "G_IN" }, "color": "#22c55e" },
+      { "id": "w_gnd_led", "from": { "instId": "uno1", "pinId": "GND_D" }, "to": { "instId": "led_mod1", "pinId": "GND" }, "color": "#475569" }
+    ]
+  },
+  "code": "/*\n * Black-Box Subcircuit Demo: 4-Bit R-2R DAC + 3-LED Status Module\n * Right-click any black-box module -> Explode Black-Box to inspect its internals.\n */\n\nconst int DAC_PINS[4] = {2, 3, 4, 5}; // B0..B3\nconst int LED_R = 8, LED_Y = 9, LED_G = 10;\n\nvoid setup() {\n  Serial.begin(115200);\n  for (int i = 0; i < 4; i++) pinMode(DAC_PINS[i], OUTPUT);\n  pinMode(LED_R, OUTPUT);\n  pinMode(LED_Y, OUTPUT);\n  pinMode(LED_G, OUTPUT);\n  Serial.println(\"4-Bit R-2R DAC Subcircuit Ready\");\n}\n\nvoid loop() {\n  for (int step = 0; step < 16; step++) {\n    for (int b = 0; b < 4; b++) {\n      digitalWrite(DAC_PINS[b], (step >> b) & 1);\n    }\n    digitalWrite(LED_G, step <= 5 ? HIGH : LOW);\n    digitalWrite(LED_Y, (step > 5 && step <= 10) ? HIGH : LOW);\n    digitalWrite(LED_R, step > 10 ? HIGH : LOW);\n\n    delay(150);\n    int adc = analogRead(A0);\n    float volts = adc * (5.0 / 1023.0);\n    Serial.print(\"Step \");\n    Serial.print(step);\n    Serial.print(\" -> VOUT = \");\n    Serial.print(volts, 3);\n    Serial.println(\" V\");\n  }\n}\n"
+}

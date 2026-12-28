@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ArduSim Video Tutorials — How to Use the Simulator</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --panel: #111827;
+      --card: #172033;
+      --border: #26334d;
+      --accent: #06b6d4;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', Inter, system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; }
+    header {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      margin-bottom: 22px; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+    }
+    header h1 { font-size: 22px; }
+    header p { color: var(--muted); font-size: 13.5px; }
+    .btn {
+      display: inline-block; padding: 8px 14px; border-radius: 8px; text-decoration: none;
+      font-size: 13px; font-weight: 600; background: var(--accent); color: #04121f;
+    }
+    .grid {
+      display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(260px, 1fr); gap: 18px;
+    }
+    .stage {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+    }
+    video { width: 100%; aspect-ratio: 16 / 9; display: block; background: #04070f; }
+    .info { padding: 16px 18px; }
+    .info h2 { font-size: 17px; margin-bottom: 6px; }
+    .info p { font-size: 13.5px; color: var(--muted); }
+    .list { display: flex; flex-direction: column; gap: 10px; }
+    .item {
+      text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; color: var(--text); cursor: pointer; transition: 0.15s ease;
+    }
+    .item:hover, .item.active { border-color: var(--accent); background: rgba(6, 182, 212, 0.12); }
+    .item-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--accent); font-weight: 700; text-transform: uppercase; margin-bottom: 4px; }
+    .item-title { font-size: 14px; font-weight: 700; display: block; }
+    .item-lvl { font-size: 11.5px; color: var(--muted); margin-top: 3px; display: block; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>🎬 ArduSim Video Tutorials</h1>
+        <p>5 narrated 720p guides covering workspace basics, breadboards &amp; sensors, lab instruments, AI &amp; safety checks, and hardware export.</p>
+      </div>
+      <a class="btn" href="../../index.html">Open ArduSim Simulator →</a>
+    </header>
+    <div class="grid">
+      <div class="stage">
+        <video id="player" controls preload="metadata" playsinline src="01_getting_started_workspace.mp4"></video>
+        <div class="info">
+          <h2 id="title">Lesson 1 — Getting Started: Workspace, Wiring &amp; Simulation</h2>
+          <p id="desc">Explore the 3-pane workspace (Code Editor, Circuit Canvas, Component Library), draw colorful wires, and run your first blinking LED with Serial output.</p>
+        </div>
+      </div>
+      <div class="list" id="playlist"></div>
+    </div>
+  </div>
+  <script>
+    const VIDEOS = [
+      { file: '01_getting_started_workspace.mp4', lesson: 'Lesson 1 • 0:42', level: 'Beginner', title: 'Getting Started: Workspace, Wiring & Simulation', desc: 'Explore the 3-pane workspace (Code Editor, Circuit Canvas, Component Library), draw colorful wires, and run your first blinking LED with Serial output.' },
+      { file: '02_breadboard_sensors_sliders.mp4', lesson: 'Lesson 2 • 0:38', level: 'Beginner', title: 'Breadboards, Sensors & Live Interactive Sliders', desc: 'Build circuits on solderless breadboards with clear tie-strip highlights, sweep interactive TDS & sound sliders live, and drive I2C RGB color sensors.' },
+      { file: '03_instruments_plotter_oscilloscope_logic.mp4', lesson: 'Lesson 3 • 0:34', level: 'Intermediate', title: 'Oscilloscope, Serial Plotter & Logic Analyzer', desc: 'Inspect real-time PWM duty cycles in the DSO Oscilloscope, graph sensor values in Serial Plotter, and trace multi-pin digital waveforms.' },
+      { file: '04_ai_copilot_erc_heatmap.mp4', lesson: 'Lesson 4 • 0:38', level: 'Intermediate', title: 'AI Circuit Copilot, ERC Safety & Power Heatmap', desc: 'Generate circuits from plain English with AI Assistant, run Electrical Rule Check (Alt+E), and inspect live wire milliamps and thermal load (Alt+H).' },
+      { file: '05_debugger_subcircuits_webserial.mp4', lesson: 'Lesson 5 • 0:35', level: 'Advanced', title: 'Interactive Debugger, Subcircuits & Hardware Export', desc: 'Debug code line-by-line with breakpoints and watch variables, pack components into Reusable Subcircuit Modules, and export to USB WebSerial or Arduino IDE.' },
+    ];
+    const pl = document.getElementById('playlist');
+    const player = document.getElementById('player');
+    const titleEl = document.getElementById('title');
+    const descEl = document.getElementById('desc');
+    let activeIdx = 0;
+    function render() {
+      pl.innerHTML = '';
+      VIDEOS.forEach((v, idx) => {
+        const b = document.createElement('button');
+        b.className = 'item' + (idx === activeIdx ? ' active' : '');
+        b.innerHTML = `<div class="item-meta"><span>${v.lesson}</span><span>${v.level}</span></div><span class="item-title">${v.title}</span>`;
+        b.onclick = () => {
+          activeIdx = idx;
+          player.src = v.file;
+          titleEl.textContent = v.title;
+          descEl.textContent = v.desc;
+          render();
+          player.play().catch(() => {});
+        };
+        pl.appendChild(b);
+      });
+    }
+    render();
+  </script>
+</body>
+</html>

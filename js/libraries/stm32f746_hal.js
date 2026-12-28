@@ -2058,7 +2058,15 @@ window.ArduinoLibs['STM32F746'] = {
     function _hal_uartInit(huart) {
       var base = _resolveUartBase(huart);
       regs[base + 0x0C] = (regs[base + 0x0C] || 0) | 0x200C; // UE | TE | RE
-      if (typeof huart === 'object' && huart !== null) huart.State = 1;
+      if (typeof huart === 'object' && huart !== null) {
+        huart.State = 1;
+        if (huart.Init && huart.Init.BaudRate !== undefined) {
+          var baud = Number(huart.Init.BaudRate);
+          if (Number.isFinite(baud) && baud > 0 && (base === 0x40011000 || self.serialBaud == null)) {
+            self.serialBaud = Math.round(baud);
+          }
+        }
+      }
       return 0;
     }
 
@@ -2271,22 +2279,40 @@ window.ArduinoLibs['STM32F746'] = {
         }
       }
 
-      // 0x40: INA219 current/power monitor
-      if (addr7 === 0x40) {
-        var ina = comps.find(function (c) { return c.type === 'ina219'; });
+      // 0x40..0x45: INA219 current/power monitor
+      if (addr7 === 0x40 || addr7 === 0x41 || addr7 === 0x44 || addr7 === 0x45) {
+        var ina = comps.find(function (c) {
+          return c.type === 'ina219' && Number((c.runtimeState && c.runtimeState.address !== undefined) ? c.runtimeState.address : (c.props && c.props.address !== undefined ? c.props.address : 0x40)) === addr7;
+        });
         if (ina) {
           var irs = ina.runtimeState || {};
           var ipr = ina.props || {};
-          var busV = Number(irs.busVoltage !== undefined ? irs.busVoltage : (ipr.busVoltage !== undefined ? ipr.busVoltage : 5.0));
-          var curMa = Number(irs.current_mA !== undefined ? irs.current_mA : (ipr.current_mA !== undefined ? ipr.current_mA : 250));
-          if (start === 0x02) { // Bus voltage register (LSB = 4mV shifted << 3)
-            var bRaw = (Math.round((busV * 1000) / 4) << 3) & 0xFFFF;
-            return [(bRaw >> 8) & 0xFF, bRaw & 0xFF].slice(0, qty);
+          var rShunt = Math.max(0.001, Number(irs.shuntResistance !== undefined ? irs.shuntResistance : (ipr.shuntResistance !== undefined ? ipr.shuntResistance : 0.1)) || 0.1);
+          var powered = irs.powered !== false;
+          var sleep = Boolean(irs.powerSave);
+          var busV = powered ? Math.max(0, Number(irs.voltage !== undefined ? irs.voltage : (ipr.voltage !== undefined ? ipr.voltage : 5.0))) : 0;
+          var curMa = (powered && !sleep) ? Number(irs.current !== undefined ? irs.current : (ipr.current !== undefined ? ipr.current : 100)) : 0;
+          var shuntMv = (powered && !sleep) ? Number(irs.shuntVoltage !== undefined ? irs.shuntVoltage : (curMa * rShunt)) : 0;
+          var pwrMw = (powered && !sleep) ? Number(irs.power !== undefined ? irs.power : (busV * Math.abs(curMa))) : 0;
+          var cal = Number(irs._i2cCalWritten !== undefined ? irs._i2cCalWritten : (irs.calValue !== undefined ? irs.calValue : 4096));
+          var curLsbMa = cal > 0 ? (40.96 / (cal * rShunt)) : 0;
+          var pwrLsbMw = 20 * curLsbMa;
+          var val16 = 0;
+          if (start === 0x00) {
+            val16 = irs._i2cConfigReg !== undefined ? irs._i2cConfigReg : (sleep ? 0x3998 : 0x399F);
+          } else if (start === 0x01) {
+            val16 = Math.max(-32768, Math.min(32767, Math.round(shuntMv * 100))) & 0xFFFF;
+          } else if (start === 0x02) {
+            var bd = Math.max(0, Math.min(0x1FFF, Math.round((busV * 1000) / 4)));
+            val16 = ((bd << 3) & 0xFFF8) | 0x0002 | (irs.overflow ? 0x0001 : 0x0000);
+          } else if (start === 0x03) {
+            val16 = pwrLsbMw > 0 ? (Math.max(0, Math.min(65535, Math.round(pwrMw / pwrLsbMw))) & 0xFFFF) : 0;
+          } else if (start === 0x04) {
+            val16 = curLsbMa > 0 ? (Math.max(-32768, Math.min(32767, Math.round(curMa / curLsbMa))) & 0xFFFF) : 0;
+          } else if (start === 0x05) {
+            val16 = cal & 0xFFFF;
           }
-          if (start === 0x04) { // Current register
-            var cRaw = Math.round(curMa) & 0xFFFF;
-            return [(cRaw >> 8) & 0xFF, cRaw & 0xFF].slice(0, qty);
-          }
+          return [(val16 >> 8) & 0xFF, val16 & 0xFF].slice(0, qty);
         }
       }
 
@@ -2323,7 +2349,9 @@ window.ArduinoLibs['STM32F746'] = {
       if (addr7 === 0x68 && comps.some(function (c) { return c.type === 'mpu6050' || c.type === 'ds3231'; })) return 0;
       if (addr7 === 0x23 && comps.some(function (c) { return c.type === 'bh1750'; })) return 0;
       if ((addr7 === 0x76 || addr7 === 0x77) && comps.some(function (c) { return c.type === 'bme280' || c.type === 'bmp280'; })) return 0;
-      if (addr7 === 0x40 && comps.some(function (c) { return c.type === 'ina219'; })) return 0;
+      if ((addr7 === 0x40 || addr7 === 0x41 || addr7 === 0x44 || addr7 === 0x45) && comps.some(function (c) {
+        return c.type === 'ina219' && Number((c.runtimeState && c.runtimeState.address !== undefined) ? c.runtimeState.address : (c.props && c.props.address !== undefined ? c.props.address : 0x40)) === addr7;
+      })) return 0;
       if (addr7 === 0x29 && comps.some(function (c) { return c.type === 'vl53l0x'; })) return 0;
       if (addr7 === 0x3C && comps.some(function (c) { return c.type === 'oled_ssd1306' || c.type === 'ssd1306'; })) return 0;
       if ((addr7 === 0x27 || addr7 === 0x3F) && comps.some(function (c) { return c.type === 'lcd1602_i2c' || c.type === 'lcd_i2c'; })) return 0;

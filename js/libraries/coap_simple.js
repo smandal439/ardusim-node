@@ -164,6 +164,19 @@ window.ArduinoLibs['CoAP-Simple'] = {
           var responseStr = typeof resp === 'string' ? resp : String(resp);
           serverObj._pendingResponse = responseStr;
           self._serialLog('[CoAP-Simple] Response sent: ' + responseStr + '\n', 'system');
+          if (typeof window !== 'undefined' && window.NetworkPacketBus && typeof window.NetworkPacketBus.logPacket === 'function') {
+            window.NetworkPacketBus.logPacket({
+              protocol: 'coap',
+              from: self._wifiClientIP || ('ESP32_' + (self.boardIndex || 0)),
+              to: (Array.isArray(ip) ? ip.join('.') : String(ip || 'client')) + ':' + (port || 5683),
+              fromBoard: self.boardIndex || 0,
+              toBoard: 0xFF,
+              len: responseStr.length,
+              payload: 'RESPONSE ' + responseStr,
+              status: 'OK',
+              meta: { method: 'RESPONSE', path: '/', code: 69, port: Number(port) || 5683 },
+            });
+          }
         }
       },
     };

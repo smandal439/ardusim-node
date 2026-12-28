@@ -1,0 +1,373 @@
+{
+   "id": "gas_detection_and_notify",
+  "name": "gas detection and notify",
+  "icon": "🔧",
+  "desc": "A custom gas detection and notify circuit example.",
+  "tags": [
+    "gas",
+    "ntfy",
+    "http",
+    "smoke",
+    "mq2",
+    "esp32",
+    "relay",
+    "led",
+    "buzzer",
+    "notification",
+    "alert"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "comp_1796375407819_k5sn2",
+        "type": "esp32_devkit_v1",
+        "x": 35,
+        "y": 65,
+        "rotation": 0,
+        "props": {
+          "label": "ESP32",
+          "mac": "24:0A:C4:11:22:33"
+        }
+      },
+      {
+        "id": "comp_1796375440603_65prs",
+        "type": "wifi_module",
+        "x": 225,
+        "y": 55,
+        "rotation": 0,
+        "props": {
+          "ssid": "ArduSim_Network",
+          "password": "password123",
+          "channel": 6,
+          "ipAddress": "192.168.4.1",
+          "txPower": 20,
+          "security": "WPA2-PSK",
+          "hidden": false
+        }
+      },
+      {
+        "id": "comp_1796375501477_njm8g",
+        "type": "mq2_gas",
+        "x": 225,
+        "y": 170,
+        "rotation": 0,
+        "props": {
+          "gasLevel": 300,
+          "threshold": 500
+        }
+      },
+      {
+        "id": "comp_1796375940926_uliny",
+        "type": "relay",
+        "x": -150,
+        "y": 55,
+        "rotation": 0,
+        "props": {
+          "label": "RELAY"
+        }
+      },
+      {
+        "id": "comp_1796375957197_ptbt6",
+        "type": "led_green",
+        "x": -60,
+        "y": 180,
+        "rotation": 0,
+        "props": {
+          "color": "#33ff66",
+          "colorName": "Green"
+        }
+      },
+      {
+        "id": "comp_1796375961149_oza3c",
+        "type": "buzzer",
+        "x": -30,
+        "y": 30,
+        "rotation": 0,
+        "props": {
+          "frequency": 100,
+          "mode": "auto"
+        }
+      },
+      {
+        "id": "comp_1796376105034_e2llc",
+        "type": "bulb_12v",
+        "x": -20,
+        "y": -50,
+        "rotation": 3,
+        "props": {
+          "labelOffsetX": 5,
+          "labelOffsetY": -25
+        }
+      },
+      {
+        "id": "comp_1796485143822_3gx8x",
+        "type": "resistor",
+        "x": -65,
+        "y": 260,
+        "rotation": 1,
+        "props": {
+          "value": 220,
+          "unit": "Ω",
+          "labelOffsetX": 5,
+          "labelOffsetY": 15
+        }
+      },
+      {
+        "id": "comp_1796485460845_el7e8",
+        "type": "bench_power_supply",
+        "x": -490,
+        "y": 50,
+        "rotation": 0,
+        "props": {
+          "powered": 1,
+          "outputEnabled": 1,
+          "voltageSet": 12,
+          "currentLimit": 2.5,
+          "actualCurrentPos": 0,
+          "actualCurrentNeg": 0,
+          "mode": "CV",
+          "actualCurrent5V": 0
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "wire_1796375509915_iqwgv",
+        "from": {
+          "instId": "comp_1796375407819_k5sn2",
+          "pinId": "3V3"
+        },
+        "to": {
+          "instId": "comp_1796375501477_njm8g",
+          "pinId": "VCC"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796375513387_j93i2",
+        "from": {
+          "instId": "comp_1796375407819_k5sn2",
+          "pinId": "GND2"
+        },
+        "to": {
+          "instId": "comp_1796375501477_njm8g",
+          "pinId": "GND"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796375525373_8ts52",
+        "from": {
+          "instId": "comp_1796375407819_k5sn2",
+          "pinId": "D34"
+        },
+        "to": {
+          "instId": "comp_1796375501477_njm8g",
+          "pinId": "A0"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796376006105_b60o0",
+        "from": {
+          "instId": "comp_1796375957197_ptbt6",
+          "pinId": "anode"
+        },
+        "to": {
+          "instId": "comp_1796375407819_k5sn2",
+          "pinId": "D13"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796376018517_hvhov",
+        "from": {
+          "instId": "comp_1796375407819_k5sn2",
+          "pinId": "GND1"
+        },
+        "to": {
+          "instId": "comp_1796375961149_oza3c",
+          "pinId": "gnd"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796376048431_pdvbv",
+        "from": {
+          "instId": "comp_1796375407819_k5sn2",
+          "pinId": "D12"
+        },
+        "to": {
+          "instId": "comp_1796375961149_oza3c",
+          "pinId": "vcc"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": {
+          "c1": {
+            "x": -24.244667585151845,
+            "y": 270
+          },
+          "c2": {
+            "x": -18,
+            "y": 170.24466758515183
+          }
+        }
+      },
+      {
+        "id": "wire_1796376051907_1x0g7",
+        "from": {
+          "instId": "comp_1796375407819_k5sn2",
+          "pinId": "D14"
+        },
+        "to": {
+          "instId": "comp_1796375940926_uliny",
+          "pinId": "sig"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796376056193_lyalr",
+        "from": {
+          "instId": "comp_1796375407819_k5sn2",
+          "pinId": "3V3"
+        },
+        "to": {
+          "instId": "comp_1796375940926_uliny",
+          "pinId": "vcc"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796376059480_4mjvz",
+        "from": {
+          "instId": "comp_1796375407819_k5sn2",
+          "pinId": "GND1"
+        },
+        "to": {
+          "instId": "comp_1796375940926_uliny",
+          "pinId": "gnd"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796485172608_jo8f5",
+        "from": {
+          "instId": "comp_1796375957197_ptbt6",
+          "pinId": "cathode"
+        },
+        "to": {
+          "instId": "comp_1796485143822_3gx8x",
+          "pinId": "p2"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796485177176_s2l3k",
+        "from": {
+          "instId": "comp_1796375407819_k5sn2",
+          "pinId": "GND1"
+        },
+        "to": {
+          "instId": "comp_1796485143822_3gx8x",
+          "pinId": "p1"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796485484775_92691",
+        "from": {
+          "instId": "comp_1796485460845_el7e8",
+          "pinId": "GND"
+        },
+        "to": {
+          "instId": "comp_1796376105034_e2llc",
+          "pinId": "cathode"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796485498876_70ozf",
+        "from": {
+          "instId": "comp_1796485460845_el7e8",
+          "pinId": "POS"
+        },
+        "to": {
+          "instId": "comp_1796375940926_uliny",
+          "pinId": "com"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796485611253_fl4ys",
+        "from": {
+          "instId": "comp_1796375940926_uliny",
+          "pinId": "no"
+        },
+        "to": {
+          "instId": "comp_1796376105034_e2llc",
+          "pinId": "anode"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ],
+    "annotations": [],
+    "plcProgram": {
+      "mode": "code",
+      "rungs": [
+        {
+          "elements": [
+            {
+              "type": "NO",
+              "input": "I0_0"
+            }
+          ],
+          "output": "Q0_0"
+        }
+      ]
+    }
+  },
+  "files": {
+    "sketch.ino": "#include <WiFi.h>\n#include <HTTPClient.h>\n\nconst char* ssid = \"ArduSim_Network\";\nconst char* password = \"password123\";\n\nint gas_detect_threshold = 1000; // Threshold for gas detection\nint relay_pin = 14;\nint led_normal = 13;\nint led_danger = 12;\n\nconst char* ntfy_url = \"https://ntfy.sh/gassensor_sfic\";\n\nunsigned long previousGasCheckMillis = 0;\nconst long gasCheckInterval = 1000;  // Check every second for gas level\nunsigned long previousAlertMillis = 0;\nconst long alertInterval = 30000; // 30 seconds for alerts\nbool gasDetected = false;\n\nvoid sendAlert(String title, String message, String priority) {\n    if (WiFi.status() == WL_CONNECTED) {\n        HTTPClient http;\n        http.begin(ntfy_url);\n        http.addHeader(\"Title\", title);\n        http.addHeader(\"Priority\", priority);\n        http.addHeader(\"Tags\", \"warning\");\n\n        int httpResponseCode = http.POST(message);\n        Serial.print(\"Notification sent, HTTP response: \");\n        Serial.println(httpResponseCode);\n        http.end();\n    } else {\n        Serial.println(\"WiFi disconnected\");\n    }  \n}\n\nvoid setup() {\n    Serial.begin(115200);\n    WiFi.begin(ssid, password);\n\n    while (WiFi.status() != WL_CONNECTED) {\n        delay(500);\n        Serial.print(\".\");\n    }\n    Serial.println(\"\\nConnected to WiFi\");\n\n    pinMode(34, INPUT);     // Sensor input (MQ-2)\n    pinMode(relay_pin, OUTPUT);  // Relay\n    pinMode(led_danger, OUTPUT);  // Danger LED\n    pinMode(led_normal, OUTPUT);  // Normal LED\n    digitalWrite(led_normal, HIGH);  // Turn on normal LED\n    digitalWrite(led_danger, LOW);   // Turn off danger LED\n    digitalWrite(relay_pin, HIGH);   // Deactivate relay\n}\n\nvoid loop() {\n    unsigned long currentMillis = millis();\n\n    // Check the gas levels every second\n    if (currentMillis - previousGasCheckMillis >= gasCheckInterval) {\n        previousGasCheckMillis = currentMillis;\n\n        int gasLevel = analogRead(34);\n        Serial.println(gasLevel);\n        \n        if (gasLevel > gas_detect_threshold && !gasDetected) {\n            Serial.println(\"Smoke/Gas detected\");\n            gasDetected = true;\n\n            digitalWrite(led_normal, LOW);  // Turn off normal LED\n            digitalWrite(led_danger, HIGH); // Turn on danger LED\n            digitalWrite(relay_pin, LOW);   // Activate relay\n            sendAlert(\"ESP32 Alert\", \"Smoke/Gas detected\", \"high\");\n            previousAlertMillis = currentMillis; // Set the alert time\n        } \n        else if (gasLevel <= gas_detect_threshold && gasDetected) {\n            Serial.println(\"Gas level normal\");\n            gasDetected = false;\n\n            digitalWrite(led_normal, HIGH);  // Turn on normal LED\n            digitalWrite(led_danger, LOW);   // Turn off danger LED\n            digitalWrite(relay_pin, HIGH);   // Deactivate relay\n        }\n    }\n\n    // Send alert every 30 seconds while gas is detected\n    if (gasDetected && (currentMillis - previousAlertMillis >= alertInterval)) {\n        previousAlertMillis = currentMillis; // Reset the alert timer\n        sendAlert(\"ESP32 Alert\", \"Smoke/Gas still detected\", \"high\");\n    }\n}"
+  }
+}

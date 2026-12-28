@@ -256,6 +256,46 @@ void loop() {
     exampleId: 'esp32_blink',
   },
 
+  esp32_cam: {
+    id: 'esp32_cam',
+    name: 'ESP32-CAM',
+    icon: '📷',
+    category: 'Boards',
+    grouped: true,
+    longDesc: 'AI-Thinker ESP32-CAM board featuring an ESP32-S dual-core 240 MHz MCU, 4 MB PSRAM, OV2640 2 MP camera module, MicroSD card slot, and high-brightness Flash LED on GPIO4. Supports esp_camera.h with live laptop/PC webcam capture or synthetic test-pattern fallback.',
+    use: 'Wi-Fi camera streaming (/stream), snapshot capture (/capture), motion/security cameras, and IoT image logging.',
+    pins: {
+      '5V / 3V3 / VCC / GND': { label: 'Power', type: 'power', desc: '5V supply recommended for stable camera operation; 3.3V regulated output and common GND.' },
+      'IO4 (Flash LED)': { label: 'D4 · Flash', type: 'pwm', desc: 'High-power white onboard Flash LED (also shared with SD DATA1).' },
+      'IO0': { label: 'D0 · BOOT', type: 'pwm', desc: 'Camera XCLK on module; pull to GND during hardware serial flashing.' },
+      'IO12–IO16, IO2': { label: 'GPIOs', type: 'pwm', desc: 'Exposed GPIOs (shared with MicroSD on hardware; IO16 is U2RXD).' },
+      'U0T (IO1) / U0R (IO3)': { label: 'UART0', type: 'signal', desc: 'Hardware serial TX/RX pins for programming and Serial Monitor.' },
+    },
+    props: {
+      cameraSource: 'Select auto (webcam with test-pattern fallback), webcam, or testcard.',
+      label: 'Board label shown on the canvas.',
+      mac: 'Hardware MAC address.'
+    },
+    wiring: 'Add a Wi-Fi Hotspot component on the canvas for Wi-Fi sketches, or wire an LED/button to free GPIOs like IO12/IO13.',
+    code: `#include <WiFi.h>
+#include <WebServer.h>
+#include <esp_camera.h>
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(4, OUTPUT);
+  camera_config_t config;
+  config.frame_size = FRAMESIZE_QVGA;
+  config.jpeg_quality = 12;
+  esp_camera_init(&config);
+}
+
+void loop() {
+  delay(100);
+}`,
+    exampleId: 'esp32_cam_webserver',
+  },
+
   lpc2148: {
     id: 'lpc2148',
     name: 'LPC2148 SmartX Board',
@@ -406,17 +446,20 @@ while True:
     icon: '🏭',
     category: 'Boards',
     grouped: true,
-    longDesc: 'Virtual industrial PLC board featuring opto-isolated digital inputs (I0.0–I0.3, active-low) and relay/transistor outputs (Q0.0–Q0.3), programmable via the visual Ladder Diagram editor (NO/NC contacts, TON/TOF timers, CTU counters, output coils) or C++.',
-    use: 'Build automation rungs in Ladder Logic mode or C++ with industrial I/O mapping (I0.0–I0.3 -> D2–D5, Q0.0–Q0.3 -> D8–D11).',
+    longDesc: 'Virtual industrial PLC board featuring 6 digital inputs (I0.0–I0.5, sink/source configurable), 5 digital outputs (Q0.0–Q0.4), 4 analog inputs (AI0–AI3), 1 PWM analog output (AQ0), and UART (TX/RX). Programmable via visual Ladder Diagram, Structured Text (ST), or Arduino C++.',
+    use: 'Build automation rungs with parallel branches, Set/Reset coils, internal markers (M0.0–M0.7), TON/TOF/TP/RTO timers, CTU/CTD/CTUD counters, analog comparators, and scaling blocks.',
     pins: {
-      'I0_0–I0_3': { label: 'I0.0–I0.3', type: 'digital', desc: 'Digital PLC inputs (active-low, mapped to pins 2–5).' },
-      'Q0_0–Q0_3': { label: 'Q0.0–Q0.3', type: 'digital', desc: 'Digital PLC outputs (mapped to pins 8–11).' },
+      'I0_0–I0_5': { label: 'I0.0–I0.5', type: 'digital', desc: 'Digital PLC inputs (pins 2, 3, 4, 5, 7, 12; sink active-low or source active-high).' },
+      'Q0_0–Q0_4': { label: 'Q0.0–Q0.4', type: 'digital', desc: 'Digital PLC outputs (pins 8, 9, 10, 11, 13).' },
+      'AI0_0–AI0_3': { label: 'AI0–AI3', type: 'analog', desc: '10-bit analog inputs (0–1023, mapped to A0–A3 / pins 14–17).' },
+      'AQ0_0': { label: 'AQ0', type: 'pwm', desc: 'PWM analog output (0–255, mapped to pin 6).' },
+      'TX / RX': { label: 'TX / RX', type: 'digital', desc: 'UART serial / Modbus RTU interface (pins 1 and 0).' },
       '24V / COM': { label: '24V / COM', type: 'power', desc: 'PLC field supply and common ground reference.' },
     },
-    props: { label: 'PLC label shown on the canvas.' },
-    wiring: 'Wire switches between I0.0–I0.3 and COM, and loads between Q0.0–Q0.3 and COM.',
-    code: `// Built with Ladder Diagram editor or standard pinMode/digitalWrite on pins 2..5 & 8..11`,
-    exampleId: 'blink',
+    props: { label: 'PLC label shown on the canvas.', inputMode: 'sink (active-low) or source (active-high).' },
+    wiring: 'Wire switches between I0.0–I0.5 and COM (sink) or 24V (source), analog sensors to AI0–AI3, and loads between Q0.0–Q0.4 / AQ0 and COM.',
+    code: `// Built with Ladder Diagram / Structured Text editor or C++ on I0.x, Q0.x, AI0.x, AQ0`,
+    exampleId: 'plc_simple_output_control',
   },
 
   /* --- OUTPUTS --- */
@@ -1203,6 +1246,54 @@ void loop() {
     props: { value: 'Capacitance in °F (e.g. 100).' },
     wiring: 'Across the power rails: + to 5V and − to GND to smooth noise.',
     code: `// Capacitors are passive components and need no code.`,
+  },
+
+  inductor: {
+    id: 'inductor',
+    name: 'Inductor',
+    icon: '🌀',
+    category: 'Passive',
+    longDesc: 'A passive two-terminal magnetic coil that stores energy in a magnetic field (E = ½ L I²). It opposes sudden changes in current, attenuates high-frequency AC signals (XL = 2πfL), and conducts steady DC through its low winding resistance (DCR).',
+    use: 'RL low-pass/high-pass filters, chokes for noise suppression, LC resonant tanks, power supply filtering.',
+    pins: {
+      p1: { label: '1', type: 'signal', desc: 'Coil terminal 1 (non-polarised).' },
+      p2: { label: '2', type: 'signal', desc: 'Coil terminal 2 (non-polarised).' },
+    },
+    props: {
+      value: 'Inductance numeric value (default 10).',
+      unit: 'Inductance unit: H, mH, µH, or nH.',
+      dcr: 'DC winding resistance in ohms (default 1.0 Ω).',
+      core: 'Magnetic core material: iron, ferrite, or air.',
+    },
+    wiring: 'Connect in series with a load resistor and Function Generator for an RL low-pass filter, or in series with DC loads as a choke.',
+    code: `// Inductors are passive magnetic components and need no code.
+// Reactance increases with frequency: XL = 2 * pi * f * L`,
+  },
+
+  transformer: {
+    id: 'transformer',
+    name: 'Transformer',
+    icon: '🔌',
+    category: 'Passive',
+    longDesc: 'An AC magnetic coupling device with galvanically isolated primary (P1–P2) and secondary (S1–S2) windings. Scales AC voltages by the turns ratio (Vs/Vp = k · Ns/Np) while blocking steady DC.',
+    use: 'Step-down or step-up AC voltages, galvanic isolation, feeding bridge rectifiers (RS804) in linear power supplies.',
+    pins: {
+      p1: { label: 'P1', type: 'signal', desc: 'Primary winding dotted terminal.' },
+      p2: { label: 'P2', type: 'signal', desc: 'Primary winding return terminal.' },
+      s1: { label: 'S1', type: 'signal', desc: 'Secondary winding terminal 1 (dotted in-phase).' },
+      s2: { label: 'S2', type: 'signal', desc: 'Secondary winding terminal 2.' },
+    },
+    props: {
+      primary_turns: 'Number of primary turns Np (default 200).',
+      secondary_turns: 'Number of secondary turns Ns (default 100).',
+      coupling: 'Magnetic coupling coefficient k from 0.1 to 1.0.',
+      winding_r: 'Winding DC resistance in ohms (default 2.0 Ω).',
+      core: 'Core material: iron, ferrite, or air.',
+      phase: 'Winding polarity: in_phase (0°) or inverted (180°).',
+    },
+    wiring: 'Drive P1–P2 from a Function Generator (AC). Connect S1–S2 to a DSO, load resistor, or RS804 Bridge Rectifier.',
+    code: `// Transformers are passive magnetic components and need no code.
+// Ideal voltage ratio: Vs = Vp * (Ns / Np) for AC signals (DC is blocked).`,
   },
 
   breadboard: {
@@ -2471,6 +2562,43 @@ void loop() {
     code: '// Speaker needs an amplifier — see MAX98357A example.',
   },
 
+  tea5767: {
+    id: 'tea5767', name: 'TEA5767 FM Radio', icon: '\u{1f4fb}', category: 'Audio',
+    longDesc: 'Low-power FM stereo radio receiver module based on the NXP TEA5767HN IC. Communicates over I2C (0x60) across 76\u2013108 MHz with Indian FM band station presets, RSSI signal readout, stereo detection, and analog L/R audio outputs.',
+    use: 'Building ESP32/Arduino FM radio players with OLED display, preset buttons, and speaker output.',
+    pins: {
+      VCC: { label: 'VCC', type: 'power', desc: '3.3\u20135 V power supply.' },
+      GND: { label: 'GND', type: 'gnd', desc: 'Ground.' },
+      SDA: { label: 'SDA', type: 'digital', desc: 'I2C data \u2192 GPIO 21 (ESP32) / A4 (Uno).' },
+      SCL: { label: 'SCL', type: 'digital', desc: 'I2C clock \u2192 GPIO 22 (ESP32) / A5 (Uno).' },
+      L_OUT: { label: 'L_OUT', type: 'signal', desc: 'Left analog audio output.' },
+      R_OUT: { label: 'R_OUT', type: 'signal', desc: 'Right analog audio output.' },
+      ANT: { label: 'ANT', type: 'signal', desc: 'FM telescopic antenna input.' },
+    },
+    props: { frequency: 'Tuned FM frequency in MHz (87.5\u2013108.0).', mute: 'Mute audio output (0/1).', band: 'FM band limits: India/EU or Japan.' },
+    wiring: 'VCC\u21923V3, GND\u2192GND, SDA\u2192D21, SCL\u2192D22, L_OUT\u2192Speaker (+).',
+    code: '#include <Wire.h>\n#include <TEA5767.h>\nTEA5767 radio;\nvoid setup() {\n  Wire.begin(21, 22);\n  radio.begin();\n  radio.setFrequency(98.3); // Radio Mirchi\n}\nvoid loop() {}',
+  },
+
+  fm_transmitter: {
+    id: 'fm_transmitter', name: 'FM Transmitter (Si4713)', icon: '\u{1f4e1}', category: 'Audio',
+    longDesc: 'Stereo FM radio transmitter module (Si4713 / KT0803L) supporting 76\u2013108 MHz RF broadcast, programmable TX power (88\u2013115 dB\u00b5V), RDS station name, and live audio input from L_IN/R_IN or built-in broadcast demo. Received live by TEA5767 modules on the canvas.',
+    use: 'Broadcasting custom FM radio stations or tones from ESP32/Arduino to a TEA5767 FM receiver in the simulator.',
+    pins: {
+      VCC: { label: 'VCC', type: 'power', desc: '3.3\u20135 V power supply.' },
+      GND: { label: 'GND', type: 'gnd', desc: 'Ground.' },
+      SDA: { label: 'SDA', type: 'digital', desc: 'I2C data \u2192 GPIO 21 (ESP32) / A4 (Uno).' },
+      SCL: { label: 'SCL', type: 'digital', desc: 'I2C clock \u2192 GPIO 22 (ESP32) / A5 (Uno).' },
+      RST: { label: 'RST', type: 'digital', desc: 'Optional reset pin.' },
+      L_IN: { label: 'L_IN', type: 'signal', desc: 'Left analog / tone audio input.' },
+      R_IN: { label: 'R_IN', type: 'signal', desc: 'Right analog / tone audio input.' },
+      ANT: { label: 'ANT', type: 'signal', desc: 'FM transmitting antenna.' },
+    },
+    props: { frequency: 'Broadcast frequency in MHz (76.0\u2013108.0).', stationName: 'RDS station name (PS).', txPower: 'RF output power (88\u2013115 dBuV).', txEnabled: 'RF carrier On/Off.', audioMode: 'Audio source: Auto, Audio In Only, or Demo Broadcast.' },
+    wiring: 'VCC\u21923V3, GND\u2192GND, SDA\u2192D21, SCL\u2192D22, optional L_IN\u2192tone pin.',
+    code: '#include <Wire.h>\n#include <Adafruit_Si4713.h>\nAdafruit_Si4713 tx;\nvoid setup() {\n  Wire.begin(21, 22);\n  tx.begin();\n  tx.setTXpower(115);\n  tx.tuneFM(9600); // 96.0 MHz\n  tx.beginRDS();\n  tx.setRDSstation("MyFM96.0");\n}\nvoid loop() {}',
+  },
+
   /* --- SENSORS --- */
   mpu6050: {
     id: 'mpu6050', name: 'MPU6050 6-Axis IMU', icon: '\u{1f9ed}', category: 'Sensors',
@@ -2699,6 +2827,88 @@ void loop() {
     },
     wiring: 'Connect to SPI: VCC\u21925V, GND\u2192GND, CS\u2192D10, SCK\u2192D13, MOSI\u2192D11, MISO\u2192D12.',
     code: '#include <SPI.h>\n#include <Ethernet.h>\n\nbyte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED };\nIPAddress ip(192, 168, 1, 177);\nEthernetServer server(80);\n\nvoid setup() {\n  Serial.begin(9600);\n  Ethernet.init(10); // CS pin\n  Ethernet.begin(mac, ip);\n  server.begin();\n  Serial.print("Server running at: ");\n  Serial.println(Ethernet.localIP());\n}\n\nvoid loop() {\n  EthernetClient client = server.available();\n  if (client) {\n    while (client.connected()) {\n      if (client.available()) {\n        char c = client.read();\n        if (c == \'\\n\') {\n          client.println("HTTP/1.1 200 OK\\r\\nContent-Type: text/html\\r\\n\\r\\n<h1>Hello from Arduino Ethernet!</h1>");\n          break;\n        }\n      }\n    }\n    client.stop();\n  }\n}',
+  },
+
+  network_hub: {
+    id: 'network_hub', name: 'Ethernet Hub (L1)', icon: '\u{1f50c}', category: 'Communication',
+    longDesc: '4-port Layer-1 Ethernet repeater hub. Every frame arriving on one port is flooded to all other connected ports in a shared collision/broadcast domain.',
+    use: 'Demonstrating Layer-1 repeating/flooding behavior vs Layer-2 switching and inspecting traffic in Network & Packets.',
+    pins: {
+      PORT1: { label: 'P1', type: 'signal', desc: 'RJ45 Port 1' },
+      PORT2: { label: 'P2', type: 'signal', desc: 'RJ45 Port 2' },
+      PORT3: { label: 'P3', type: 'signal', desc: 'RJ45 Port 3' },
+      PORT4: { label: 'P4', type: 'signal', desc: 'RJ45 Port 4' },
+    },
+    props: { powered: 'Power state of the hub.' },
+    wiring: 'Connect PORT1–PORT4 directly to PCs, Servers, Switches, or Routers using canvas wires.',
+  },
+
+  network_switch: {
+    id: 'network_switch', name: 'Network Switch (L2)', icon: '\u{1f500}', category: 'Communication',
+    longDesc: '5-port Layer-2 managed switch with dynamic MAC address learning. Learns source MAC addresses per port, forwards unicast traffic only to the target port, and floods unknown/broadcast frames.',
+    use: 'Connecting multiple servers, PCs, and routers on a LAN segment while inspecting the MAC address table.',
+    pins: {
+      PORT1: { label: 'P1', type: 'signal', desc: 'RJ45 Access Port 1' },
+      PORT2: { label: 'P2', type: 'signal', desc: 'RJ45 Access Port 2' },
+      PORT3: { label: 'P3', type: 'signal', desc: 'RJ45 Access Port 3' },
+      PORT4: { label: 'P4', type: 'signal', desc: 'RJ45 Access Port 4' },
+      UPLINK: { label: 'UP', type: 'signal', desc: 'RJ45 Uplink Port to Router/Switch' },
+    },
+    props: { powered: 'Power state of the switch.' },
+    wiring: 'Connect PORT1–PORT4 to endpoints or hubs, and UPLINK to a Router LAN port or another Switch.',
+  },
+
+  network_router: {
+    id: 'network_router', name: 'Network Router (L3)', icon: '\u{1f4e1}', category: 'Communication',
+    longDesc: 'Layer-3 router with 1 WAN port and 4 LAN ports. Routes packets between LAN and WAN subnets, performs optional NAT, maintains an ARP table, and includes a built-in DHCP server.',
+    use: 'Connecting separate IP subnets, assigning DHCP leases to PCs and W5500 Ethernet shields, and routing HTTP/ICMP traffic across networks.',
+    pins: {
+      WAN: { label: 'WAN', type: 'signal', desc: 'External WAN uplink port' },
+      LAN1: { label: 'L1', type: 'signal', desc: 'LAN Switch Port 1' },
+      LAN2: { label: 'L2', type: 'signal', desc: 'LAN Switch Port 2' },
+      LAN3: { label: 'L3', type: 'signal', desc: 'LAN Switch Port 3' },
+      LAN4: { label: 'L4', type: 'signal', desc: 'LAN Switch Port 4' },
+    },
+    props: {
+      lanIp: 'LAN gateway IPv4 address (e.g. 192.168.1.1).',
+      lanSubnet: 'LAN subnet mask.',
+      wanIp: 'WAN IPv4 address.',
+      dhcpEnabled: 'Enable built-in DHCP server on LAN ports.',
+      natEnabled: 'Enable source NAT for LAN-to-WAN traffic.',
+    },
+    wiring: 'Connect LAN1–LAN4 to switches, hubs, servers, or PCs; connect WAN to another router or upstream network.',
+  },
+
+  network_server: {
+    id: 'network_server', name: 'Network Server', icon: '\u{1f5a5}', category: 'Communication',
+    longDesc: 'Standalone simulated HTTP Web Server, JSON REST API, Echo Server, and Local MQTT Broker (port 1883). Responds to requests from Workstation PCs, Arduino EthernetClient, ESP32 HTTPClient, PubSubClient (MQTT), and the built-in Web Browser.',
+    use: 'Building multi-node client/server and local MQTT pub/sub IoT labs without relying on an external internet broker.',
+    pins: {
+      ETH0: { label: 'ETH0', type: 'signal', desc: 'RJ45 Network Interface' },
+    },
+    props: {
+      hostname: 'Hostname (e.g. server1.lan or broker.lan).',
+      ipAddress: 'Static IPv4 address (e.g. 192.168.1.10).',
+      port: 'TCP listen port (default 80 for HTTP, 1883 for MQTT Broker).',
+      serverMode: 'HTTP Web Server, JSON REST API, Echo Server, or MQTT Local Broker.',
+      responseBody: 'Custom HTML/JSON/text response payload.',
+    },
+    wiring: 'Connect ETH0 to a Switch, Hub, Router LAN port, or directly to a PC.',
+  },
+
+  network_pc: {
+    id: 'network_pc', name: 'Workstation PC', icon: '\u{1f4bb}', category: 'Communication',
+    longDesc: 'Interactive network client workstation with built-in Ping (ICMP), HTTP GET, and DHCP Client tools for verifying connectivity and tracing hops across Hubs, Switches, and Routers.',
+    use: 'Testing network topologies, verifying DHCP IP assignment, pinging servers/routers, and fetching web pages.',
+    pins: {
+      ETH0: { label: 'ETH0', type: 'signal', desc: 'RJ45 Network Interface' },
+    },
+    props: {
+      hostname: 'Workstation hostname.',
+      ipAddress: 'IPv4 address (static or leased via DHCP).',
+      targetIp: 'Target IP or hostname for Ping / HTTP GET.',
+    },
+    wiring: 'Connect ETH0 to a Switch, Hub, Router LAN port, or directly to a Server.',
   },
 
   /* --- DIGITAL ICs --- */
@@ -3022,16 +3232,25 @@ void loop() {
     name: 'INA219 Power Monitor',
     icon: '📊',
     category: 'Sensors',
-    longDesc: 'INA219 bidirectional current and power monitor module using I2C at address 0x40. Measures bus voltage (0–26V), shunt voltage, current (up to 3.2A), and power.',
-    use: 'Battery monitoring, power consumption analysis, solar projects.',
+    longDesc: 'INA219 high-side bidirectional current and power monitor module (configurable I2C address 0x40–0x45 via A0/A1). Wire VIN+/VIN− in series with a real power source and load to measure live circuit current, shunt voltage, bus voltage (0–32V), power, and accumulated mWh/mAh — or adjust the interactive sliders in standalone mode.',
+    use: 'Battery & solar telemetry, current limiting, charge/discharge monitoring, and DC power profiling.',
     pins: {
-      vcc: { label: 'VCC', type: 'power', desc: '3.3V–5V power supply.' },
-      gnd: { label: 'GND', type: 'gnd', desc: 'Ground.' },
+      'VIN+': { label: 'VIN+', type: 'signal', desc: 'High-side shunt input (+). Connect to positive power supply / solar panel.' },
+      'VIN-': { label: 'VIN-', type: 'signal', desc: 'High-side shunt output (−). Connect to the load positive terminal.' },
+      vcc: { label: 'VCC', type: 'power', desc: '3.3V–5V logic power supply.' },
+      gnd: { label: 'GND', type: 'gnd', desc: 'Common ground.' },
       scl: { label: 'SCL', type: 'digital', desc: 'I2C clock — connect to A5 (Uno) / D22 (ESP32).' },
       sda: { label: 'SDA', type: 'digital', desc: 'I2C data — connect to A4 (Uno) / D21 (ESP32).' },
     },
-    wiring: 'VCC→5V, GND→GND, SDA→A4, SCL→A5.',
-    code: `#include <Wire.h>\n#include <Adafruit_INA219.h>\nAdafruit_INA219 ina219;\nvoid setup(){\n  Serial.begin(9600);\n  ina219.begin();\n}\nvoid loop(){\n  float busVoltage = ina219.getBusVoltage_V();\n  float current = ina219.getCurrent_mA();\n  float power = ina219.getPower_mW();\n  Serial.print("V: "); Serial.print(busVoltage);\n  Serial.print(" I: "); Serial.print(current);\n  Serial.print("mA P: "); Serial.print(power);\n  Serial.println("mW");\n  delay(1000);\n}`,
+    props: {
+      voltage: 'Bus voltage (0–32 V). Auto-measured when VIN+/VIN− are wired; editable slider when standalone.',
+      current: 'Bidirectional current (−3200 to +3200 mA). Auto-measured across the shunt when wired.',
+      shuntResistance: 'Shunt resistor value in Ohms (default 0.1 Ω = R100).',
+      address: 'I2C 7-bit address (0x40, 0x41, 0x44, or 0x45 via A0/A1 jumpers).',
+      calibration: 'Measurement calibration profile: 32V_2A (3.2A max), 32V_1A, or 16V_400mA.',
+    },
+    wiring: 'VIN+→Supply+, VIN-→Load+, VCC→5V, GND→GND, SDA→A4, SCL→A5.',
+    code: `#include <Wire.h>\n#include <Adafruit_INA219.h>\nAdafruit_INA219 ina219(0x40);\nvoid setup(){\n  Serial.begin(9600);\n  ina219.begin();\n  ina219.setCalibration_32V_2A();\n}\nvoid loop(){\n  float busVoltage = ina219.getBusVoltage_V();\n  float shuntMv    = ina219.getShuntVoltage_mV();\n  float current    = ina219.getCurrent_mA();\n  float power      = ina219.getPower_mW();\n  Serial.print("V: "); Serial.print(busVoltage, 2);\n  Serial.print("V  Vs: "); Serial.print(shuntMv, 2);\n  Serial.print("mV  I: "); Serial.print(current, 1);\n  Serial.print("mA  P: "); Serial.print(power, 1);\n  Serial.println("mW");\n  delay(1000);\n}`,
     exampleId: 'ina219_solar_tracker',
   },
 
@@ -3686,7 +3905,7 @@ const char* ssid = "YourSSID";
     icon: '📡',
     category: 'IoT',
     include: '<PubSubClient.h>',
-    desc: 'MQTT publish/subscribe client for lightweight IoT messaging. Connect to brokers like HiveMQ, Mosquitto, or cloud services.',
+    desc: 'MQTT publish/subscribe client for lightweight IoT messaging. Connects to a local Network Server (MQTT_BROKER mode with wildcards & retained messages) or live public brokers like EMQX/HiveMQ over WebSockets, logging the session-namespaced MQTTX topic in the Serial Monitor.',
     api: [
       { fn: 'client.setServer(server, port)', desc: 'Set MQTT broker address' },
       { fn: 'client.setCallback(callback)', desc: 'Set message callback' },
@@ -3756,7 +3975,7 @@ PubSubClient client(espClient);
     icon: '⬟',
     category: 'IoT',
     include: '<HTTPClient.h>',
-    desc: 'Make HTTP requests (GET, POST, PUT, DELETE) from ESP32. Useful for REST APIs and web services.',
+    desc: 'Make HTTP requests (GET, POST, PUT, DELETE) from ESP32 to local simulated servers or external APIs (with automatic /api/http-proxy CORS fallback when hosted by server.js).',
     api: [
       { fn: 'http.begin(url)', desc: 'Set request URL' },
       { fn: 'http.GET()', desc: 'Send GET request' },
@@ -3980,6 +4199,70 @@ void loop() {
   }
 }`,
     exampleId: 'esp32_i2s_local_radio_player_2',
+  },
+  {
+    id: 'esp32_tea5767_indian_fm_radio',
+    name: 'ESP32 Indian FM Radio Player (TEA5767)',
+    icon: '\u{1f4fb}',
+    category: 'Audio',
+    include: '<Wire.h>\n<TEA5767.h>\n<Adafruit_SSD1306.h>',
+    desc: 'Tune Indian FM stations (Radio Mirchi 98.3, Red FM 93.5, BIG FM 92.7, AIR Vividh Bharati 101.3) on a TEA5767 module with ESP32, SSD1306 OLED, speaker, and push buttons.',
+    api: [
+      { fn: 'radio.begin()', desc: 'Initialize TEA5767 I2C FM tuner (0x60)' },
+      { fn: 'radio.setFrequency(mhz)', desc: 'Tune to FM frequency in MHz (87.5\u2013108.0)' },
+      { fn: 'radio.searchUp()', desc: 'Auto-seek next FM station' },
+      { fn: 'radio.setMuted(bool)', desc: 'Mute or unmute FM audio output' },
+      { fn: 'radio.getSignalLevel()', desc: 'Read RSSI signal strength (0\u201315)' },
+      { fn: 'radio.isStereo()', desc: 'Check stereo lock status' },
+    ],
+    code: `#include <Wire.h>
+#include <TEA5767.h>
+
+TEA5767 radio;
+
+void setup() {
+  Serial.begin(115200);
+  Wire.begin(21, 22);
+  radio.begin();
+  radio.setFrequency(98.3);
+  Serial.println("Tuned: 98.3 MHz Radio Mirchi");
+}
+
+void loop() { }`,
+    exampleId: 'esp32_tea5767_indian_fm_radio',
+  },
+  {
+    id: 'esp32_fm_transmitter_and_tea5767_receiver',
+    name: 'ESP32 FM Transmitter + TEA5767 Receiver',
+    icon: '\u{1f4e1}',
+    category: 'Audio',
+    include: '<Wire.h>\n<Adafruit_Si4713.h>\n<TEA5767.h>\n<Adafruit_SSD1306.h>',
+    desc: 'Broadcast custom FM stations from an Si4713 FM Transmitter over the air to a TEA5767 FM Receiver with live RDS station names, speaker output, OLED display, and Serial/button controls.',
+    api: [
+      { fn: 'tx.begin()', desc: 'Initialize Si4713 FM Transmitter (0x63)' },
+      { fn: 'tx.setTXpower(115)', desc: 'Set RF power (88\u2013115 dBuV; 0 = RF off)' },
+      { fn: 'tx.tuneFM(9600)', desc: 'Set TX frequency in 10 kHz steps (9600 = 96.0 MHz)' },
+      { fn: 'tx.setRDSstation(name)', desc: 'Set RDS broadcast station name' },
+    ],
+    code: `#include <Wire.h>
+#include <Adafruit_Si4713.h>
+#include <TEA5767.h>
+
+Adafruit_Si4713 tx;
+TEA5767 rx;
+
+void setup() {
+  Wire.begin(21, 22);
+  tx.begin();
+  tx.setTXpower(115);
+  tx.tuneFM(9600);
+  tx.beginRDS();
+  tx.setRDSstation("CampusFM");
+
+  rx.begin();
+  rx.setFrequency(96.0);
+}`,
+    exampleId: 'esp32_fm_transmitter_and_tea5767_receiver',
   },
   {
     id: 'esp32_sd_songs_player',
@@ -4385,6 +4668,159 @@ void setup() {
 void loop() {}`,
     exampleId: 'esp32_blink',
   },
+  {
+    id: 'esp_camera',
+    name: 'ESP32-CAM (esp_camera)',
+    icon: '📷',
+    category: 'Camera',
+    include: '<esp_camera.h>',
+    desc: 'OV2640 camera initialization and JPEG frame capture for ESP32-CAM, supporting webcam capture, test patterns, and live WebServer MJPEG/JPEG streaming.',
+    api: [
+      { fn: 'esp_camera_init(&config)', desc: 'Initialize camera sensor and pins' },
+      { fn: 'esp_camera_fb_get()', desc: 'Capture frame buffer (fb->buf, fb->len)' },
+      { fn: 'esp_camera_fb_return(fb)', desc: 'Release captured frame buffer' },
+    ],
+    code: `#include "esp_camera.h"
+camera_fb_t * fb = esp_camera_fb_get();
+if (fb) esp_camera_fb_return(fb);`,
+    exampleId: 'esp32_cam_webserver',
+  },
+  {
+    id: 'mcp_can',
+    name: 'MCP_CAN (CAN Bus)',
+    icon: '🚌',
+    category: 'Communication',
+    include: '<mcp_can.h>',
+    desc: 'MCP2515 SPI CAN Bus controller supporting standard 11-bit and extended 29-bit frames, multi-board arbitration, and live Network & Packets decoding.',
+    api: [
+      { fn: 'CAN.begin(MCP_ANY, CAN_500KBPS, MCP_8MHZ)', desc: 'Initialize MCP2515 bitrate and crystal' },
+      { fn: 'CAN.sendMsgBuf(id, ext, len, buf)', desc: 'Transmit a CAN frame onto the shared bus' },
+      { fn: 'CAN.readMsgBuf(&id, &len, buf)', desc: 'Read incoming CAN frame' },
+    ],
+    code: `#include <mcp_can.h>
+MCP_CAN CAN(10);
+void setup() { CAN.begin(MCP_ANY, CAN_500KBPS, MCP_8MHZ); }`,
+    exampleId: 'can_bus_2_node_communication',
+  },
+  {
+    id: 'ethernet_w5500',
+    name: 'Ethernet (W5500 / STM32)',
+    icon: '🔌',
+    category: 'Communication',
+    include: '<Ethernet.h>',
+    desc: 'Wired Ethernet TCP/UDP client & server over W5500 SPI or STM32F746 RMII, interoperable with Network Hub/Switch/Router/Server/PC devices.',
+    api: [
+      { fn: 'Ethernet.begin(mac, ip)', desc: 'Initialize Ethernet with MAC and static/DHCP IP' },
+      { fn: 'EthernetServer(port) / EthernetClient', desc: 'Listen for TCP connections or open outbound sockets' },
+      { fn: 'EthernetUDP.begin(port)', desc: 'Send and receive UDP datagrams' },
+    ],
+    code: `#include <Ethernet.h>
+byte mac[] = {0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED};
+Ethernet.begin(mac);`,
+    exampleId: 'led_control_using_w5500',
+  },
+  {
+    id: 'lora',
+    name: 'LoRa (SX1278)',
+    icon: '📶',
+    category: 'Communication',
+    include: '<LoRa.h>',
+    desc: 'Long-range sub-GHz LoRa packet radio with frequency, spreading factor, RSSI/SNR telemetry, and multi-board packet bus logging.',
+    api: [
+      { fn: 'LoRa.begin(433E6)', desc: 'Start LoRa radio at 433/868/915 MHz' },
+      { fn: 'LoRa.beginPacket() / print() / endPacket()', desc: 'Transmit a LoRa packet' },
+      { fn: 'LoRa.parsePacket() / read()', desc: 'Check and read incoming bytes' },
+    ],
+    code: `#include <LoRa.h>
+LoRa.begin(433E6);
+LoRa.beginPacket(); LoRa.print("Hello"); LoRa.endPacket();`,
+    exampleId: 'lora_sender_receiver',
+  },
+  {
+    id: 'stm32f746_hal',
+    name: 'STM32F746 HAL & Peripherals',
+    icon: '🧠',
+    category: 'Microcontrollers',
+    include: '<stm32f7xx_hal.h>',
+    desc: 'STM32F746G-DISCO HAL & register simulation covering GPIO, timers, ADC/DAC, LTDC TFT/touchscreen, FatFs MicroSD, and RMII Ethernet.',
+    api: [
+      { fn: 'HAL_GPIO_WritePin(port, pin, state)', desc: 'Set/reset GPIO pins on Ports A–K' },
+      { fn: 'HAL_Delay(ms) / HAL_GetTick()', desc: 'Millisecond delay and system tick counter' },
+      { fn: 'BSP_LCD_* / BSP_TS_*', desc: 'On-board 480x272 TFT LCD & capacitive touch' },
+    ],
+    code: `#include "stm32f7xx_hal.h"
+HAL_GPIO_TogglePin(GPIOI, GPIO_PIN_1);
+HAL_Delay(500);`,
+    exampleId: 'stm32f746_hal_led_blink',
+  },
+  {
+    id: 'hub75',
+    name: 'HUB75 RGB LED Matrix',
+    icon: '🟥',
+    category: 'Displays',
+    include: '<ESP32-HUB75-MatrixPanel-I2S-DMA.h>',
+    desc: '64x64 RGB LED matrix panel driver with pixel drawing, shapes, and text rendering on ESP32.',
+    api: [
+      { fn: 'dma_display->begin()', desc: 'Initialize 64x64 HUB75 panel' },
+      { fn: 'dma_display->drawPixelRGB888(x, y, r, g, b)', desc: 'Set pixel RGB color' },
+      { fn: 'dma_display->print(text)', desc: 'Draw text on the matrix' },
+    ],
+    code: `#include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
+MatrixPanel_I2S_DMA *dma_display = new MatrixPanel_I2S_DMA(mxconfig);`,
+    exampleId: 'hub75_matrix_64x64',
+  },
+  {
+    id: 'u8g2_tft',
+    name: 'U8g2 & TFT_eSPI',
+    icon: '🖥️',
+    category: 'Displays',
+    include: '<U8g2lib.h> / <TFT_eSPI.h>',
+    desc: 'Monochrome OLED graphics with U8g2 (page/full buffer, fonts, shapes) and high-speed color SPI TFT rendering with TFT_eSPI.',
+    api: [
+      { fn: 'u8g2.clearBuffer() / drawStr() / sendBuffer()', desc: 'Update U8g2 display framebuffer' },
+      { fn: 'tft.init() / fillScreen() / drawString()', desc: 'Render graphics and text on TFT_eSPI' },
+    ],
+    code: `#include <U8g2lib.h>
+u8g2.begin(); u8g2.clearBuffer(); u8g2.drawStr(0, 16, "ArduSim"); u8g2.sendBuffer();`,
+    exampleId: 'u8g2_oled_example',
+  },
+  {
+    id: 'dfplayer_mini',
+    name: 'DFPlayer Mini MP3',
+    icon: '🎵',
+    category: 'Audio',
+    include: '<DFRobotDFPlayerMini.h>',
+    desc: 'UART-controlled MP3/WAV player with play, pause, volume, EQ, and Web Audio synthesis output.',
+    api: [
+      { fn: 'myDFPlayer.begin(Serial)', desc: 'Initialize DFPlayer on Hardware/SoftwareSerial' },
+      { fn: 'myDFPlayer.volume(0..30)', desc: 'Set playback volume' },
+      { fn: 'myDFPlayer.play(track)', desc: 'Play track number' },
+    ],
+    code: `#include <DFRobotDFPlayerMini.h>
+DFRobotDFPlayerMini myDFPlayer;
+myDFPlayer.begin(mySoftwareSerial); myDFPlayer.volume(20); myDFPlayer.play(1);`,
+    exampleId: 'dfplayer_mp3_player',
+  },
+  {
+    id: 'micropython_pico2w',
+    name: 'MicroPython (Pico 2 W)',
+    icon: '🐍',
+    category: 'Microcontrollers',
+    include: 'machine / utime / network',
+    desc: 'Browser-based MicroPython runtime for Raspberry Pi Pico 2 W with machine.Pin, PWM, ADC, I2C, SPI, and utime.',
+    api: [
+      { fn: 'Pin(pin, Pin.OUT) / on() / off()', desc: 'Control GPIO pins on Pico 2 W' },
+      { fn: 'PWM(Pin(pin)) / duty_u16(val)', desc: '16-bit PWM output' },
+      { fn: 'ADC(Pin(26)).read_u16()', desc: 'Analog input reading' },
+    ],
+    code: `from machine import Pin
+import utime
+led = Pin("LED", Pin.OUT)
+while True:
+  led.toggle()
+  utime.sleep(0.5)`,
+    exampleId: 'pico_2_w_rgb_led',
+  },
 ];
 
 /* ------------------------------------------------------------------------------------------------
@@ -4392,6 +4828,64 @@ void loop() {}`,
    Each guide explains a concept step-by-step and maps to a built-in
    example you can load with one click.
 ------------------------------------------------------------------------------------------------ */
+
+const GUIDE_VIDEO_TUTORIALS = [
+  {
+    id: '01_getting_started_workspace',
+    lesson: 'Lesson 1',
+    duration: '0:42',
+    level: 'Beginner',
+    title: 'Getting Started: Workspace, Wiring & Simulation',
+    src: 'docs/videos/01_getting_started_workspace.mp4',
+    summary: 'Explore the 3-pane workspace (Code Editor, Circuit Canvas, Component Library), draw colorful wires, and run your first blinking LED with Serial output.',
+    keys: ['F5 Run', 'F6 Stop', 'F7 Pause'],
+    exampleId: 'blink',
+  },
+  {
+    id: '02_breadboard_sensors_sliders',
+    lesson: 'Lesson 2',
+    duration: '0:38',
+    level: 'Beginner',
+    title: 'Breadboards, Sensors & Live Interactive Sliders',
+    src: 'docs/videos/02_breadboard_sensors_sliders.mp4',
+    summary: 'Build circuits on solderless breadboards with clear tie-strip highlights, sweep interactive TDS & sound sliders live, and drive I2C RGB color sensors.',
+    keys: ['Breadboard', 'Live Sliders', 'I2C'],
+    exampleId: 'tds_water_quality_sensor',
+  },
+  {
+    id: '03_instruments_plotter_oscilloscope_logic',
+    lesson: 'Lesson 3',
+    duration: '0:34',
+    level: 'Intermediate',
+    title: 'Oscilloscope, Serial Plotter & Logic Analyzer',
+    src: 'docs/videos/03_instruments_plotter_oscilloscope_logic.mp4',
+    summary: 'Inspect real-time PWM duty cycles in the DSO Oscilloscope, graph sensor values in Serial Plotter, and trace multi-pin digital waveforms.',
+    keys: ['Oscilloscope', 'Plotter', 'Logic Analyzer'],
+    exampleId: 'fade_led_pwm',
+  },
+  {
+    id: '04_ai_copilot_erc_heatmap',
+    lesson: 'Lesson 4',
+    duration: '0:38',
+    level: 'Intermediate',
+    title: 'AI Circuit Copilot, ERC Safety & Power Heatmap',
+    src: 'docs/videos/04_ai_copilot_erc_heatmap.mp4',
+    summary: 'Generate circuits from plain English with AI Assistant, run Electrical Rule Check (Alt+E), and inspect live wire milliamps and thermal load (Alt+H).',
+    keys: ['Ctrl+I AI', 'Alt+E ERC', 'Alt+H Heatmap'],
+    exampleId: 'acs712_current_sensor',
+  },
+  {
+    id: '05_debugger_subcircuits_webserial',
+    lesson: 'Lesson 5',
+    duration: '0:35',
+    level: 'Advanced',
+    title: 'Interactive Debugger, Subcircuits & Hardware Export',
+    src: 'docs/videos/05_debugger_subcircuits_webserial.mp4',
+    summary: 'Debug code line-by-line with breakpoints and watch variables, pack components into Reusable Subcircuit Modules, and export to USB WebSerial or Arduino IDE.',
+    keys: ['F9 Breakpoint', 'F10 Step', 'Connect USB'],
+    exampleId: 'blink',
+  },
+];
 
 const GUIDE_TUTORIALS = [
   {
@@ -4753,26 +5247,99 @@ void loop() {
   },
 
   {
+    id: 'ai-erc-heatmap',
+    title: 'AI Circuit Copilot, ERC Safety & Power Heatmap',
+    icon: '✨',
+    level: 'Intermediate',
+    tags: ['ai', 'copilot', 'erc', 'heatmap', 'safety'],
+    summary: 'Generate circuits and sketches with the AI Assistant, validate wiring with Electrical Rule Check, and inspect live current/thermal load.',
+    steps: [
+      'Press Ctrl+I (or click AI Assistant in the header) to open the AI Copilot. It uses free zero-config Puter AI by default, or you can configure OpenAI, Google Gemini, or local Ollama in AI settings.',
+      'Ask the AI to build a circuit (e.g. "Arduino Uno with DHT11 and I2C LCD") or explain/fix your current sketch.',
+      'Click the ERC shield button (or press Alt+E) on the canvas toolbar to check for missing ground paths, short circuits, LEDs without current-limiting resistors, or 5V/3.3V mismatches.',
+      'Toggle the Thermometer icon (Alt+H) during simulation to visualize wire milliamps and component power dissipation, and Alt+C to animate current flow.',
+    ],
+    wiring: 'Works with any circuit — try loading ACS712 Current Sensor or Blink without a resistor to see ERC & Heatmap warnings.',
+    code: `// Use Ctrl+I to open AI Assistant, Alt+E for ERC, Alt+H for Power Heatmap.`,
+    exampleId: 'acs712_current_sensor',
+  },
+
+  {
+    id: 'plc-st-hmi',
+    title: 'PLC Ladder, Structured Text & HMI Builder',
+    icon: '🏭',
+    level: 'Intermediate',
+    tags: ['plc', 'ladder', 'structured-text', 'hmi', 'industrial'],
+    summary: 'Build industrial control programs on Ardu-PLC 328 with Ladder Logic or Structured Text and operate them from a live dockable HMI screen.',
+    steps: [
+      'Select "Ardu-PLC 328" from the Board dropdown in the top toolbar.',
+      'Use the editor mode toggle to author rungs in visual Ladder Diagram (NO/NC/P/N contacts, TON/TOF/TP/RTO timers, CTU/CTD/CTUD counters, math/compare) or Structured Text (ST) with nested IF/CASE/loops.',
+      'Open the "PLC HMI" tab in the bottom panel (or pop it out into a floating window with ⧉) and switch between Edit mode and Run mode.',
+      'Add HMI widgets (Button, Switch, Lamp, Numeric, Gauge, Bar, Tank, Slider, Alarm, Label) and bind them to I0.x, Q0.x, M0.x, AI0.x, AQ0.0, R0–R3, or Modbus tags.',
+      'Press F5 to run — toggle switches or drag analog sliders in the HMI to drive the PLC logic in real time.',
+    ],
+    wiring: 'Inputs I0.0–I0.5 map to D2–D5, D7, D12; Outputs Q0.0–Q0.4 map to D8–D11, D13; Analog AI0.0–AI0.3 map to A0–A3 and AQ0.0 to D6.',
+    code: `(* Example Structured Text *)
+IF I0_0 AND NOT I0_1 THEN
+  Q0_0 := TRUE;
+ELSE
+  Q0_0 := FALSE;
+END_IF;`,
+    exampleId: 'plc_st_traffic_controller',
+  },
+
+  {
+    id: 'debugger-subcircuits-bridge',
+    title: 'Debugger, Reusable Subcircuits & USB Bridge',
+    icon: '🐞',
+    level: 'Advanced',
+    tags: ['debugger', 'subcircuits', 'webserial', 'usb', 'export'],
+    summary: 'Step through code with breakpoints, package multi-part circuits into black-box modules, and connect real hardware via WebSerial.',
+    steps: [
+      'Open the Debugger tab at the bottom, click the editor gutter (or press F9) to toggle breakpoints, and use Step (F10) / Continue during a run to inspect live variables.',
+      'To build a Reusable Subcircuit, hold Shift and click (or drag) to select multiple wired parts on the canvas, then click the 📦 icon in the Components header (or use built-in modules like 5V->3.3V Divider and 4-Bit R-2R DAC).',
+      'Click "Connect USB" in the Serial Monitor toolbar (or "Hardware / Export") to bridge a real Arduino/ESP32 over WebSerial (Serial+Plotter, Two-Way Pin Sync HIL, or StandardFirmata) or download an Arduino IDE / PlatformIO ZIP package.',
+    ],
+    wiring: 'Works on any sketch and circuit; WebSerial requires Chrome or Edge over HTTPS or localhost.',
+    code: `// Press F9 for Breakpoint, F10 to Step, or click Hardware / Export for Arduino IDE & PlatformIO export.`,
+    exampleId: 'blink',
+  },
+
+  {
+    id: 'network-topology-mqtt',
+    title: 'Network Topology, MQTTX & Protocol Decoders',
+    icon: '🌐',
+    level: 'Advanced',
+    tags: ['network', 'mqtt', 'mqttx', 'router', 'decoder', 'pcap'],
+    summary: 'Simulate Ethernet topologies, control circuits from MQTTX or a Local MQTT Broker, and decode I2C/SPI/UART/1-Wire signals.',
+    steps: [
+      'Place Network devices (Ethernet Hub, Switch, Router, Network Server, Workstation PC) or a Wi-Fi Hotspot on the canvas; toggle Alt+N to view the wireless & mesh topology overlay.',
+      'To run an offline multi-board MQTT broker, set a Network Server component to MQTT_BROKER mode — supports + / # wildcards and retained messages.',
+      'To control an ESP32 sketch from MQTTX over broker.emqx.io or broker.hivemq.com, run the simulation and check the Serial Monitor for the exact session-namespaced topic (e.g. emqx/esp32/led/<sessionId>).',
+      'Inspect live frames in Network & Packets (with Wireshark-style dissection and PCAP export), or open Logic Analyzer to run UART/I2C/SPI/1-Wire decoders and export VCD/CSV captures.',
+    ],
+    wiring: 'Place ESP32 + Wi-Fi Hotspot (matching SSID/password), or wire W5500/STM32 Ethernet nodes to a Switch/Router/Server.',
+    code: `// Run "mqtt led control" and publish "on" / "off" from MQTTX to the printed topic.`,
+    exampleId: 'mqtt_led_control',
+  },
+
+  {
     id: 'keyboard-shortcuts',
     title: 'Keyboard Shortcuts & Canvas Navigation',
     icon: '⌨️',
     level: 'Beginner',
     tags: ['shortcuts', 'productivity', 'keyboard', 'navigation'],
-    summary: 'Speed up your workflow with keyboard shortcuts and full keyboard canvas navigation.',
+    summary: 'Speed up your workflow with keyboard shortcuts, Command Palette, and full keyboard canvas navigation.',
     steps: [
+      'Press Ctrl+K to open the Command Palette for instant access to components, examples, layouts, and actions.',
+      'Press Ctrl+I to open the AI Assistant, Alt+E for Electrical Rule Check, Alt+H for Power Heatmap, Alt+C for Current Flow, Alt+N for Network Topology, and Alt+A to Mute/Unmute audio.',
       'Select a push button on the canvas and press Space or Enter to toggle it — no need to click.',
-      'Tab / Shift+Tab to navigate between components and pins on the canvas; Space to inspect or initiate wiring.',
-      'Click the on-board red reset button on the Arduino Uno or Nano (or pull the physical RST pin LOW) to restart sketch execution.',
-      'Press R to rotate the selected component by 90°.',
-      'Press Delete or Backspace to delete the selected component or wire.',
-      'Press F to fit the entire circuit in view.',
-      'Press Escape to cancel wiring mode, deselect, or close dialogs.',
-      'Ctrl+C / Ctrl+V to copy and paste selected components.',
-      'Ctrl+D to duplicate the selected component.',
-      'Ctrl+Z to undo, Ctrl+Y or Ctrl+Shift+Z to redo.',
-      'Ctrl+A to select all components on the canvas.',
-      'F5 to run the simulation, F6 to stop, F7 to pause/resume.',
-      'Ctrl+S to save the project, Ctrl+Shift+S to export as JSON.',
+      'Tab / Shift+Tab cycles through components and pins; [ / ] cycles components only; Arrow keys nudge selected parts; W starts or completes a wire from a pin.',
+      'Click the on-board reset button on Arduino Uno/Nano, STM32F746, or LPC2148 (or pull RST LOW) to restart execution.',
+      'Press R to rotate (90°), Delete/Backspace to remove selected, F to fit circuit in view, M to toggle Mini-Map, and Escape to cancel or exit fullscreen.',
+      'Ctrl+C / Ctrl+V to copy/paste, Ctrl+D to duplicate, Ctrl+Z / Ctrl+Y to undo/redo, Ctrl+A to select all.',
+      'F5 to Run, F6 to Stop, F7 to Pause/Resume, F9/F10 for Debugger breakpoints and stepping.',
+      'Ctrl+S to save project, Ctrl+Shift+S to download JSON, Ctrl+R to verify code.',
     ],
     wiring: 'N/A — these are editor/canvas shortcuts.',
     code: `// Shortcuts are for the simulator UI, not Arduino code.`,
@@ -4785,20 +5352,20 @@ void loop() {
 
 const GUIDE_HOME = {
   tagline: 'Simulate Arduino, ESP32, STM32, LPC2148, Pico 2 W, 8085/8051 & PLC circuits in your browser — no install needed.',
-  intro: 'ArduSim is a full browser-based electronics and embedded systems lab. Write Arduino C++, ARM7/STM32 C, MicroPython, 8085/8051 assembly, or Ladder Logic, wire 115+ components on a live canvas, and debug in real time with Serial Monitor, 4-ch DSO, Logic Analyzer, Plotter, Pin Monitor, Register/Memory Viewers, Web Browser, and Packet Dissector.',
+  intro: 'ArduSim is a full browser-based electronics and embedded systems lab. Write Arduino C++, ARM7/STM32 C, MicroPython, 8085/8051 assembly, Ladder Logic, or Structured Text, wire 190+ components on a live canvas, and debug with AI Copilot, ERC/Heatmap, Interactive Debugger, 4-ch DSO, Logic Analyzer with protocol decoders, PLC HMI, Web Browser, Packet Dissector, and USB WebSerial Bridge.',
   features: [
-    { icon: '⚡', title: '12 Boards & Real-Time Engine', desc: 'Arduino Uno/Nano, ESP32/S3/C3, STM32F746, LPC2148, Pico 2 W (MicroPython), Teensy 4.1, 8085, 8051, and Ardu-PLC 328 at 0.25×–10× speed.' },
-    { icon: '📱', title: 'Virtual Phones & Remote Control', desc: 'Interactive GSM cellular phone, HC-05 Virtual Smartphone controller, and MQTT phone remote control.' },
-    { icon: '🖥️', title: 'VS Code-grade Editor & Ladder', desc: 'Monaco editor with syntax highlighting, autocomplete, diagnostics, and visual Ladder Logic mode.' },
-    { icon: '🎨', title: 'Drag & Drop Circuitry', desc: '115+ components, live wire probes, wire jump arcs, tactile board resets, current flow, and PNG export.' },
-    { icon: '📊', title: 'Full Diagnostic Suite', desc: 'Detachable Oscilloscope/DSO, Logic Analyzer, Serial Monitor, Plotter, Pin Monitor, Registers/Memory viewers, Web Browser & Network/PCAP Inspector.' },
-    { icon: '💾', title: '270+ Examples & Cloud Sync', desc: 'Auto-save, cloud project sync, portable JSON export/import, and one-click URL sharing.' },
+    { icon: '⚡', title: '13 Boards & Nonlinear Solver', desc: 'Arduino Uno/Nano, ESP32/S3/C3/CAM, STM32F746, LPC2148, Pico 2 W (MicroPython), Teensy 4.1, 8085, 8051, and Ardu-PLC 328 at 0.25×–10× speed.' },
+    { icon: '✨', title: 'AI Copilot, ERC & Heatmap', desc: 'Prompt-to-Circuit AI (Puter/OpenAI/Gemini/Ollama), Electrical Rule Check (Alt+E), and live wire/component thermal heatmap (Alt+H).' },
+    { icon: '🏭', title: 'PLC Ladder, ST & HMI Builder', desc: 'Visual Ladder Logic and Structured Text with a floating/dockable HMI screen builder (gauges, tanks, sliders, lamps, alarms).' },
+    { icon: '🎨', title: '190+ Parts & Subcircuits', desc: 'Reusable black-box subcircuits, live wire probes, wire jump arcs, mini-map, animated current flow, tactile resets, and PNG export.' },
+    { icon: '📊', title: 'Pro Instruments & USB Bridge', desc: 'Debugger (F9/F10), 4-ch DSO, Logic Analyzer (UART/I2C/SPI/1-Wire + VCD/CSV), Network/PCAP Inspector, Web Browser, and WebSerial HIL.' },
+    { icon: '💾', title: '310+ Examples & Cloud Sync', desc: 'Auto-save, cloud project sync, Arduino IDE / PlatformIO ZIP export, portable JSON, and one-click URL sharing.' },
   ],
   steps: [
-    { title: 'Pick a component', desc: 'Browse the library on the right and click a component to place it on the canvas.' },
-    { title: 'Wire it up', desc: 'Click a pin, then click another pin to draw a wire. Connect everything back to the board and ground.' },
-    { title: 'Write the code', desc: 'Write or paste Arduino C++ in the editor — autocomplete and IntelliSense guide you.' },
-    { title: 'Run & debug', desc: 'Press Run (F5) and watch your circuit react. Use the Serial Monitor, Oscilloscope and Pin Monitor to debug.' },
+    { title: 'Pick a component', desc: 'Browse the library on the right (or press Ctrl+K) and place parts on the canvas — or ask AI Copilot (Ctrl+I).' },
+    { title: 'Wire it up', desc: 'Click a pin, then click another pin to draw a wire. Run ERC (Alt+E) to catch shorts or missing grounds.' },
+    { title: 'Write the code', desc: 'Write C++, MicroPython, Assembly, Ladder, or Structured Text in the editor with full IntelliSense.' },
+    { title: 'Run & debug', desc: 'Press Run (F5) and inspect live behavior with Serial Monitor, Debugger, Oscilloscope, Logic Analyzer, and HMI.' },
   ],
   cta: 'View Full Guide →',
 };
@@ -4814,10 +5381,19 @@ const GUIDE_SCRIPTS = [
     name: 'build-examples-data.js',
     batch: 'build-examples.bat',
     when: 'After adding, removing, or editing any Examples/*.json file.',
-    why: 'Bundles all 270+ example JSON files into a single js/examples-data.js file (~1.3 MB). Static hosting loads this bundle only when the Examples library is opened, avoiding the bundle download during initial page load. Without the bundle, the browser would fetch hundreds of individual JSON files sequentially.',
-    usage: 'Double-click build-examples.bat, or run: node scripts/build-examples-data.js',
-    output: 'Generates js/examples-data.js containing window.EXAMPLE_SKETCHES = [...].',
-    note: 'Commit the generated file to git so GitHub Pages serves it. The Node.js dev server ignores it and reads from disk directly.',
+    why: 'Bundles all 310+ example JSON files into js/examples-data.js and generates the lightweight js/examples-index.json manifest so the Examples gallery opens without hundreds of sequential HTTP requests.',
+    usage: 'Double-click build-examples.bat, or run: node scripts/build-examples-data.js (or npm run update-examples)',
+    output: 'Generates js/examples-data.js and js/examples-index.json.',
+    note: 'Commit the generated files to git so static hosts serve them cleanly.',
+  },
+  {
+    id: 'sync-sw-assets',
+    name: 'sync-sw-assets.js',
+    when: 'After adding, renaming, or removing JS/CSS/HTML assets cached by the Service Worker.',
+    why: 'Keeps the precache asset manifest inside sw.js synchronized with the workspace files so PWA offline caching never breaks or misses new modules.',
+    usage: 'Run: node scripts/sync-sw-assets.js (or npm run sync-sw)',
+    output: 'Updates the precached asset list in sw.js.',
+    note: 'Remember to bump the cache version in sw.js when deploying updates.',
   },
   {
     id: 'update-examples-list',
@@ -4869,6 +5445,7 @@ class GuideManager {
     this._compCategory = 'all';
     this._selectedComp = null;
     this._selectedTutorial = null;
+    this._selectedVideo = (GUIDE_VIDEO_TUTORIALS[0] && GUIDE_VIDEO_TUTORIALS[0].id) || '01_getting_started_workspace';
     this._bindReady = false;
   }
 
@@ -5400,10 +5977,56 @@ class GuideManager {
       return;
     }
 
+    const activeVideo = GUIDE_VIDEO_TUTORIALS.find(v => v.id === this._selectedVideo) || GUIDE_VIDEO_TUTORIALS[0];
+
     root.innerHTML = `
-      <div class="gt-head">
-        <h2>How to Use ArduSim</h2>
-        <p>Step-by-step guides with ready-to-load examples. Every tutorial ends with a circuit you can open with one click.</p>
+      <div class="gt-head gt-head-videos">
+        <div>
+          <h2>🎬 Interactive Video Walkthroughs</h2>
+          <p>Narrated 720p tutorials recorded directly inside ArduSim — watch how every tool works, then open the matching circuit with one click.</p>
+        </div>
+        <a class="gh-btn gh-btn-ghost gh-btn-sm" href="docs/videos/index.html" target="_blank" rel="noopener">Open Standalone Playlist ↗</a>
+      </div>
+
+      <div class="gt-video-studio">
+        <div class="gt-video-stage">
+          <div class="gt-video-player-wrap">
+            <video id="gt-video-player" class="gt-video-player" controls preload="metadata" playsinline src="${this._esc(activeVideo.src)}"></video>
+          </div>
+          <div class="gt-video-now">
+            <div class="gt-video-now-meta">
+              <span class="gt-level gt-level-${this._esc(activeVideo.level.toLowerCase())}">${this._esc(activeVideo.level)}</span>
+              <span class="gt-count">${this._esc(activeVideo.lesson)} • ${this._esc(activeVideo.duration)}</span>
+              ${(activeVideo.keys || []).map(k => `<span class="tag">${this._esc(k)}</span>`).join('')}
+            </div>
+            <div class="gt-video-now-row">
+              <div>
+                <h3>${this._esc(activeVideo.title)}</h3>
+                <p>${this._esc(activeVideo.summary)}</p>
+              </div>
+              <div class="gt-video-actions">
+                ${activeVideo.exampleId ? `<button class="gh-btn gh-btn-primary gh-btn-sm" data-video-load="${this._esc(activeVideo.exampleId)}">Load Circuit in Simulator →</button>` : ''}
+                <a class="gh-btn gh-btn-ghost gh-btn-sm" href="${this._esc(activeVideo.src)}" download>Download MP4</a>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="gt-video-playlist">
+          ${GUIDE_VIDEO_TUTORIALS.map(v => `
+            <button class="gt-video-item ${v.id === activeVideo.id ? 'active' : ''}" data-vid="${this._esc(v.id)}">
+              <div class="gt-video-item-top">
+                <span class="gt-video-badge">${this._esc(v.lesson)}</span>
+                <span class="gt-count">${this._esc(v.duration)}</span>
+              </div>
+              <strong>${this._esc(v.title)}</strong>
+              <span class="gt-video-item-lvl">${this._esc(v.level)}</span>
+            </button>`).join('')}
+        </div>
+      </div>
+
+      <div class="gt-head gt-head-written">
+        <h2>📖 Written Step-by-Step Guides</h2>
+        <p>Prefer reading at your own pace? Pick any circuit guide below to view wiring diagrams, code, and launch it in one click.</p>
       </div>
       <div class="gt-grid">
         ${GUIDE_TUTORIALS.map(t => `
@@ -5420,6 +6043,24 @@ class GuideManager {
             </div>
           </button>`).join('')}
       </div>`;
+
+    root.querySelectorAll('.gt-video-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this._selectedVideo = btn.dataset.vid;
+        this._renderTutorials();
+        const player = document.getElementById('gt-video-player');
+        if (player && typeof player.play === 'function') {
+          player.play().catch(() => {});
+        }
+      });
+    });
+
+    const loadVideoExBtn = root.querySelector('[data-video-load]');
+    if (loadVideoExBtn) {
+      loadVideoExBtn.addEventListener('click', () => {
+        this._loadExample(loadVideoExBtn.dataset.videoLoad);
+      });
+    }
 
     root.querySelectorAll('.gt-card').forEach(card => {
       card.addEventListener('click', () => {
@@ -5598,7 +6239,7 @@ class GuideManager {
 
 /* --- expose --- */
 window.GuideManager = new GuideManager();
-window.GuideManagerData = { GUIDE_COMPONENTS, GUIDE_TUTORIALS, GUIDE_HOME, GUIDE_SCRIPTS };
+window.GuideManagerData = { GUIDE_COMPONENTS, GUIDE_TUTORIALS, GUIDE_VIDEO_TUTORIALS, GUIDE_HOME, GUIDE_SCRIPTS };
 window.GuidePinDescs = (function () {
   // flat map: component id -> pin id -> { label, type, desc }
   const map = {};

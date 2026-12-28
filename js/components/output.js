@@ -588,7 +588,9 @@ defComp({
     leds.forEach(led => {
       // Pin reading logic with multi-simulator fallback
       let rawVal = 0;
-      if (typeof getInstPinState === 'function') {
+      if (inst.runtimeState && inst.runtimeState[led.id] !== undefined) {
+        rawVal = inst.runtimeState[led.id];
+      } else if (typeof getInstPinState === 'function') {
         rawVal = getInstPinState(inst, led.id, sim) || 0;
       } else if (sim && sim.pinStates) {
         rawVal = sim.pinStates[inst.id + '_' + led.id] || 0;
@@ -1903,28 +1905,41 @@ defComp({
   icon: '🖥️',
   desc: '0.96" 128x64 monochrome OLED display with SSD1306 I2C controller',
   width: 132,
-  height: 76,
-  defaultProps: { address: '0x3C' },
+  height: 96,
+  defaultProps: { address: '0x3C', color: 'cyan' },
   interactive: [
     { field: 'address', label: 'I2C Addr', type: 'text' },
+    {
+      field: 'color',
+      label: 'OLED Color',
+      type: 'select',
+      options: [
+        { value: 'cyan', label: 'Cyan Blue' },
+        { value: 'yellow_blue', label: 'Yellow / Blue (Dual)' },
+        { value: 'white', label: 'Pure White' },
+        { value: 'green', label: 'Emerald Green' },
+      ],
+    },
   ],
   pins: [
-    { id: 'gnd', label: 'GND', type: PIN_TYPE.GND, x: 36, y: 76, side: 'bottom' },
-    { id: 'vcc', label: 'VCC', type: PIN_TYPE.POWER, x: 52, y: 76, side: 'bottom' },
-    { id: 'scl', label: 'SCL', type: PIN_TYPE.DIGITAL, x: 68, y: 76, side: 'bottom' },
-    { id: 'sda', label: 'SDA', type: PIN_TYPE.DIGITAL, x: 84, y: 76, side: 'bottom' },
+    { id: 'gnd', label: 'GND', type: PIN_TYPE.GND, x: 36, y: 96, side: 'bottom' },
+    { id: 'vcc', label: 'VCC', type: PIN_TYPE.POWER, x: 52, y: 96, side: 'bottom' },
+    { id: 'scl', label: 'SCL', type: PIN_TYPE.DIGITAL, x: 68, y: 96, side: 'bottom' },
+    { id: 'sda', label: 'SDA', type: PIN_TYPE.DIGITAL, x: 84, y: 96, side: 'bottom' },
   ],
   draw(ctx, inst, sim) {
     const { x, y } = inst;
     const o = inst.runtimeState && inst.runtimeState.oled;
     const powered = Boolean(o && o.power);
+    const addrLabel = String((inst.props && inst.props.address) || '0x3C').slice(0, 8);
+    const colorKey = (inst.props && inst.props.color) || 'cyan';
 
     ctx.save();
     ctx.translate(x, y);
 
     // 1. Blue FR4 Module PCB Board
     ctx.fillStyle = '#0a1628';
-    roundRect(ctx, 0, 0, 132, 68, 3);
+    roundRect(ctx, 0, 0, 132, 88, 3);
     ctx.fill();
 
     // Subtle PCB copper ground plane edge
@@ -1932,122 +1947,112 @@ defComp({
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // 4 Corner Gold-Plated Mounting Holes
-    const screwHoles = [[4, 4], [128, 4], [4, 64], [128, 64]];
+    // 4 Corner Gold-Plated Mounting Holes (cleanly outside glass bezel)
+    const screwHoles = [[5, 5], [127, 5], [5, 83], [127, 83]];
     screwHoles.forEach(([hx, hy]) => {
-      ctx.fillStyle = '#c8a452'; // Gold pad
-      ctx.beginPath(); ctx.arc(hx, hy, 2.4, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#040b14'; // Drill hole
-      ctx.beginPath(); ctx.arc(hx, hy, 1.4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#c8a452';
+      ctx.beginPath(); ctx.arc(hx, hy, 2.3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#040b14';
+      ctx.beginPath(); ctx.arc(hx, hy, 1.2, 0, Math.PI * 2); ctx.fill();
     });
 
-    // PCB Silkscreen Labels
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+    // Top PCB Silkscreen Labels (clipped between mounting holes)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(10, 1, 112, 7.5);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
     ctx.font = '5px "JetBrains Mono", monospace';
+    ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.fillText('0.96" OLED', 8, 65);
-
+    ctx.fillText('0.96" OLED', 11, 5);
     ctx.textAlign = 'right';
-    ctx.fillText(inst.props.address || '0x3C', 124, 65);
+    ctx.fillText(addrLabel, 121, 5);
+    ctx.restore();
 
     // 2. Ultra-Thin Protective Glass Panel Substrate
-    const glassX = 1.5, glassY = 2, glassW = 129, glassH = 55;
-
-    // Glass Outer Shadow & Bevel
+    const glassX = 1.5, glassY = 9, glassW = 129, glassH = 68;
     ctx.fillStyle = '#03070d';
     roundRect(ctx, glassX, glassY, glassW, glassH, 1.5);
     ctx.fill();
-
-    // Glass Polished Edge Reflection Highlight
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
     ctx.lineWidth = 0.8;
     ctx.stroke();
 
     // Bottom Kapton Flex Ribbon Connector (amber ribbon peek under glass)
     ctx.fillStyle = '#995c00';
-    ctx.fillRect(40, 56, 52, 2.5);
+    ctx.fillRect(40, 76.5, 52, 2.5);
     ctx.fillStyle = '#b36b00';
     for (let rx = 42; rx < 90; rx += 3) {
-      ctx.fillRect(rx, 56, 1.2, 2.5);
+      ctx.fillRect(rx, 76.5, 1.2, 2.5);
     }
 
-    // 3. Active 128x64 OLED Matrix Area
-    const screenX = 2, screenY = 3, screenW = 128, screenH = 52;
-    // Deep Infinite Pitch Black OLED Base
+    // 3. Active 128x64 OLED Matrix Area (1:1 pixel fidelity)
+    const screenX = 2, screenY = 11, screenW = 128, screenH = 64;
     ctx.fillStyle = powered ? '#010306' : '#040810';
     ctx.fillRect(screenX, screenY, screenW, screenH);
 
-    // 4. Pixel & Buffer Rendering
-    const litColor = o && o.invert ? '#010306' : '#38bdf8'; // Vivid Cyan-Blue OLED Emissive
-    const dimColor = o && o.invert ? '#38bdf8' : '#010306';
+    // Subtle inner pixel-matrix border
+    ctx.strokeStyle = powered ? 'rgba(56, 189, 248, 0.14)' : 'rgba(255, 255, 255, 0.05)';
+    ctx.lineWidth = 0.6;
+    ctx.strokeRect(screenX - 0.3, screenY - 0.3, screenW + 0.6, screenH + 0.6);
 
-    if (o && o.pixels) {
-      if (o.invert) {
-        ctx.fillStyle = dimColor;
-        ctx.fillRect(screenX, screenY, screenW, screenH);
-      }
-      ctx.fillStyle = litColor;
-      const px = o.pixels;
-      for (let i = 0; i < px.length; i++) {
-        if (!px[i]) continue;
-        ctx.fillRect(screenX + (i % 128), screenY + ((i / 128) | 0), 1, 1);
-      }
+    // 4. Pixel & Bitmap Text Rendering (strictly clipped to 128x64 active area)
+    if (o && (o.pixels || (o.texts && o.texts.length))) {
+      drawOledFramebuffer(ctx, o, screenX, screenY, screenW, screenH, colorKey);
     }
 
-    // Text Overlay Layer (Adafruit_GFX / SSD1306 driver compatibility)
-    if (o && o.texts) {
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      for (const t of o.texts) {
-        ctx.font = `${t.size * 8}px "JetBrains Mono", monospace`;
-        ctx.fillStyle = (o.invert ? t.color === 0 : t.color === 1) ? '#38bdf8' : '#010306';
-        ctx.fillText(t.text, screenX + t.x, screenY + t.y);
-      }
+    // 5. Standby Screen (when unpowered) — clipped inside screen boundary
+    if (!powered) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(screenX, screenY, screenW, screenH);
+      ctx.clip();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+      ctx.font = 'bold 8px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('SSD1306 128x64', screenX + screenW / 2, screenY + screenH / 2 - 5);
+      ctx.font = '6px "JetBrains Mono", monospace';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      ctx.fillText(`I2C ${addrLabel}`, screenX + screenW / 2, screenY + screenH / 2 + 6);
+      ctx.restore();
     }
 
     // Glass Surface Specular Reflection Glare
     const glareGrad = ctx.createLinearGradient(screenX, screenY, screenX + screenW, screenY + screenH);
-    glareGrad.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
+    glareGrad.addColorStop(0, 'rgba(255, 255, 255, 0.045)');
     glareGrad.addColorStop(0.3, 'rgba(255, 255, 255, 0.01)');
     glareGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
     ctx.fillStyle = glareGrad;
     ctx.fillRect(screenX, screenY, screenW, screenH);
-
-    // 5. Standby Screen (When unpowered or booting)
-    if (!powered) {
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
-      ctx.font = 'bold 8px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('SSD1306 OLED', 66, 29);
-    }
 
     // 6. I2C Pinout Silkscreen Labels
     ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.font = 'bold 5px "JetBrains Mono", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('GND', 36, 62);
-    ctx.fillText('VCC', 52, 62);
-    ctx.fillText('SCL', 68, 62);
-    ctx.fillText('SDA', 84, 62);
+    ctx.fillText('GND', 36, 81.5);
+    ctx.fillText('VCC', 52, 81.5);
+    ctx.fillText('SCL', 68, 81.5);
+    ctx.fillText('SDA', 84, 81.5);
 
     // 7. 4-Pin Male Header Strip & Solder Terminals
     ctx.fillStyle = '#111111';
-    roundRect(ctx, 28, 66, 64, 4, 1);
+    roundRect(ctx, 28, 86, 64, 4, 1);
     ctx.fill();
 
     const pinXs = [36, 52, 68, 84];
     pinXs.forEach(px => {
       // Circular Gold PCB Solder Pad
       ctx.fillStyle = '#c8a452';
-      ctx.beginPath(); ctx.arc(px, 60, 1.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(px, 85, 1.2, 0, Math.PI * 2); ctx.fill();
       // Gold Contact Pin Lead
       ctx.fillStyle = '#ffd066';
-      ctx.fillRect(px - 1, 68, 2, 8);
+      ctx.fillRect(px - 1, 88, 2, 8);
     });
 
-    if (inst.selected) drawSelectionRect(ctx, -3, -3, 138, 82);
+    if (inst.selected) drawSelectionRect(ctx, -3, -3, 138, 102);
     ctx.restore();
   }
 });
@@ -2863,18 +2868,7 @@ defComp({
 
     if (tft && tft.pixels) {
       // Render 240x320 framebuffer scaled to screen
-      const fbW = 320, fbH = 240;
-      const scaleX = screenW / fbW, scaleY = screenH / fbH;
-      const px = tft.pixels;
-      for (let fy = 0; fy < fbH; fy++) {
-        for (let fx = 0; fx < fbW; fx++) {
-          const idx = (fy * fbW + fx) * 3;
-          const r = px[idx] || 0, g = px[idx + 1] || 0, b = px[idx + 2] || 0;
-          if (r === 0 && g === 0 && b === 0) continue;
-          ctx.fillStyle = `rgb(${r},${g},${b})`;
-          ctx.fillRect(screenX + fx * scaleX, screenY + fy * scaleY, Math.ceil(scaleX), Math.ceil(scaleY));
-        }
-      }
+      drawTftFramebuffer(ctx, tft, 320, 240, screenX, screenY, screenW, screenH);
     } else {
       // Default powered-off / idle screen
       ctx.fillStyle = powered ? '#001030' : '#080810';
@@ -3026,9 +3020,57 @@ class BuzzerComponent extends Component {
     ];
   }
   update(canvas) {
+    const rs = this.inst.runtimeState || (this.inst.runtimeState = {});
+    this.runtimeState = rs;
+
     const source = this.getSource('vcc');
     const hasGnd = this.hasGround('gnd');
-    this.runtimeState.active = source && source.voltage > 1.5 && hasGnd;
+    const active = Boolean(source && source.voltage > 1.5 && hasGnd);
+    rs.active = active;
+
+    const sim = typeof window !== 'undefined' ? window.ArduinoSim : null;
+    const mode = (this.props && this.props.mode) || 'auto';
+    const toneKey = `comp_${this.id}`;
+
+    const stopOwnedTone = () => {
+      if (rs._activeToneStarted && sim && typeof sim._stopTone === 'function') {
+        sim._stopTone(toneKey);
+      }
+      rs._activeToneStarted = false;
+      rs._activeToneFreq = 0;
+    };
+
+    if (active && sim) {
+      const isMcuGpio = Boolean(source.pinKey || source.isTone);
+      const hasMicroTone = Boolean(
+        source.isTone ||
+        (source.pinKey && typeof sim.isToneActive === 'function' && sim.isToneActive(source.pinKey))
+      );
+
+      if (hasMicroTone) {
+        rs.frequency = (source.pinKey && typeof sim.getActiveToneFreq === 'function')
+          ? sim.getActiveToneFreq(source.pinKey)
+          : (Number(this.props && this.props.frequency) || 1000);
+        stopOwnedTone();
+      } else if (isMcuGpio && !sim.isRunning) {
+        rs.frequency = 0;
+        stopOwnedTone();
+      } else if (mode === 'active' || mode === 'auto') {
+        const freq = Number(this.props && this.props.frequency) || 2300;
+        rs.frequency = freq;
+        if ((!rs._activeToneStarted || rs._activeToneFreq !== freq) && typeof sim._startTone === 'function') {
+          sim._startTone(toneKey, freq);
+          rs._activeToneStarted = true;
+          rs._activeToneFreq = freq;
+        }
+      } else {
+        rs.frequency = 0;
+        stopOwnedTone();
+      }
+    } else {
+      rs.frequency = 0;
+      stopOwnedTone();
+    }
   }
 }
 registerComponent('buzzer', BuzzerComponent);

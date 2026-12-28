@@ -25,7 +25,7 @@ a{color:#00979c}
 </head>
 <body>
 <h1>ArduSim &mdash; Complete Project Guide</h1>
-<p><strong>Version:</strong> 2.0 &nbsp;|&nbsp; <strong>Last Updated:</strong> November 2026</p>
+<p><strong>Version:</strong> 2.1 &nbsp;|&nbsp; <strong>Last Updated:</strong> December 2026</p>
 <p>This guide explains how every file in the ArduSim project works, how they connect, and how to add new components and examples without external help.</p>
 
 <h2>Table of Contents</h2>
@@ -47,65 +47,73 @@ a{color:#00979c}
 <li><a href="#sim-internals">Simulation Internals &amp; Gotchas</a></li>
 <li><a href="#remote-control">Remote Control (Phone Control)</a></li>
 <li><a href="#library-plugins">How to Add a New Library (Plugin System)</a></li>
+<li><a href="#wifi-hotspot">Wi-Fi Hotspot Module &amp; Wi-Fi Projects</a></li>
+<li><a href="#ai-erc-heatmap">AI Copilot, Electrical Rule Check (ERC) &amp; Power Heatmap</a></li>
+<li><a href="#plc-hmi">PLC Ladder, Structured Text &amp; HMI Builder</a></li>
+<li><a href="#debugger-subcircuits-bridge">Debugger, Subcircuits, Logic Decoders &amp; WebSerial Bridge</a></li>
+<li><a href="#network-mqtt">Network Topology, Local/Live MQTT &amp; HTTP Proxy</a></li>
 </ol>
 
 <h2 id="overview">1. Project Overview</h2>
-<p>ArduSim is a <strong>browser-based Arduino/ESP32 circuit simulator</strong>. Users write Arduino C++ code in a Monaco editor, drag components onto a canvas, wire them up, and press Run to simulate. The app includes:</p>
+<p>ArduSim is a <strong>browser-based Arduino &amp; embedded systems circuit simulator</strong>. Users write Arduino C++, MicroPython, ARM7/STM32 C, 8085/8051 assembly, Ladder Logic, or Structured Text, drag components onto a canvas, wire them up, and run real-time simulations. The app includes:</p>
 <ul>
-<li><strong>Monaco Code Editor</strong> &mdash; VS Code-grade editor with Arduino syntax highlighting and IntelliSense</li>
-<li><strong>Canvas Circuit Editor</strong> &mdash; Drag-and-drop component placement with wiring</li>
-<li><strong>Simulation Engine</strong> &mdash; Transpiles Arduino C++ to JavaScript and runs it in real-time</li>
-<li><strong>12 Supported Boards</strong> &mdash; Arduino Uno, Arduino Nano, ESP32 DevKit V1, ESP32-S3 DevKitC, ESP32-C3 SuperMini, STM32F746G-DISCO, LPC2148 SmartX Board, Raspberry Pi Pico 2 W (C++ &amp; MicroPython), Teensy 4.1, Intel 8085, Intel 8051 (ASM &amp; C), and Ardu-PLC 328</li>
-<li><strong>115+ Component Definitions</strong> &mdash; Boards, LEDs, displays, sensors, displays, ICs (including DAC0808 &amp; 8255 PPI), communication (HC-05 Bluetooth, GSM, Wi-Fi Hotspot, Ethernet, LoRa), and actuators</li>
-<li><strong>Diagnostic Instruments</strong> &mdash; Serial Monitor, Output, Oscilloscope / 4-ch DSO (with fullscreen), Logic Analyzer, Serial Plotter, Board-Aware Pin Monitor, Live Register Viewer (8085/8051/LPC2148), Memory Viewer, Built-in Web Browser, and Wireshark-style Network &amp; Packets Analyzer (with PCAP export)</li>
-<li><strong>270+ Built-in Examples &amp; 70+ Library Plugins</strong> &mdash; From beginner blink to FreeRTOS, BLE, WebSockets, Ethernet, MicroPython, and register-level LPC2148/STM32/8051 programming</li>
+<li><strong>Monaco Code Editor &amp; AI Copilot</strong> &mdash; VS Code-grade editor with IntelliSense, 8085/8051 Hex Code tab, Command Palette (<code>Ctrl+K</code>), and AI Circuit Copilot (<code>Ctrl+I</code>: Puter/OpenAI/Gemini/Ollama)</li>
+<li><strong>Canvas Circuit Editor &amp; Safety</strong> &mdash; Drag-and-drop placement, reusable black-box subcircuits, Electrical Rule Check (<code>Alt+E</code>), Live Power Heatmap (<code>Alt+H</code>), Animated Current Flow (<code>Alt+C</code>), and Mini-Map (<code>M</code>)</li>
+<li><strong>Simulation Engine &amp; Nonlinear Solver</strong> &mdash; Transpiles C++ to async JS (including <code>(char)</code> cast <code>_toChar</code>, <code>_idiv</code>, <code>nullptr</code>, <code>snprintf</code>) paired with a nonlinear electrical/transient solver (<code>js/electrical.js</code>)</li>
+<li><strong>13 Supported Boards</strong> &mdash; Arduino Uno, Arduino Nano, ESP32 DevKit V1, ESP32-S3 DevKitC, ESP32-C3 SuperMini, ESP32-CAM (AI-Thinker), STM32F746G-DISCO, LPC2148 SmartX Board, Raspberry Pi Pico 2 W (C++ &amp; MicroPython), Teensy 4.1, Intel 8085, Intel 8051 (ASM &amp; C), and Ardu-PLC 328</li>
+<li><strong>190+ Component Definitions</strong> &mdash; Boards, LEDs, HUB75/U8g2/TFT displays, 39 sensors (gas, oximeter, irrigation, current, IMU), analog/digital ICs (ADC0804, MCP3008, MCP4725, DAC0808, 8255 PPI, op-amps, MOSFETs/JFETs, inductors/transformers), audio (DFPlayer, TEA5767, FM Transmitter), and L1/L2/L3 network devices</li>
+<li><strong>Diagnostic Instruments &amp; Hardware Bridge</strong> &mdash; Serial Monitor, Output, Oscilloscope / 4-ch DSO (with fullscreen), 8-ch Logic Analyzer (with UART/I2C/SPI/1-Wire decoders and VCD/CSV export), Serial Plotter, Pin Monitor, Register/Memory Viewers, Interactive Debugger (<code>F9</code>/<code>F10</code>), PLC HMI Builder, Built-in Web Browser, Network &amp; Packets Analyzer (with PCAP export), and USB WebSerial HIL/Firmata Bridge</li>
+<li><strong>311 Built-in Examples &amp; 85 Library Plugins</strong> &mdash; From beginner blink to FreeRTOS, BLE, WebSockets, Ethernet, LoRa, CAN, ESP32-CAM, MicroPython, PLC HMI, and register-level LPC2148/STM32/8051 programming</li>
 <li><strong>Board-Specific Guides</strong> &mdash; See <a href="LPC2148_Guide.html">LPC2148 Guide</a>, <a href="STM32F746_Guide.html">STM32F746 Guide</a>, <a href="Intel8085_Guide.html">8085 Guide</a>, and <a href="Intel8051_Guide.html">8051 Guide</a></li>
-<li><strong>Node.js Backend</strong> &mdash; Project persistence via SQLite (optional)</li>
+<li><strong>Node.js Backend &amp; Automated Tests</strong> &mdash; Optional SQLite persistence + <code>/api/http-proxy</code> CORS proxy (<code>server.js</code>), Vitest suite (131 files / 1,435 tests), and ESLint</li>
 </ul>
 
 <h2 id="structure">2. File &amp; Folder Structure</h2>
-<div class="tree">Online Circuit Simulator/
-+-- index.html                 Main HTML page (all UI markup)
-+-- server.js                  Node.js backend (zero deps)
-+-- sw.js                      Service Worker for PWA/offline
+<div class="tree">ardusim-v2/
++-- index.html                 Main HTML page (all UI markup &amp; script loader)
++-- remote.html                Mobile remote control UI
++-- server.js                  Zero-dep Node.js backend (SQLite sync + /api/http-proxy)
++-- sw.js                      Service Worker for PWA/offline (synced via scripts/sync-sw-assets.js)
 +-- manifest.json              PWA manifest
-+-- package.json               Project metadata
++-- package.json               Scripts (start, test, lint, update-examples, sync-sw)
 |
-+-- docs/                      Guides, plans, and implementation notes
++-- docs/                      Guides and tutorial videos (docs/videos/*.mp4)
 |   +-- ArduSim_Guide.html
 |   +-- LPC2148_Guide.html
 |   +-- STM32F746_Guide.html
 |   +-- Intel8085_Guide.html
 |   +-- Intel8051_Guide.html
 |   +-- AUTHENTICATION_AND_USER_TRACKING.md
-|   +-- PLAN_dso_fullscreen.md
-|   +-- dso-implementation-notes.txt
 |
 +-- css/
-|   +-- style.css              Main styles (dark+light themes, mobile bottom sheet)
+|   +-- style.css              Main styles (dark+light themes, PLC HMI, AI, Debugger, mobile)
 |   +-- bluetooth-phone.css    HC-05 virtual smartphone controller styles
 |   +-- gsm-phone.css          GSM phone controller styles
 |
 +-- js/
-|   +-- app.js                 App orchestrator - binds UI, Pin Monitor, Register/Memory Viewers
-|   +-- canvas.js              Circuit canvas - rendering, placement, wiring, DSO, board reset
-|   +-- electrical.js          Nodal solver & component electrical modeling
-|   +-- editor.js              Monaco Editor + C++/ARM/8085/8051/Ladder language support
+|   +-- app.js                 App orchestrator - UI, Command Palette, Pin/Register/Memory Viewers
+|   +-- canvas.js              Circuit canvas - rendering, wiring, probes, heatmap, mini-map, DSO
+|   +-- electrical.js          Nodal &amp; nonlinear transient electrical solver
+|   +-- editor.js              Monaco Editor + C++/ARM/8085/8051/Ladder/Structured Text support
 |   +-- simulator.js           Transpiler + sandboxed multi-board simulation engine
-|   +-- network_bus.js         Shared wireless/Ethernet bus & packet dissector / PCAP export
-|   +-- safetyChecker.js       Board-specific pin & voltage safety checks
+|   +-- ai.js                  Multi-provider AI Circuit Copilot
+|   +-- plc.js / plc-hmi.js    Ladder Logic, Structured Text &amp; floating/dockable PLC HMI Builder
+|   +-- hardware_bridge.js     USB WebSerial bridge (Serial/HIL/Firmata), STK500, IDE/PIO export
+|   +-- subcircuits.js         Built-in &amp; user-packed black-box subcircuit modules
+|   +-- network_bus.js / network_topology.js  Shared wireless/wired bus, L1/L2/L3 routing, PCAP export
+|   +-- safetyChecker.js       Electrical Rule Check (ERC)
 |   +-- serial_monitor.js, oscilloscope.js, dso-fullscreen.js, logic-analyzer.js, plotter.js, output.js
 |   +-- bluetooth-controller.js, gsm-controller.js, web-browser.js
 |   +-- storage.js, auth.js, api.js, sharing.js, guide.js, thumbnails.js, utils.js
-|   +-- examples-data.js       Bundled static examples snapshot (generated by build-examples-data.js)
-|   +-- components/            18 component modules (boards, output, input, communication, audio, dso, ics, ic_8255, sensors, etc.)
-|   +-- libraries/             70+ compiler & peripheral plugin files (lpc2148, stm32f746_hal, wifi, ble, websockets, littlefs, gsm, etc.)
+|   +-- examples-data.js / examples-index.json  Bundled examples &amp; index
+|   +-- components/            18 component modules (190+ definitions)
+|   +-- libraries/             85 compiler &amp; peripheral plugin files
 |
-+-- Examples/                  Individual JSON example projects
++-- Examples/                  311 individual JSON example projects
 +-- circuits/                  Circuit JSONs (used by examples)
-+-- projects/saved/             Saved project JSON snapshots
-+-- scripts/                   Utility scripts
-+-- test/test_ics.js           904 tests for ICs
++-- projects/saved/            Saved project JSON snapshots
++-- scripts/                   build-examples-data.js, update-examples-list.js, sync-sw-assets.js, etc.
++-- test/                      Vitest test suite (131 files, 1,435 tests)
 +-- data/                      SQLite database folder
 +-- icons/                     PWA icons</div>
 <h2 id="architecture">3. Architecture &amp; Data Flow</h2>
@@ -190,7 +198,7 @@ ICs/sensors are simulated in canvas.updateSimState()</pre>
 <tr><td>Component Panel</td><td><code>#panel-components</code> &mdash; Right sidebar with searchable component library</td></tr>
 <tr><td>Editor Panel</td><td><code>#panel-editor</code> &mdash; Monaco Editor container</td></tr>
 <tr><td>Canvas</td><td><code>#circuit-canvas</code> &mdash; HTML5 Canvas for circuit</td></tr>
-<tr><td>Bottom Panel</td><td>Tabs: Serial Monitor, Output, Oscilloscope, Logic Analyzer, Plotter, Pin Monitor, Registers, Memory, Web Browser, Network &amp; Packets</td></tr>
+<tr><td>Bottom Panel</td><td>Tabs: Serial Monitor, Output, Oscilloscope, Logic Analyzer, Plotter, Pin Monitor, Registers, Memory, Web Browser, Network &amp; Packets, Debugger, PLC HMI</td></tr>
 <tr><td>Modals</td><td>Examples, Shortcuts, Saved Projects, Share, Export, Guide</td></tr>
 </table>
 
@@ -255,6 +263,7 @@ Utils: debounce, throttle, deepClone, ConfirmDialog. Sharing: base64 URL encodin
 <tr><td><code>/api/projects</code></td><td>GET/POST</td><td>List / Save projects</td></tr>
 <tr><td><code>/api/projects/:id</code></td><td>GET/DELETE</td><td>Get / Delete project</td></tr>
 <tr><td><code>/api/examples</code></td><td>GET</td><td>List examples</td></tr>
+<tr><td><code>/api/http-proxy</code></td><td>POST</td><td>SSRF-guarded, rate-limited CORS proxy fallback for ESP32 <code>HTTPClient</code> requests</td></tr>
 <tr><td><code>*</code></td><td>GET</td><td>Static files (ETag caching)</td></tr>
 </table>
 
@@ -845,9 +854,10 @@ this._hasStandalonePower = this.components.some(c => standaloneTypes.has(c.type)
 </table>
 
 <h3>15.5 Service Worker Caching</h3>
-<p>The service worker (<code>sw.js</code>) caches all static files. When modifying JS files:</p>
+<p>ArduSim uses <code>scripts/sync-sw-assets.js</code> (<code>npm run sync-sw</code>) to keep the precache list in <code>sw.js</code> synchronized. When modifying JS/CSS files:</p>
 <ol>
-<li>Bump the cache version in <code>sw.js</code> (e.g., <code>ardusim-v7</code> &#8594; <code>ardusim-v8</code>)</li>
+<li>Run <code>npm run sync-sw</code> if files were added, renamed, or removed</li>
+<li>Bump the cache version in <code>sw.js</code></li>
 <li>Bump the <code>?v=</code> query string in <code>index.html</code> for changed scripts</li>
 <li>Users must hard-refresh (Ctrl+Shift+R) to pick up changes</li>
 </ol>
@@ -999,7 +1009,7 @@ Serial.println("Hello from Arduino!");
 <tr><td>Phone and PC on different networks</td><td>Both must be on the same WiFi network for the MQTT broker to relay messages between them.</td></tr>
 </table>
 
-<h2 id="library-plugins">16. How to Add a New Library (Plugin System)</h2>
+<h2 id="library-plugins">17. How to Add a New Library (Plugin System)</h2>
 
 <p>ArduSim supports Arduino libraries through a plugin system. You can add support for any new Arduino library <strong>without editing simulator.js</strong>. Just drop a <code>.js</code> file in the <code>js/libraries/</code> folder.</p>
 
@@ -1196,7 +1206,7 @@ window.ArduinoLibs['MySensor'] = {
 <tr><td>ArduinoJson</td><td>arduinojson.js</td><td>No</td></tr>
 </table>
 
-<h2 id="wifi-hotspot">17. Wi-Fi Hotspot Module &amp; Wi-Fi Projects</h2>
+<h2 id="wifi-hotspot">18. Wi-Fi Hotspot Module &amp; Wi-Fi Projects</h2>
 
 <h3>17.1 What is the Wi-Fi Hotspot?</h3>
 <p>The Wi-Fi Hotspot component (found in the <strong>Communication</strong> category) is a simulated wireless access point. The ESP32 must match this component's SSID and password to connect to WiFi. <strong>Without this component on the canvas, <code>WiFi.begin()</code> will fail with "SSID not found".</strong></p>
@@ -1361,8 +1371,42 @@ void loop() {
 
 <div class="info"><strong>Need a library not listed?</strong> Just create a new <code>.js</code> file in <code>js/libraries/</code> following the format above. No changes to simulator.js required!</div>
 
+<h2 id="ai-erc-heatmap">19. AI Copilot, Electrical Rule Check (ERC) &amp; Power Heatmap</h2>
+<ul>
+<li><strong>AI Assistant (<code>js/ai.js</code>, <code>Ctrl+I</code>)</strong>: Supports <strong>Puter</strong> (free zero-config default), <strong>OpenAI / Compatible</strong>, <strong>Google Gemini</strong>, and local <strong>Ollama</strong>. Can generate complete circuit JSON + Arduino sketches from natural language prompts or explain/debug active code.</li>
+<li><strong>Electrical Rule Check (<code>js/safetyChecker.js</code>, <code>Alt+E</code>)</strong>: Validates missing ground paths, short circuits, LEDs without series resistors, and 5V/3.3V logic-level mismatches before or during simulation.</li>
+<li><strong>Live Current &amp; Power Heatmap (<code>js/electrical.js</code>, <code>Alt+H</code>)</strong>: Uses the nodal &amp; nonlinear transient solver (resistors, capacitors, inductors, transformers, diodes, RS804 bridge rectifiers, BJTs, MOSFETs, JFETs, op-amps) to render real-time wire current (mA) and component thermal load overlays.</li>
+</ul>
+
+<h2 id="plc-hmi">20. PLC Ladder, Structured Text &amp; HMI Builder</h2>
+<ul>
+<li><strong>Dual Programming Modes (<code>js/plc.js</code>)</strong>: Program <strong>Ardu-PLC 328</strong> using visual Ladder Logic (<code>NO</code>, <code>NC</code>, <code>P</code>, <code>N</code>, <code>TON</code>, <code>TOF</code>, <code>TP</code>, <code>RTO</code>, <code>CTU</code>, <code>CTD</code>, <code>CTUD</code>, compare, math) or <strong>Structured Text (ST)</strong> with nested <code>IF</code>/<code>CASE</code>/loop constructs.</li>
+<li><strong>I/O &amp; Registers</strong>: Digital inputs <code>I0.0&ndash;I0.5</code> (D2&ndash;D5, D7, D12), digital outputs <code>Q0.0&ndash;Q0.4</code> (D8&ndash;D11, D13), markers <code>M0.0&ndash;M0.7</code>, analog inputs <code>AI0.0&ndash;AI0.3</code> (A0&ndash;A3), analog output <code>AQ0.0</code> (D6), integer registers <code>R0&ndash;R3</code>, and Modbus tags (<code>MB:id:reg</code>).</li>
+<li><strong>Floating/Dockable PLC HMI (<code>js/plc-hmi.js</code>)</strong>: Build custom operator screens in the <strong>PLC HMI</strong> tab (or pop out with <code>⧉</code>) using <code>Button</code>, <code>Switch</code>, <code>Lamp</code>, <code>Numeric</code>, <code>Gauge</code>, <code>Bar</code>, <code>Tank</code>, <code>Slider</code>, <code>Alarm</code>, and <code>Label</code> widgets.</li>
+</ul>
+
+<h2 id="debugger-subcircuits-bridge">21. Debugger, Subcircuits, Logic Decoders &amp; WebSerial Bridge</h2>
+<ul>
+<li><strong>Interactive Debugger (<code>F9</code>/<code>F10</code>)</strong>: Toggle line breakpoints, step through transpiled execution, and watch live variable values in the <strong>Debugger</strong> tab.</li>
+<li><strong>Reusable Black-Box Subcircuits (<code>js/subcircuits.js</code>)</strong>: Includes built-in <code>5V-&gt;3.3V Divider</code>, <code>4-Bit R-2R DAC</code>, and <code>NPN Load Driver</code> modules; multi-select components (<code>Shift+Click</code> / <code>Shift+Drag</code>) and pack them into custom modules via the <code>📦</code> button.</li>
+<li><strong>Logic Analyzer Protocol Decoders (<code>js/logic-analyzer.js</code>)</strong>: Built-in presets (<code>I2C</code>, <code>UART</code>, <code>SPI</code>, <code>1-Wire</code>), inline protocol decoders (<code>UART 9600/38400/57600/115200 8N1</code>, <code>I2C</code>, <code>SPI Modes 0&ndash;3</code>, <code>1-Wire DS18B20</code>), and IEEE 1364 <code>VCD</code> &amp; <code>CSV</code> export.</li>
+<li><strong>WebSerial Hardware Bridge &amp; IDE Export (<code>js/hardware_bridge.js</code>)</strong>: Bridge real Arduino/ESP32 boards via USB WebSerial (<code>USB Serial + Plotter</code>, <code>Two-Way Pin Sync (HIL)</code>, <code>StandardFirmata (Binary)</code>), flash STK500 <code>.hex</code> images, and export Arduino IDE / PlatformIO ZIP bundles.</li>
+</ul>
+
+<h2 id="network-mqtt">22. Network Topology, Local/Live MQTT &amp; HTTP Proxy</h2>
+<ul>
+<li><strong>Network Devices &amp; Topology Overlay (<code>js/network_topology.js</code>, <code>Alt+N</code>)</strong>: Supports <code>Ethernet Hub</code> (L1), <code>Network Switch</code> (L2), <code>Network Router</code> (L3), <code>Network Server</code> (<code>HTTP</code> / <code>MQTT_BROKER</code>), and <code>Workstation PC</code> alongside <code>W5500</code> / <code>STM32</code> Ethernet, <code>LoRa</code>, <code>Zigbee</code>, <code>ESP-NOW</code>, and <code>MCP2515 CAN</code>, with Wireshark-style packet dissection and <code>.pcap</code> export.</li>
+<li><strong>Local &amp; Live MQTT (<code>PubSubClient</code>)</strong>:
+  <ul>
+  <li>Set a <code>Network Server</code> to <code>MQTT_BROKER</code> mode for offline multi-board pub/sub with <code>+</code> / <code>#</code> wildcards and retained messages.</li>
+  <li>For public brokers (<code>broker.emqx.io</code>, <code>broker.hivemq.com</code>), ArduSim connects via WebSockets, scopes topics with <code>/&lt;sessionId&gt;</code>, prints the exact subscribed MQTTX topic in the Serial Monitor, and handles both <code>payload[i]</code> and <code>(char)payload[i]</code> via <code>_toChar()</code>.</li>
+  </ul>
+</li>
+<li><strong>HTTP Proxy Fallback (<code>server.js</code>)</strong>: When running with <code>node server.js</code>, <code>HTTPClient</code> automatically falls back to <code>POST /api/http-proxy</code> if a browser CORS policy blocks an external API request.</li>
+</ul>
+
 <hr>
-<p style="text-align:center;color:#666;margin-top:40px">ArduSim Project Guide v2.0 &mdash; Updated November 2026</p>
+<p style="text-align:center;color:#666;margin-top:40px">ArduSim Project Guide v2.1 &mdash; Updated December 2026</p>
 
 </body>
 </html>

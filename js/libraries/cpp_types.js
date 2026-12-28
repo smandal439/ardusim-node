@@ -62,6 +62,7 @@ window.CppTypes = {
     'SoftwareSerial',
     'PubSubClient',
     'WiFiClient',
+    'WiFiServer',
     'CoapClient',
     'CoapServer',
     'CoapResponse',

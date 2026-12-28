@@ -6,6 +6,39 @@
 
 'use strict';
 
+const LA_PIN_NAME_MAP = {
+  D0: 0, D1: 1, D2: 2, D3: 3, D4: 4, D5: 5, D6: 6, D7: 7,
+  D8: 8, D9: 9, D10: 10, D11: 11, D12: 12, D13: 13,
+  A0: 14, A1: 15, A2: 16, A3: 17, A4: 18, A5: 19,
+  GPIO0: 0, GPIO1: 1, GPIO2: 2, GPIO3: 3, GPIO4: 4, GPIO5: 5,
+  GPIO6: 6, GPIO7: 7, GPIO8: 8, GPIO9: 9, GPIO10: 10, GPIO11: 11,
+  GPIO12: 12, GPIO13: 13, GPIO14: 14, GPIO15: 15, GPIO16: 16,
+  GPIO17: 17, GPIO18: 18, GPIO19: 19, GPIO20: 20, GPIO21: 21,
+  GPIO22: 22, GPIO23: 23, GPIO24: 24, GPIO25: 25, GPIO26: 26,
+  GPIO27: 27, GPIO32: 32, GPIO33: 33, GPIO34: 34, GPIO35: 35,
+  GPIO36: 36, GPIO37: 37, GPIO38: 38, GPIO39: 39,
+  D14: 14, D15: 15, D16: 16, D17: 17, D18: 18, D19: 19,
+  D21: 21, D22: 22, D23: 23, D25: 25, D26: 26, D27: 27,
+  D32: 32, D33: 33, D34: 34, D35: 35, D36: 36, D39: 39,
+  'SDA': 18, 'SCL': 19, 'RX (D1)': 0, 'TX (D1)': 1,
+  'SDA (GPIO21)': 21, 'SCL (GPIO22)': 22,
+  'TX0 (GPIO1)': 1, 'RX0 (GPIO3)': 3,
+  'PA.0': 200, 'PA.1': 201, 'PA.2': 202, 'PA.3': 203,
+  'PA.4': 204, 'PA.5': 205, 'PA.6': 206, 'PA.7': 207,
+  'PB.0': 210, 'PB.1': 211, 'PB.2': 212, 'PB.3': 213,
+  'PB.4': 214, 'PB.5': 215, 'PB.6': 216, 'PB.7': 217,
+  'PC.0': 220, 'PC.1': 221, 'PC.2': 222, 'PC.3': 223,
+  'PC.4': 224, 'PC.5': 225, 'PC.6': 226, 'PC.7': 227,
+  'P0.0': 200, 'P0.1': 201, 'P0.2': 202, 'P0.3': 203,
+  'P0.4': 204, 'P0.5': 205, 'P0.6': 206, 'P0.7': 207,
+  'P1.0': 210, 'P1.1': 211, 'P1.2': 212, 'P1.3': 213,
+  'P1.4': 214, 'P1.5': 215, 'P1.6': 216, 'P1.7': 217,
+  'P2.0': 220, 'P2.1': 221, 'P2.2': 222, 'P2.3': 223,
+  'P2.4': 224, 'P2.5': 225, 'P2.6': 226, 'P2.7': 227,
+  'P3.0': 230, 'P3.1': 231, 'P3.2': 232, 'P3.3': 233,
+  'P3.4': 234, 'P3.5': 235, 'P3.6': 236, 'P3.7': 237,
+};
+
 class LogicAnalyzer {
   constructor(canvasEl) {
     this.canvas = canvasEl;
@@ -344,9 +377,17 @@ class LogicAnalyzer {
     for (const ch of this.channels) {
       if (!ch.enabled) continue;
       const raw = this._readChannel(ch.pin, states);
-      const high = raw > 0;
-      this.data[ch.pin].push({ t: simTime, v: high ? 1 : 0 });
-      if (this.data[ch.pin].length > this.maxSamples) this.data[ch.pin].shift();
+      const v = raw > 0 ? 1 : 0;
+      const arr = this.data[ch.pin] || (this.data[ch.pin] = []);
+      const len = arr.length;
+      if (len >= 2 && arr[len - 1].v === v && arr[len - 2].v === v) {
+        arr[len - 1].t = simTime;
+      } else {
+        arr.push({ t: simTime, v });
+        if (arr.length > this.maxSamples + 512) {
+          arr.splice(0, arr.length - this.maxSamples);
+        }
+      }
     }
   }
 
@@ -862,39 +903,7 @@ class LogicAnalyzer {
 
   /* ── Pin name to Arduino pin number ── */
   _pinNameToNum(name) {
-    const map = {
-      D0: 0, D1: 1, D2: 2, D3: 3, D4: 4, D5: 5, D6: 6, D7: 7,
-      D8: 8, D9: 9, D10: 10, D11: 11, D12: 12, D13: 13,
-      A0: 14, A1: 15, A2: 16, A3: 17, A4: 18, A5: 19,
-      GPIO0: 0, GPIO1: 1, GPIO2: 2, GPIO3: 3, GPIO4: 4, GPIO5: 5,
-      GPIO6: 6, GPIO7: 7, GPIO8: 8, GPIO9: 9, GPIO10: 10, GPIO11: 11,
-      GPIO12: 12, GPIO13: 13, GPIO14: 14, GPIO15: 15, GPIO16: 16,
-      GPIO17: 17, GPIO18: 18, GPIO19: 19, GPIO20: 20, GPIO21: 21,
-      GPIO22: 22, GPIO23: 23, GPIO24: 24, GPIO25: 25, GPIO26: 26,
-      GPIO27: 27, GPIO32: 32, GPIO33: 33, GPIO34: 34, GPIO35: 35,
-      GPIO36: 36, GPIO37: 37, GPIO38: 38, GPIO39: 39,
-      D14: 14, D15: 15, D16: 16, D17: 17, D18: 18, D19: 19,
-      D21: 21, D22: 22, D23: 23, D25: 25, D26: 26, D27: 27,
-      D32: 32, D33: 33, D34: 34, D35: 35, D36: 36, D39: 39,
-      'SDA': 18, 'SCL': 19, 'RX (D1)': 0, 'TX (D1)': 1,
-      'SDA (GPIO21)': 21, 'SCL (GPIO22)': 22,
-      'TX0 (GPIO1)': 1, 'RX0 (GPIO3)': 3,
-      'PA.0': 200, 'PA.1': 201, 'PA.2': 202, 'PA.3': 203,
-      'PA.4': 204, 'PA.5': 205, 'PA.6': 206, 'PA.7': 207,
-      'PB.0': 210, 'PB.1': 211, 'PB.2': 212, 'PB.3': 213,
-      'PB.4': 214, 'PB.5': 215, 'PB.6': 216, 'PB.7': 217,
-      'PC.0': 220, 'PC.1': 221, 'PC.2': 222, 'PC.3': 223,
-      'PC.4': 224, 'PC.5': 225, 'PC.6': 226, 'PC.7': 227,
-      'P0.0': 200, 'P0.1': 201, 'P0.2': 202, 'P0.3': 203,
-      'P0.4': 204, 'P0.5': 205, 'P0.6': 206, 'P0.7': 207,
-      'P1.0': 210, 'P1.1': 211, 'P1.2': 212, 'P1.3': 213,
-      'P1.4': 214, 'P1.5': 215, 'P1.6': 216, 'P1.7': 217,
-      'P2.0': 220, 'P2.1': 221, 'P2.2': 222, 'P2.3': 223,
-      'P2.4': 224, 'P2.5': 225, 'P2.6': 226, 'P2.7': 227,
-      'P3.0': 230, 'P3.1': 231, 'P3.2': 232, 'P3.3': 233,
-      'P3.4': 234, 'P3.5': 235, 'P3.6': 236, 'P3.7': 237,
-    };
-    return map[name] !== undefined ? map[name] : null;
+    return LA_PIN_NAME_MAP[name] !== undefined ? LA_PIN_NAME_MAP[name] : null;
   }
 
   /* ── Public API ── */
@@ -935,6 +944,8 @@ class LogicAnalyzer {
     const presets = {
       i2c: { pins: ['SCL', 'SDA'], enables: [true, true] },
       uart: { pins: ['TX (D1)', 'RX (D0)'], enables: [true, true] },
+      spi: { pins: ['D13', 'D11', 'D12', 'D10'], enables: [true, true, true, true] },
+      onewire: { pins: ['D2'], enables: [true] },
     };
     const p = presets[name];
     if (!p) return;
@@ -1102,19 +1113,20 @@ class LogicAnalyzer {
     }
   }
 
+  _sampleAt(samples, t, defaultVal = 1) {
+    if (!samples || samples.length === 0) return defaultVal;
+    let val = defaultVal;
+    for (let i = 0; i < samples.length; i++) {
+      if (samples[i].t > t) break;
+      val = samples[i].v ? 1 : 0;
+    }
+    return val;
+  }
+
   _decodeUART(samples, baudRate = 9600) {
     if (!samples || samples.length < 2) return [];
     const bitPeriod = 1000 / baudRate; // ms
     const packets = [];
-
-    const getValAt = (t) => {
-      let val = 1;
-      for (let i = 0; i < samples.length; i++) {
-        if (samples[i].t > t) break;
-        val = samples[i].v ? 1 : 0;
-      }
-      return val;
-    };
 
     let idx = 0;
     while (idx < samples.length - 1) {
@@ -1125,13 +1137,13 @@ class LogicAnalyzer {
       if (curr.v === 1 && next.v === 0) {
         const tStart = next.t;
         // Verify start bit at center
-        if (getValAt(tStart + bitPeriod * 0.5) === 0) {
+        if (this._sampleAt(samples, tStart + bitPeriod * 0.5, 1) === 0) {
           let byteVal = 0;
           for (let b = 0; b < 8; b++) {
-            const bit = getValAt(tStart + bitPeriod * (1.5 + b));
+            const bit = this._sampleAt(samples, tStart + bitPeriod * (1.5 + b), 1);
             byteVal |= (bit << b);
           }
-          const stopBit = getValAt(tStart + bitPeriod * 9.5);
+          const stopBit = this._sampleAt(samples, tStart + bitPeriod * 9.5, 1);
           const tEnd = tStart + bitPeriod * 10;
           const isPrintable = byteVal >= 32 && byteVal <= 126;
           const hex = '0x' + byteVal.toString(16).toUpperCase().padStart(2, '0');
@@ -1165,15 +1177,6 @@ class LogicAnalyzer {
     if (!sclSamples || !sdaSamples || sclSamples.length < 2 || sdaSamples.length < 2) return [];
     const packets = [];
 
-    const getValAt = (arr, t) => {
-      let val = 1;
-      for (let i = 0; i < arr.length; i++) {
-        if (arr[i].t > t) break;
-        val = arr[i].v ? 1 : 0;
-      }
-      return val;
-    };
-
     let byteBits = [];
     let byteStartT = 0;
     let isFirstByte = true;
@@ -1183,7 +1186,7 @@ class LogicAnalyzer {
       const sdaCurr = sdaSamples[i];
       const sdaNext = sdaSamples[i + 1];
       if (sdaCurr.v === 1 && sdaNext.v === 0) {
-        const sclVal = getValAt(sclSamples, sdaNext.t);
+        const sclVal = this._sampleAt(sclSamples, sdaNext.t, 1);
         if (sclVal === 1) {
           isFirstByte = true;
           byteBits = [];
@@ -1198,7 +1201,7 @@ class LogicAnalyzer {
       const sclNext = sclSamples[i + 1];
       if (sclCurr.v === 0 && sclNext.v === 1) {
         const t = sclNext.t;
-        const bit = getValAt(sdaSamples, t);
+        const bit = this._sampleAt(sdaSamples, t, 1);
 
         if (byteBits.length === 0) byteStartT = t;
         byteBits.push(bit);
@@ -1246,46 +1249,204 @@ class LogicAnalyzer {
     return packets;
   }
 
+  _decodeSPI(sckSamples, mosiSamples, misoSamples = null, csSamples = null, mode = 0) {
+    if (!sckSamples || sckSamples.length < 2 || (!mosiSamples?.length && !misoSamples?.length)) {
+      return [];
+    }
+    const cpol = (mode >> 1) & 1;
+    const cpha = mode & 1;
+    // Sample on rising edge when (CPOL ^ CPHA) === 0, falling edge when 1
+    const sampleRising = (cpol ^ cpha) === 0;
+    const hasCs = Array.isArray(csSamples) && csSamples.length > 0;
+    const packets = [];
+    let mosiBits = [];
+    let misoBits = [];
+    let byteStartT = 0;
+
+    for (let i = 0; i < sckSamples.length - 1; i++) {
+      const prev = sckSamples[i];
+      const next = sckSamples[i + 1];
+      const isSampleEdge = sampleRising
+        ? (prev.v === 0 && next.v === 1)
+        : (prev.v === 1 && next.v === 0);
+      if (!isSampleEdge) continue;
+
+      const t = next.t;
+      if (hasCs && this._sampleAt(csSamples, t, 1) === 1) {
+        mosiBits = [];
+        misoBits = [];
+        continue;
+      }
+
+      if (mosiBits.length === 0) byteStartT = t;
+      mosiBits.push(this._sampleAt(mosiSamples, t, 0));
+      misoBits.push(this._sampleAt(misoSamples, t, 0));
+
+      if (mosiBits.length === 8) {
+        let mosiVal = 0;
+        let misoVal = 0;
+        for (let b = 0; b < 8; b++) {
+          mosiVal = (mosiVal << 1) | mosiBits[b];
+          misoVal = (misoVal << 1) | misoBits[b];
+        }
+        const mosiHex = '0x' + mosiVal.toString(16).toUpperCase().padStart(2, '0');
+        const misoHex = '0x' + misoVal.toString(16).toUpperCase().padStart(2, '0');
+        const hasMiso = Array.isArray(misoSamples) && misoSamples.length > 0;
+        const label = hasMiso ? `TX:${mosiHex} RX:${misoHex}` : `MOSI:${mosiHex}`;
+        packets.push({
+          startT: byteStartT,
+          endT: t,
+          mosiVal,
+          misoVal,
+          mosiHex,
+          misoHex,
+          label,
+        });
+        mosiBits = [];
+        misoBits = [];
+      }
+    }
+    return packets;
+  }
+
+  _decodeOneWire(dqSamples) {
+    if (!dqSamples || dqSamples.length < 2) return [];
+    const ONEWIRE_COMMANDS = {
+      0x33: 'READ_ROM',
+      0x55: 'MATCH_ROM',
+      0xCC: 'SKIP_ROM',
+      0xF0: 'SEARCH_ROM',
+      0x44: 'CONVERT_T',
+      0xBE: 'READ_SCRATCH',
+      0x4E: 'WRITE_SCRATCH',
+    };
+    const packets = [];
+    let bits = [];
+    let byteStartT = null;
+    let i = 0;
+
+    while (i < dqSamples.length - 1) {
+      const curr = dqSamples[i];
+      const next = dqSamples[i + 1];
+      if (curr.v === 1 && next.v === 0) {
+        const tFall = next.t;
+        // Find rising edge where DQ returns HIGH
+        let tRise = null;
+        let j = i + 1;
+        while (j < dqSamples.length) {
+          if (dqSamples[j].v === 1) {
+            tRise = dqSamples[j].t;
+            break;
+          }
+          j++;
+        }
+        if (tRise === null) break;
+
+        const lowDurMs = tRise - tFall;
+        if (lowDurMs >= 0.35) {
+          // Reset pulse (>= 350us). Look for presence pulse within 300us after release.
+          let presence = false;
+          for (let k = j; k < dqSamples.length - 1; k++) {
+            if (dqSamples[k].t - tRise > 0.30) break;
+            if (dqSamples[k].v === 1 && dqSamples[k + 1].v === 0) {
+              presence = true;
+              break;
+            }
+          }
+          packets.push({
+            startT: tFall,
+            endT: tRise + (presence ? 0.24 : 0.05),
+            type: 'reset',
+            presence,
+            label: presence ? 'RST [PRESENCE]' : 'RST [NO_PRES]',
+          });
+          bits = [];
+          byteStartT = null;
+          // Skip past presence window, landing on the last HIGH sample before next slot
+          while (j < dqSamples.length && dqSamples[j].t < tRise + 0.30) j++;
+          i = Math.max(0, j - 1);
+          continue;
+        } else if (lowDurMs >= 0.001) {
+          // Data bit slot (LSB first): < 25us LOW = '1', >= 25us LOW = '0'
+          const bit = lowDurMs < 0.025 ? 1 : 0;
+          if (bits.length === 0) byteStartT = tFall;
+          bits.push(bit);
+          if (bits.length === 8) {
+            let byteVal = 0;
+            for (let b = 0; b < 8; b++) byteVal |= (bits[b] << b);
+            const hex = '0x' + byteVal.toString(16).toUpperCase().padStart(2, '0');
+            const cmd = ONEWIRE_COMMANDS[byteVal];
+            packets.push({
+              startT: byteStartT,
+              endT: tRise,
+              type: 'data',
+              byteVal,
+              hex,
+              label: cmd ? `${hex} (${cmd})` : hex,
+            });
+            bits = [];
+            byteStartT = null;
+          }
+          i = j;
+          continue;
+        }
+      }
+      i++;
+    }
+    return packets;
+  }
+
+  _drawDecodePill(ctx, labelW, plotW, y0, channelH, startT, endT, windowMs, pktStartT, pktEndT, label, fill, stroke, textColor = '#ffffff') {
+    if (pktEndT < startT || pktStartT > endT) return;
+    const x1 = Math.max(labelW, labelW + ((pktStartT - startT) / windowMs) * plotW);
+    const x2 = Math.min(labelW + plotW, labelW + ((pktEndT - startT) / windowMs) * plotW);
+    const w = Math.max(20, x2 - x1);
+    const yPill = y0 + channelH * 0.12;
+    const hPill = channelH * 0.28;
+
+    ctx.save();
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x1, yPill, w, hPill, 3);
+    } else {
+      ctx.rect(x1, yPill, w, hPill);
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = textColor;
+    ctx.font = 'bold 9px JetBrains Mono, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x1 + w / 2, yPill + hPill / 2);
+    ctx.restore();
+  }
+
   _drawProtocolOverlays(ctx, labelW, plotW, H, startT, endT, windowMs, activeChannels) {
-    if (windowMs <= 0 || !activeChannels || activeChannels.length === 0) return;
+    if (windowMs <= 0 || !activeChannels || activeChannels.length === 0 || this.decoder === 'none') return;
+
+    const channelH = Math.floor(H / activeChannels.length);
 
     if (this.decoder.startsWith('uart')) {
-      const baud = this.decoder === 'uart_115200' ? 115200 : 9600;
+      const baudMap = { uart_9600: 9600, uart_38400: 38400, uart_57600: 57600, uart_115200: 115200 };
+      const baud = baudMap[this.decoder] || 9600;
       const targetCh = activeChannels.find(ch => ch.pin && (ch.pin.includes('TX') || ch.pin.includes('RX'))) || activeChannels[0];
       const chIdx = activeChannels.indexOf(targetCh);
       if (chIdx === -1) return;
 
-      const channelH = Math.floor(H / activeChannels.length);
       const y0 = chIdx * channelH;
       const packets = this._decodeUART(this.data[targetCh.pin] || [], baud);
-
       for (const pkt of packets) {
-        if (pkt.endT < startT || pkt.startT > endT) continue;
-        const x1 = Math.max(labelW, labelW + ((pkt.startT - startT) / windowMs) * plotW);
-        const x2 = Math.min(labelW + plotW, labelW + ((pkt.endT - startT) / windowMs) * plotW);
-        const w = Math.max(18, x2 - x1);
-        const yPill = y0 + channelH * 0.12;
-        const hPill = channelH * 0.28;
-
-        ctx.save();
-        ctx.fillStyle = pkt.valid ? 'rgba(0, 229, 255, 0.25)' : 'rgba(244, 67, 54, 0.35)';
-        ctx.strokeStyle = pkt.valid ? '#00e5ff' : '#f44336';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        if (typeof ctx.roundRect === 'function') {
-          ctx.roundRect(x1, yPill, w, hPill, 3);
-        } else {
-          ctx.rect(x1, yPill, w, hPill);
-        }
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = pkt.valid ? '#e6edf3' : '#ffcdd2';
-        ctx.font = 'bold 9px JetBrains Mono, monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(pkt.label, x1 + w / 2, yPill + hPill / 2);
-        ctx.restore();
+        this._drawDecodePill(
+          ctx, labelW, plotW, y0, channelH, startT, endT, windowMs,
+          pkt.startT, pkt.endT, pkt.label,
+          pkt.valid ? 'rgba(0, 229, 255, 0.25)' : 'rgba(244, 67, 54, 0.35)',
+          pkt.valid ? '#00e5ff' : '#f44336',
+          pkt.valid ? '#e6edf3' : '#ffcdd2'
+        );
       }
     } else if (this.decoder === 'i2c') {
       const sclCh = activeChannels.find(ch => ch.pin && ch.pin.includes('SCL')) || activeChannels[0];
@@ -1293,38 +1454,53 @@ class LogicAnalyzer {
       if (!sclCh || !sdaCh) return;
 
       const chIdx = activeChannels.indexOf(sdaCh);
-      const channelH = Math.floor(H / activeChannels.length);
       const y0 = (chIdx !== -1 ? chIdx : 0) * channelH;
       const packets = this._decodeI2C(this.data[sclCh.pin] || [], this.data[sdaCh.pin] || []);
-
       for (const pkt of packets) {
-        if (pkt.endT < startT || pkt.startT > endT) continue;
-        const x1 = Math.max(labelW, labelW + ((pkt.startT - startT) / windowMs) * plotW);
-        const x2 = Math.min(labelW + plotW, labelW + ((pkt.endT - startT) / windowMs) * plotW);
-        const w = Math.max(20, x2 - x1);
-        const yPill = y0 + channelH * 0.12;
-        const hPill = channelH * 0.28;
-
         const isAddr = pkt.type === 'addr';
-        ctx.save();
-        ctx.fillStyle = isAddr ? 'rgba(255, 152, 0, 0.28)' : 'rgba(76, 175, 80, 0.28)';
-        ctx.strokeStyle = isAddr ? '#ff9800' : '#4caf50';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        if (typeof ctx.roundRect === 'function') {
-          ctx.roundRect(x1, yPill, w, hPill, 3);
-        } else {
-          ctx.rect(x1, yPill, w, hPill);
-        }
-        ctx.fill();
-        ctx.stroke();
+        this._drawDecodePill(
+          ctx, labelW, plotW, y0, channelH, startT, endT, windowMs,
+          pkt.startT, pkt.endT, pkt.label,
+          isAddr ? 'rgba(255, 152, 0, 0.28)' : 'rgba(76, 175, 80, 0.28)',
+          isAddr ? '#ff9800' : '#4caf50'
+        );
+      }
+    } else if (this.decoder === 'spi' || this.decoder.startsWith('spi_mode')) {
+      const mode = this.decoder.startsWith('spi_mode') ? (parseInt(this.decoder.slice(-1), 10) || 0) : 0;
+      const sckCh = activeChannels.find(ch => ch.pin && (ch.pin.includes('SCK') || ch.pin === 'D13' || ch.pin === 'GPIO18')) || activeChannels[0];
+      const mosiCh = activeChannels.find(ch => ch.pin && (ch.pin.includes('MOSI') || ch.pin === 'D11' || ch.pin === 'GPIO23')) || activeChannels[1];
+      const misoCh = activeChannels.find(ch => ch.pin && (ch.pin.includes('MISO') || ch.pin === 'D12' || ch.pin === 'GPIO19')) || activeChannels[2];
+      const csCh = activeChannels.find(ch => ch.pin && (ch.pin.includes('CS') || ch.pin === 'D10' || ch.pin === 'GPIO5')) || activeChannels[3];
+      if (!sckCh || !mosiCh) return;
 
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 9px JetBrains Mono, monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(pkt.label, x1 + w / 2, yPill + hPill / 2);
-        ctx.restore();
+      const chIdx = activeChannels.indexOf(mosiCh);
+      const y0 = (chIdx !== -1 ? chIdx : 0) * channelH;
+      const packets = this._decodeSPI(
+        this.data[sckCh.pin] || [],
+        this.data[mosiCh.pin] || [],
+        misoCh ? (this.data[misoCh.pin] || []) : null,
+        csCh ? (this.data[csCh.pin] || []) : null,
+        mode
+      );
+      for (const pkt of packets) {
+        this._drawDecodePill(
+          ctx, labelW, plotW, y0, channelH, startT, endT, windowMs,
+          pkt.startT, pkt.endT, pkt.label,
+          'rgba(171, 71, 188, 0.30)', '#ce93d8'
+        );
+      }
+    } else if (this.decoder === 'onewire') {
+      const dqCh = activeChannels[0];
+      if (!dqCh) return;
+      const packets = this._decodeOneWire(this.data[dqCh.pin] || []);
+      for (const pkt of packets) {
+        const isReset = pkt.type === 'reset';
+        this._drawDecodePill(
+          ctx, labelW, plotW, 0, channelH, startT, endT, windowMs,
+          pkt.startT, pkt.endT, pkt.label,
+          isReset ? 'rgba(255, 193, 7, 0.28)' : 'rgba(38, 166, 154, 0.30)',
+          isReset ? '#ffc107' : '#26a69a'
+        );
       }
     }
   }

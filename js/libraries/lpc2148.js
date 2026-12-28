@@ -207,6 +207,8 @@
       var timerFract = { 0xE0004000: 0, 0xE0008000: 0, 0xE0014000: 0 };
       var s0srReadAfterSpif = false;
       var irqInProgress = {};
+      var uartDll = [0, 0];
+      var uartDlm = [0, 0];
 
       // I2C0 state machine state
       var i2cState = {
@@ -226,6 +228,27 @@
         if (vpb === 1) pclkHz = cclkHz;
         else if (vpb === 2) pclkHz = Math.floor(cclkHz / 2);
         else pclkHz = Math.floor(cclkHz / 4);
+      }
+
+      function _syncUartBaud(idx) {
+        var div = ((uartDlm[idx] & 0xFF) << 8) | (uartDll[idx] & 0xFF);
+        if (div <= 0) return;
+        var fdrAddr = idx === 0 ? 0xE000C028 : 0xE0010028;
+        var fdr = regs[fdrAddr] || 0;
+        var mul = (fdr >> 4) & 0x0F;
+        var divAdd = fdr & 0x0F;
+        var fdrFactor = (mul > 0 && divAdd > 0) ? (mul / (mul + divAdd)) : 1;
+        var rawBaud = (pclkHz * fdrFactor) / (16 * div);
+        var stdBauds = [300, 1200, 2400, 4800, 9600, 14400, 19200, 28800, 38400, 57600, 115200];
+        var best = null;
+        var bestErr = Infinity;
+        for (var i = 0; i < stdBauds.length; i++) {
+          var err = Math.abs(rawBaud - stdBauds[i]) / stdBauds[i];
+          if (err < bestErr) { bestErr = err; best = stdBauds[i]; }
+        }
+        if (best !== null && bestErr <= 0.035 && (idx === 0 || self.serialBaud == null)) {
+          self.serialBaud = best;
+        }
       }
 
       function _uartHandler(ch) {
@@ -737,9 +760,19 @@
         }
         // UART0 & UART1
         else if (addr === 0xE000C000) {
-          if (!((regs[0xE000C00C] || 0) & 0x80)) _uartHandler(val & 0xFF);
+          if ((regs[0xE000C00C] || 0) & 0x80) uartDll[0] = val & 0xFF;
+          else _uartHandler(val & 0xFF);
         } else if (addr === 0xE0010000) {
-          if (!((regs[0xE001000C] || 0) & 0x80)) _uartHandler(val & 0xFF);
+          if ((regs[0xE001000C] || 0) & 0x80) uartDll[1] = val & 0xFF;
+          else _uartHandler(val & 0xFF);
+        } else if (addr === 0xE000C004) {
+          if ((regs[0xE000C00C] || 0) & 0x80) uartDlm[0] = val & 0xFF;
+        } else if (addr === 0xE0010004) {
+          if ((regs[0xE001000C] || 0) & 0x80) uartDlm[1] = val & 0xFF;
+        } else if (addr === 0xE000C00C) {
+          if (!(val & 0x80)) _syncUartBaud(0);
+        } else if (addr === 0xE001000C) {
+          if (!(val & 0x80)) _syncUartBaud(1);
         } else if (addr === 0xE000C008) {
           if (val & 0x02) self._lpc2148_uart0_rx = [];
         } else if (addr === 0xE0010008) {

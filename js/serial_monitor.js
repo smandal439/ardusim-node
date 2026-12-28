@@ -15,6 +15,7 @@ class SerialMonitor {
     this._searchTerm = '';
     this._allLines = [];
     this._baudWarned = false;
+    this._baudWarnedKey = null;
 
     this._bind();
   }
@@ -51,7 +52,7 @@ class SerialMonitor {
       this._applyFilter();
     }, opts);
     this.baudSel && this.baudSel.addEventListener('change', () => {
-      this._baudWarned = false;
+      this.resetBaudWarning();
     }, opts);
   }
 
@@ -60,24 +61,40 @@ class SerialMonitor {
     this._bind();
   }
 
-  isBaudMismatched() {
-    if (!this.baudSel || !window.ArduinoSim) return false;
-    const monitorBaud = parseInt(this.baudSel.value, 10);
-    const codeBaud = window.ArduinoSim.serialBaud;
+  resetBaudWarning() {
+    this._baudWarned = false;
+    this._baudWarnedKey = null;
+  }
+
+  _parseBaud(value) {
+    if (value === null || value === undefined || value === '') return NaN;
+    const parsed = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : NaN;
+  }
+
+  isBaudMismatched(sim = window.ArduinoSim) {
+    if (!this.baudSel || !sim) return false;
+    const monitorBaud = this._parseBaud(this.baudSel.value);
+    const codeBaud = this._parseBaud(sim.serialBaud);
     return Number.isFinite(monitorBaud) && Number.isFinite(codeBaud) && monitorBaud !== codeBaud;
   }
 
-  _warnBaudMismatch() {
-    if (this._baudWarned) return;
+  _warnBaudMismatch(sim = window.ArduinoSim) {
+    const codeBaud = sim ? this._parseBaud(sim.serialBaud) : NaN;
+    const monitorBaud = this.baudSel ? this._parseBaud(this.baudSel.value) : NaN;
+    const warnKey = `${Number.isFinite(codeBaud) ? codeBaud : '?'}->${Number.isFinite(monitorBaud) ? monitorBaud : '?'}`;
+    if (this._baudWarned && this._baudWarnedKey === warnKey) return;
     this._baudWarned = true;
-    const codeBaud = window.ArduinoSim ? window.ArduinoSim.serialBaud : '?';
-    this._appendLine(`⚠ Baud rate mismatch — code uses ${codeBaud} baud, monitor is set to ${this.baudSel.value} baud. Serial data suppressed.`, 'warning');
+    this._baudWarnedKey = warnKey;
+    const shownCodeBaud = Number.isFinite(codeBaud) ? codeBaud : '?';
+    const shownMonBaud = this.baudSel ? this.baudSel.value : '?';
+    this._appendLine(`⚠ Baud rate mismatch — code uses ${shownCodeBaud} baud, monitor is set to ${shownMonBaud} baud. Serial data suppressed.`, 'warning');
   }
 
-  receive(text, type = 'data') {
+  receive(text, type = 'data', sim = window.ArduinoSim) {
     if (typeof text !== 'string' || !text) return;
-    if (type === 'data' && this.isBaudMismatched()) {
-      this._warnBaudMismatch();
+    if (type === 'data' && this.isBaudMismatched(sim)) {
+      this._warnBaudMismatch(sim);
       return;
     }
     this.buffer += text;
@@ -197,6 +214,7 @@ class SerialMonitor {
     this.lineCount = 0;
     this.buffer = '';
     this._allLines = [];
+    this.resetBaudWarning();
     this._updateLineCount();
   }
 
@@ -212,7 +230,11 @@ class SerialMonitor {
 
     this._appendLine(`> ${text}`, 'info');
 
-    if (window.ArduinoSim) {
+    if (window.HardwareBridge && window.HardwareBridge.isConnected) {
+      window.HardwareBridge.send(toSend).catch(err => {
+        this._appendLine(`[USB WebSerial TX Error] ${err?.message || err}`, 'warning');
+      });
+    } else if (window.ArduinoSim) {
       window.ArduinoSim.sendSerialInput(toSend);
     }
   }

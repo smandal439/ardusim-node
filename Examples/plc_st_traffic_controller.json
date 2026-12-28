@@ -1,0 +1,36 @@
+{
+  "id": "plc_st_traffic_controller",
+  "name": "PLC - Structured Text Traffic Light",
+  "icon": "🚦",
+  "desc": "IEC 61131-3 Structured Text PLC program using TON timers and state transitions to sequence Red (Q0.0), Yellow (Q0.1), and Green (Q0.2) lamps with Pedestrian call (I0.0).",
+  "tags": ["plc", "structured text", "st", "iec 61131-3", "traffic light", "timer", "industrial automation"],
+  "code": "",
+  "circuit": {
+    "components": [
+      { "id": "plc_board", "type": "industrial_plc", "x": 0, "y": 0, "rotation": 0, "props": { "label": "ARDU-PLC 328" } },
+      { "id": "ped_btn", "type": "push_button", "x": -110, "y": 95, "rotation": 0, "props": { "pressed": false, "label": "PED CALL", "mode": "momentary" } },
+      { "id": "lamp_array", "type": "multi_led_array", "x": 380, "y": 90, "rotation": 0, "props": { "label": "TRAFFIC LAMPS" } }
+    ],
+    "wires": [
+      { "id": "w_ped", "from": { "instId": "ped_btn", "pinId": "p1" }, "to": { "instId": "plc_board", "pinId": "I0_0" }, "color": null, "waypoints": [] },
+      { "id": "w_ped_com", "from": { "instId": "ped_btn", "pinId": "p3" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] },
+      { "id": "w_red", "from": { "instId": "lamp_array", "pinId": "l1" }, "to": { "instId": "plc_board", "pinId": "Q0_0" }, "color": null, "waypoints": [] },
+      { "id": "w_yel", "from": { "instId": "lamp_array", "pinId": "l3" }, "to": { "instId": "plc_board", "pinId": "Q0_1" }, "color": null, "waypoints": [] },
+      { "id": "w_grn", "from": { "instId": "lamp_array", "pinId": "l4" }, "to": { "instId": "plc_board", "pinId": "Q0_2" }, "color": null, "waypoints": [] },
+      { "id": "w_lamp_com", "from": { "instId": "lamp_array", "pinId": "gnd" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] }
+    ],
+    "plcProgram": {
+      "mode": "st",
+      "tags": {
+        "I0_0": "PED_REQ",
+        "Q0_0": "RED_LAMP",
+        "Q0_1": "YEL_LAMP",
+        "Q0_2": "GRN_LAMP"
+      },
+      "rungs": [
+        { "elements": [{ "type": "NO", "input": "I0_0" }], "output": "Q0_0" }
+      ],
+      "stCode": "PROGRAM TrafficControl\nVAR\n  stepTimer : TON;\n  state : INT := 0;\nEND_VAR\n\nIF state = 0 THEN\n  RED_LAMP := TRUE;\n  YEL_LAMP := FALSE;\n  GRN_LAMP := FALSE;\n  stepTimer(IN := TRUE, PT := T#3s);\n  IF stepTimer.Q THEN\n    stepTimer(IN := FALSE, PT := T#3s);\n    state := 1;\n  END_IF;\nELSIF state = 1 THEN\n  RED_LAMP := FALSE;\n  YEL_LAMP := FALSE;\n  GRN_LAMP := TRUE;\n  stepTimer(IN := TRUE, PT := T#3s);\n  IF stepTimer.Q OR PED_REQ THEN\n    stepTimer(IN := FALSE, PT := T#3s);\n    state := 2;\n  END_IF;\nELSE\n  RED_LAMP := FALSE;\n  YEL_LAMP := TRUE;\n  GRN_LAMP := FALSE;\n  stepTimer(IN := TRUE, PT := T#1500ms);\n  IF stepTimer.Q THEN\n    stepTimer(IN := FALSE, PT := T#1500ms);\n    state := 0;\n  END_IF;\nEND_IF;"
+    }
+  }
+}

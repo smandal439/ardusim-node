@@ -13,7 +13,8 @@
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "update-examples": "node scripts/update-examples-list.js"
+    "update-examples": "node scripts/update-examples-list.js",
+    "sync-sw": "node scripts/sync-sw-assets.js"
   },
   "engines": {
     "node": ">=22.5.0"

@@ -509,10 +509,24 @@
   transition: transform 0.1s, box-shadow 0.2s;
 }
 
-.gsm-action-circle-btn.call {
+.gsm-action-circle-btn.call,
+.gsm-action-circle-btn.answer {
   background: #22c55e;
   color: #ffffff;
   box-shadow: 0 0 15px rgba(34, 197, 94, 0.4);
+}
+
+.gsm-action-circle-btn.answer {
+  animation: gsmRingPulse 1s infinite;
+}
+
+@keyframes gsmRingPulse {
+  0%, 100% { box-shadow: 0 0 10px rgba(34, 197, 94, 0.45); transform: scale(1); }
+  50% { box-shadow: 0 0 22px rgba(34, 197, 94, 0.9); transform: scale(1.06); }
+}
+
+.gsm-action-circle-btn.hidden {
+  display: none !important;
 }
 
 .gsm-action-circle-btn.hangup {

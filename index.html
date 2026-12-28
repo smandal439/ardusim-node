@@ -212,6 +212,7 @@
                             <option value="esp32_devkit_v1">ESP32 DevKit V1</option>
                             <option value="esp32_s3">ESP32-S3 DevKitC</option>
                             <option value="esp32_c3">ESP32-C3 SuperMini</option>
+                            <option value="esp32_cam">ESP32-CAM (AI-Thinker)</option>
                             <option value="arduino_nano">Arduino Nano</option>
                             <option value="stm32f746_disco">STM32F746G-DISCO</option>
                             <option value="lpc2148">LPC2148 SmartX Board</option>
@@ -263,7 +264,11 @@
                             fill="currentColor">
                             <path
                                 d="M3.5 0a.5.5 0 0 1 .5.5V1h8V.5a.5.5 0 0 1 1 0V1h1a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2h1V.5a.5.5 0 0 1 .5-.5M1 4v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V4z" />
-                        </svg> Save as ZIP </button> <button class="hdr-dropdown-item" id="btn-save-example" role="menuitem"
+                        </svg> Save as ZIP </button> <button class="hdr-dropdown-item" id="btn-export-arduino-ide" role="menuitem"
+                        title="Export Arduino IDE & PlatformIO Package (.zip with .ino, platformio.ini, BOM & Wiring Guide)"> <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+                            <path d="M6.5 1A1.5 1.5 0 0 0 5 2.5V3H1.5A1.5 1.5 0 0 0 0 4.5v1.384l7.614 2.03a1.5 1.5 0 0 0 .772 0L16 5.884V4.5A1.5 1.5 0 0 0 14.5 3H11v-.5A1.5 1.5 0 0 0 9.5 1zm0 1h3a.5.5 0 0 1 .5.5V3H6v-.5a.5.5 0 0 1 .5-.5"/>
+                            <path d="M0 12.5A1.5 1.5 0 0 0 1.5 14h13a1.5 1.5 0 0 0 1.5-1.5V6.85L8.129 8.947a.5.5 0 0 1-.258 0L0 6.85z"/>
+                        </svg> Arduino IDE Package </button> <button class="hdr-dropdown-item" id="btn-save-example" role="menuitem"
                         title="Download in built-in Example format"> Save as Example </button> <button class="hdr-dropdown-item" id="btn-load" role="menuitem"
                         title="Load Project from file"> <svg width="13" height="13" viewBox="0 0 16 16"
                             fill="currentColor">
@@ -532,6 +537,8 @@
             <div class="editor-mode-tabs" role="tablist" aria-label="Program editor">
                 <button class="editor-mode-tab active" id="editor-mode-code" type="button" role="tab" aria-selected="true">Code</button>
                 <button class="editor-mode-tab" id="editor-mode-ladder" type="button" role="tab" aria-selected="false">Ladder Diagram</button>
+                <button class="editor-mode-tab" id="editor-mode-st" type="button" role="tab" aria-selected="false">Structured Text</button>
+                <button class="editor-mode-tab" id="editor-mode-hex" type="button" role="tab" aria-selected="false" hidden>Hex Code</button>
             </div>
             <div class="editor-body" id="editor-body">
                 <button class="file-explorer-expand" id="btn-expand-file-explorer" title="Expand File Explorer">
@@ -555,23 +562,85 @@
                 <div class="editor-main">
                     <div class="editor-tabs" id="editor-tabs"></div>
                     <div class="editor-container" id="editor-container"></div>
+                    <section class="asm-hex-viewer" id="asm-hex-viewer" aria-label="Assembly Hex Code viewer" hidden>
+                        <div class="asm-hex-toolbar">
+                            <div class="asm-hex-meta">
+                                <span class="asm-hex-arch" id="asm-hex-arch">Intel 8085</span>
+                                <span class="asm-hex-stats" id="asm-hex-stats">0 bytes</span>
+                            </div>
+                            <div class="asm-hex-views" role="tablist" aria-label="Hex view format">
+                                <button type="button" class="asm-hex-view-btn active" data-hex-view="listing" aria-selected="true">Listing</button>
+                                <button type="button" class="asm-hex-view-btn" data-hex-view="dump" aria-selected="false">Hex Dump</button>
+                                <button type="button" class="asm-hex-view-btn" data-hex-view="ihex" aria-selected="false">Intel HEX</button>
+                            </div>
+                            <div class="asm-hex-actions">
+                                <button type="button" class="asm-hex-action-btn" id="btn-asm-hex-copy" title="Copy hex output">Copy</button>
+                                <button type="button" class="asm-hex-action-btn" id="btn-asm-hex-download" title="Download Intel HEX (.hex)">.hex</button>
+                            </div>
+                        </div>
+                        <div class="asm-hex-errors" id="asm-hex-errors" hidden></div>
+                        <div class="asm-hex-content" id="asm-hex-content"></div>
+                    </section>
                 </div>
             </div>
             <section class="plc-editor" id="plc-editor" aria-label="Ladder diagram editor" hidden>
                 <div class="plc-toolbar">
-                    <span class="plc-toolbar-label">Add to rung</span>
+                    <span class="plc-toolbar-label">Rung</span>
                     <button type="button" data-plc-action="add-rung">+ Rung</button>
-                    <button type="button" data-plc-action="add-element" data-plc-kind="NO">+ NO contact</button>
-                    <button type="button" data-plc-action="add-element" data-plc-kind="NC">+ NC contact</button>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="NO">+ NO</button>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="NC">+ NC</button>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="P">+ P↑</button>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="N">+ N↓</button>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="BRANCH">+ Branch</button>
+                    <span class="plc-toolbar-sep">|</span>
                     <button type="button" data-plc-action="add-element" data-plc-kind="TON">+ TON</button>
                     <button type="button" data-plc-action="add-element" data-plc-kind="TOF">+ TOF</button>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="TP">+ TP</button>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="RTO">+ RTO</button>
                     <button type="button" data-plc-action="add-element" data-plc-kind="CTU">+ CTU</button>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="CTD">+ CTD</button>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="CTUD">+ CTUD</button>
+                    <span class="plc-toolbar-sep">|</span>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="CMP">+ CMP</button>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="SCALE">+ SCALE</button>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="MATH">+ MATH</button>
+                    <button type="button" data-plc-action="add-element" data-plc-kind="MODBUS">+ MB_TX</button>
+                    <span class="plc-toolbar-sep">|</span>
+                    <label class="plc-polarity-label">Inputs
+                        <select id="plc-input-mode" data-plc-global="inputMode" aria-label="PLC input polarity">
+                            <option value="sink">Sink (Active-Low)</option>
+                            <option value="source">Source (Active-High)</option>
+                        </select>
+                    </label>
+                    <button type="button" id="plc-toggle-tags" data-plc-action="toggle-tags">Tags</button>
+                    <button type="button" id="plc-toggle-watch" data-plc-action="toggle-watch">Watch / Force</button>
+                    <button type="button" id="plc-toggle-hmi" title="Open Floating PLC HMI Window">HMI</button>
+                    <button type="button" data-plc-action="export-cpp">Open in C++</button>
                 </div>
-                <p class="plc-help">Contacts and function blocks are evaluated in series. Wire switches to I0.x inputs and loads to Q0.x outputs. Inputs use pull-ups (active when connected to ground).</p>
+                <div class="plc-tags-panel" id="plc-tags-panel" hidden></div>
+                <div class="plc-watch-panel" id="plc-watch-panel" hidden></div>
+                <p class="plc-help">Wire switches to I0.0–I0.5, analog sensors to AI0–AI3, and loads to Q0.0–Q0.4 or AQ0. Use M0.0–M0.7 for internal flags and R0–R3 for integer registers.</p>
                 <div class="plc-rungs" id="plc-rungs"></div>
                 <details class="plc-code-details">
                     <summary>Generated Arduino C++</summary>
                     <pre id="plc-generated-code" class="plc-generated-code"></pre>
+                </details>
+            </section>
+            <section class="plc-editor plc-st-editor" id="plc-st-editor" aria-label="Structured Text editor" hidden>
+                <div class="plc-toolbar">
+                    <span class="plc-toolbar-label">ST Templates</span>
+                    <button type="button" data-st-template="seal">Start/Stop Latch</button>
+                    <button type="button" data-st-template="timer">TON Delay</button>
+                    <button type="button" data-st-template="analog">Analog Threshold</button>
+                    <button type="button" id="plc-st-toggle-hmi" title="Open Floating PLC HMI Window">HMI</button>
+                    <button type="button" data-plc-action="export-cpp">Open in C++ Editor</button>
+                </div>
+                <p class="plc-help">IEC 61131-3 Structured Text. Reference I0.0–I0.5, Q0.0–Q0.4, M0.0–M0.7, AI0.0–AI0.3, AQ0.0, R0–R3, or custom tag names. Supports VAR blocks, TON/TOF/TP/CTU, IF/ELSIF/ELSE/END_IF.</p>
+                <textarea id="plc-st-input" class="plc-st-textarea" spellcheck="false" aria-label="Structured Text source"></textarea>
+                <div class="plc-st-status" id="plc-st-status"></div>
+                <details class="plc-code-details">
+                    <summary>Generated Arduino C++</summary>
+                    <pre id="plc-st-generated-code" class="plc-generated-code"></pre>
                 </details>
             </section>
             <div id="board2-editor-area" style="display:none;flex-direction:column;flex:1;overflow:hidden;">
@@ -626,7 +695,20 @@
                             <path d="M11.251.068a.5.5 0 0 1 .227.58L9.677 6.5H13a.5.5 0 0 1 .364.843l-8 8.5a.5.5 0 0 1-.842-.49L6.323 9.5H3a.5.5 0 0 1-.364-.843l8-8.5a.5.5 0 0 1 .615-.089z"/>
                         </svg>
                     </button>
-                    <button class="panel-icon-btn active" id="btn-toggle-mesh-topology" title="Toggle Wireless & Mesh Network Topology Overlay (Alt+N)" aria-label="Toggle Network Topology" aria-pressed="true">
+                    <button class="panel-icon-btn" id="btn-toggle-heatmap" title="Toggle Live Current &amp; Power Heatmap (Alt+H)" aria-label="Toggle Live Current and Power Heatmap" aria-pressed="false">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+                            <path d="M9.5 12.5a1.5 1.5 0 1 1-2-1.415V6.5a.5.5 0 0 1 1 0v4.585a1.5 1.5 0 0 1 1 1.415"/>
+                            <path d="M5.5 2.5a2.5 2.5 0 0 1 5 0v7.55a3.5 3.5 0 1 1-5 0zM8 1a1.5 1.5 0 0 0-1.5 1.5v7.987l-.167.15a2.5 2.5 0 1 0 3.333 0l-.166-.15V2.5A1.5 1.5 0 0 0 8 1"/>
+                        </svg>
+                    </button>
+                    <button class="panel-icon-btn erc-toolbar-btn" id="btn-erc-check" title="Run Electrical Rule Check (Alt+E)" aria-label="Electrical Rule Check">
+                        <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+                            <path d="M5.338 1.59a61.44 61.44 0 0 0-2.837.856.481.481 0 0 0-.328.39c-.554 4.157.726 7.19 2.253 9.188a10.725 10.725 0 0 0 2.287 2.233c.346.244.652.42.893.533q.18.085.293.118a1 1 0 0 0 .101.025 1 1 0 0 0 .1-.025q.114-.034.294-.118c.24-.113.547-.29.893-.533a10.726 10.726 0 0 0 2.287-2.233c1.527-1.997 2.807-5.031 2.253-9.188a.48.48 0 0 0-.328-.39c-.651-.213-1.75-.56-2.837-.855C9.552 1.29 8.531 1.067 8 1.067s-1.552.223-2.662.524zM5.072.56C6.157.265 7.31 0 8 0s1.843.265 2.928.56c1.11.3 2.229.655 2.887.87a1.54 1.54 0 0 1 1.044 1.262c.596 4.477-.787 7.795-2.465 9.99a11.775 11.775 0 0 1-2.517 2.453 7.159 7.159 0 0 1-1.048.625c-.28.132-.581.24-.829.24s-.548-.108-.829-.24a7.158 7.158 0 0 1-1.048-.625 11.777 11.777 0 0 1-2.517-2.453C1.928 10.487.545 7.169 1.141 2.692A1.54 1.54 0 0 1 2.185 1.43 62.456 62.456 0 0 1 5.072.56"/>
+                            <path d="M10.854 5.146a.5.5 0 0 1 0 .708l-3 3a.5.5 0 0 1-.708 0l-1.5-1.5a.5.5 0 1 1 .708-.708L7.5 7.793l2.646-2.647a.5.5 0 0 1 .708 0"/>
+                        </svg>
+                        <span class="erc-badge hidden" id="erc-badge">0</span>
+                    </button>
+                    <button class="panel-icon-btn" id="btn-toggle-mesh-topology" title="Toggle Wireless & Mesh Network Topology Overlay (Alt+N)" aria-label="Toggle Network Topology" aria-pressed="false">
                         <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
                             <path d="M11 2.5a2.5 2.5 0 1 1 .603 1.628l-6.718 3.12a2.499 2.499 0 0 1 0 1.504l6.718 3.12a2.5 2.5 0 1 1-.488.876l-6.718-3.12a2.5 2.5 0 1 1 0-3.256l6.718-3.12A2.5 2.5 0 0 1 11 2.5"/>
                         </svg>
@@ -736,7 +818,9 @@
                         <path
                             d="M1 2.5A1.5 1.5 0 0 1 2.5 1h3A1.5 1.5 0 0 1 7 2.5v3A1.5 1.5 0 0 1 5.5 7h-3A1.5 1.5 0 0 1 1 5.5zm8 0A1.5 1.5 0 0 1 10.5 1h3A1.5 1.5 0 0 1 15 2.5v3A1.5 1.5 0 0 1 13.5 7h-3A1.5 1.5 0 0 1 9 5.5zm-8 8A1.5 1.5 0 0 1 2.5 9h3A1.5 1.5 0 0 1 7 10.5v3A1.5 1.5 0 0 1 5.5 15h-3A1.5 1.5 0 0 1 1 13.5zm8 0A1.5 1.5 0 0 1 10.5 9h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 13.5z" />
                     </svg> Components </div>
-                <div class="panel-actions"> <button class="panel-icon-btn" id="btn-toggle-components"
+                <div class="panel-actions"> <button class="panel-icon-btn" id="btn-create-subcircuit"
+                        title="Pack selected parts into a reusable Black-Box Subcircuit (Shift+Click or Shift+Drag to select multiple)">📦</button>
+                    <button class="panel-icon-btn" id="btn-toggle-components"
                         title="Collapse Panel"> <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
                             <path d="M4 8a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 0 1h-7A.5.5 0 0 1 4 8" />
                         </svg> </button> </div>
@@ -798,7 +882,13 @@
                 </svg> Web Browser </button> <button class="btm-tab" id="tab-packets" data-tab="packets"> <svg
                     width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
                     <path d="M0 8.5A.5.5 0 0 1 .5 8a5.5 5.5 0 0 1 5.5 5.5.5.5 0 0 1-1 0A4.5 4.5 0 0 0 .5 9a.5.5 0 0 1-.5-.5m0 4a.5.5 0 0 1 .5-.5 1.5 1.5 0 0 1 1.5 1.5.5.5 0 0 1-1 0A.5.5 0 0 0 .5 13a.5.5 0 0 1-.5-.5m0-8A.5.5 0 0 1 .5 4a9.5 9.5 0 0 1 9.5 9.5.5.5 0 0 1-1 0A8.5 8.5 0 0 0 .5 5a.5.5 0 0 1-.5-.5m0-4A.5.5 0 0 1 .5 0a13.5 13.5 0 0 1 13.5 13.5.5.5 0 0 1-1 0A12.5 12.5 0 0 0 .5 1a.5.5 0 0 1-.5-.5"/>
-                </svg> Network &amp; Packets </button>
+                </svg> Network &amp; Packets </button> <button class="btm-tab" id="tab-debugger" data-tab="debugger"> <svg
+                    width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M4.355.522a.5.5 0 0 1 .623.333l.291.956A5 5 0 0 1 8 1c1.007 0 1.946.298 2.731.811l.29-.956a.5.5 0 1 1 .957.29l-.41 1.352A5 5 0 0 1 13 6h.5a.5.5 0 0 0 .5-.5V5a.5.5 0 0 1 1 0v.5A1.5 1.5 0 0 1 13.5 7H13v1h1.5a.5.5 0 0 1 0 1H13v1h.5a1.5 1.5 0 0 1 1.5 1.5v.5a.5.5 0 0 1-1 0v-.5a.5.5 0 0 0-.5-.5H13a5 5 0 0 1-10 0h-.5a.5.5 0 0 0-.5.5v.5a.5.5 0 0 1-1 0v-.5A1.5 1.5 0 0 1 2.5 10H3V9H1.5a.5.5 0 0 1 0-1H3V7h-.5A1.5 1.5 0 0 1 1 5.5V5a.5.5 0 0 1 1 0v.5a.5.5 0 0 0 .5.5H3c0-1.364.547-2.601 1.432-3.503l-.41-1.352a.5.5 0 0 1 .333-.623M4 7v4a4 4 0 0 0 3.5 3.97V7zm4.5 0v7.97A4 4 0 0 0 12 11V7zM12 6a4 4 0 0 0-1.334-2.982A3.98 3.98 0 0 0 8 2a3.98 3.98 0 0 0-2.667 1.018A4 4 0 0 0 4 6z"/>
+                </svg> Debugger </button> <button class="btm-tab" id="tab-plc-hmi" data-tab="plc-hmi"> <svg
+                    width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M1 2.5A1.5 1.5 0 0 1 2.5 1h11A1.5 1.5 0 0 1 15 2.5v8A1.5 1.5 0 0 1 13.5 12H9v2h2.5a.5.5 0 0 1 0 1h-7a.5.5 0 0 1 0-1H7v-2H2.5A1.5 1.5 0 0 1 1 10.5zm1.5-.5a.5.5 0 0 0-.5.5v8a.5.5 0 0 0 .5.5h11a.5.5 0 0 0 .5-.5v-8a.5.5 0 0 0-.5-.5z"/>
+                </svg> PLC HMI </button>
             <div class="btm-tab-spacer"></div>
             <button class="btm-panel-toggle" id="btn-popout-bottom" title="Pop out active instrument into floating window (⧉)" aria-label="Pop out active instrument">
                 <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
@@ -847,6 +937,8 @@
                         id="btn-copy-serial" title="Copy all output">Copy</button> <button class="serial-btn"
                         id="btn-clear-serial">Clear</button> <button class="serial-btn"
                         id="btn-export-serial">Export</button>
+                    <button class="serial-btn hw-connect-btn" id="btn-hw-connect" title="Connect Real Arduino / ESP32 via USB WebSerial">Connect USB</button>
+                    <button class="serial-btn" id="btn-hw-bridge-modal" title="Open Hardware Bridge & Arduino IDE Package Exporter">Hardware / Export</button>
                 </div>
                 <div class="serial-output" id="serial-output" role="log" aria-live="polite"></div>
                 <div class="serial-input-row"> <input type="text" class="serial-input" id="serial-input"
@@ -1144,11 +1236,20 @@
                     <div class="la-toolbar-row">
                         <button class="serial-btn la-preset-btn" id="btn-la-i2c" title="Set CH1=SCL, CH2=SDA">I2C</button>
                         <button class="serial-btn la-preset-btn" id="btn-la-uart" title="Set CH1=TX, CH2=RX">UART</button>
+                        <button class="serial-btn la-preset-btn" id="btn-la-spi" title="Set CH1=SCK(D13), CH2=MOSI(D11), CH3=MISO(D12), CH4=CS(D10)">SPI</button>
+                        <button class="serial-btn la-preset-btn" id="btn-la-onewire" title="Set CH1=D2 (1-Wire DQ)">1-Wire</button>
                         <label class="serial-label">Decoder: <select class="serial-select" id="la-decoder" title="Inline protocol packet decoder">
                                 <option value="none" selected>None</option>
                                 <option value="uart_9600">UART (9600 8N1)</option>
+                                <option value="uart_38400">UART (38400 8N1)</option>
+                                <option value="uart_57600">UART (57600 8N1)</option>
                                 <option value="uart_115200">UART (115200 8N1)</option>
                                 <option value="i2c">I2C (Addr + Data)</option>
+                                <option value="spi_mode0">SPI (Mode 0)</option>
+                                <option value="spi_mode1">SPI (Mode 1)</option>
+                                <option value="spi_mode2">SPI (Mode 2)</option>
+                                <option value="spi_mode3">SPI (Mode 3)</option>
+                                <option value="onewire">1-Wire (DS18B20)</option>
                             </select> </label>
                         <label class="serial-label">Time/div: <select class="serial-select" id="la-timebase">
                                 <option value="0.05">50µs</option><option value="0.1">100µs</option>
@@ -1236,6 +1337,7 @@
                             <option value="can">CAN Bus (MCP2515)</option>
                             <option value="mqtt">MQTT</option>
                             <option value="http">HTTP</option>
+                            <option value="coap">CoAP (RFC 7252)</option>
                             <option value="ws">WebSocket</option>
                             <option value="ble">Bluetooth LE (BLE)</option>
                             <option value="gsm">GSM / Cellular (2G/4G/5G)</option>
@@ -1279,6 +1381,41 @@
                     </div>
                 </div>
             </div>
+            <!-- Interactive Debugger -->
+            <div class="tab-pane" id="pane-debugger">
+                <div class="serial-toolbar dbg-toolbar">
+                    <span class="dbg-status-badge" id="dbg-status-badge">Ready</span>
+                    <button type="button" class="serial-btn dbg-btn-continue" id="btn-dbg-continue" title="Continue execution (F8)" disabled>▶ Continue</button>
+                    <button type="button" class="serial-btn dbg-btn-step" id="btn-dbg-step" title="Step Over to next line (F10)" disabled>⤵ Step Over</button>
+                    <button type="button" class="serial-btn" id="btn-dbg-toggle-cur" title="Toggle breakpoint on cursor line (F9)">● Breakpoint</button>
+                    <button type="button" class="serial-btn" id="btn-dbg-clear-bp" title="Remove all breakpoints">Clear BPs</button>
+                    <span class="la-status dbg-meta" id="dbg-meta">Click editor gutter or press F9 to set breakpoints</span>
+                </div>
+                <div class="dbg-grid">
+                    <div class="dbg-col">
+                        <div class="dbg-section-hdr">
+                            <span>Variables &amp; Watch Expressions</span>
+                            <div class="dbg-watch-add">
+                                <input type="text" id="dbg-watch-input" class="webbrowser-url dbg-watch-input" placeholder="Watch expr (e.g. count * 2)" aria-label="Add watch expression" />
+                                <button type="button" class="serial-btn" id="btn-dbg-add-watch">+ Watch</button>
+                            </div>
+                        </div>
+                        <div class="dbg-scroll" id="dbg-vars-container">
+                            <div class="dbg-empty" id="dbg-vars-empty">Pause or hit a breakpoint to inspect live variables and watch expressions.</div>
+                        </div>
+                    </div>
+                    <div class="dbg-col dbg-col-bp">
+                        <div class="dbg-section-hdr">
+                            <span>Breakpoints (<span id="dbg-bp-count">0</span>)</span>
+                        </div>
+                        <div class="dbg-scroll" id="dbg-bp-list">
+                            <div class="dbg-empty">No breakpoints set. Click left margin in code editor or press F9.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- PLC Operator HMI (Dockable / Floating) -->
+            <div class="tab-pane" id="pane-plc-hmi"></div>
         </div>
     </div>
     <!-- Floating Detachable Diagnostic Instrument Window (Phase 3) -->
@@ -1442,6 +1579,7 @@
                     <option value="esp32_devkit_v1">ESP32 DevKit V1</option>
                     <option value="esp32_s3">ESP32-S3 DevKitC</option>
                     <option value="esp32_c3">ESP32-C3 SuperMini</option>
+                    <option value="esp32_cam">ESP32-CAM (AI-Thinker)</option>
                     <option value="arduino_nano">Arduino Nano</option>
                     <option value="stm32f746_disco">STM32F746G-DISCO</option>
                     <option value="lpc2148">LPC2148 SmartX Board</option>
@@ -1475,6 +1613,92 @@
             <div class="modal-body" id="modal-props-body"></div>
             <div class="modal-footer"> <button class="hdr-btn hdr-btn-run" id="btn-props-apply">Apply</button> <button
                     class="hdr-btn hdr-btn-ghost" data-modal="modal-props">Cancel</button> </div>
+        </div> <!-- Electrical Rule Check (ERC) Modal -->
+        <div class="modal" id="modal-erc" role="dialog" aria-modal="true" aria-labelledby="modal-erc-title">
+            <div class="modal-header">
+                <h2 id="modal-erc-title">Electrical Rule Check (ERC)</h2>
+                <button class="modal-close" data-modal="modal-erc" aria-label="Close">✕</button>
+            </div>
+            <div class="modal-body" id="modal-erc-body">
+                <div class="erc-summary" id="erc-summary"></div>
+                <div class="erc-list" id="erc-list"></div>
+            </div>
+            <div class="modal-footer">
+                <button class="hdr-btn hdr-btn-ghost" id="btn-erc-recheck">Re-Check</button>
+                <button class="hdr-btn hdr-btn-ghost" id="btn-erc-clear-markers">Clear Highlights</button>
+                <button class="hdr-btn hdr-btn-run hidden" id="btn-erc-run-anyway">Run Anyway</button>
+                <button class="hdr-btn hdr-btn-ghost" data-modal="modal-erc">Close</button>
+            </div>
+        </div> <!-- Real Hardware Bridge & Arduino IDE Export Modal -->
+        <div class="modal" id="modal-hardware-bridge" role="dialog" aria-modal="true" aria-labelledby="modal-hw-title">
+            <div class="modal-header">
+                <h2 id="modal-hw-title">Hardware Bridge (WebSerial) &amp; Arduino IDE Export</h2>
+                <button class="modal-close" data-modal="modal-hardware-bridge" aria-label="Close">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="hw-bridge-section">
+                    <h3 class="hw-section-title">1. Real Hardware Bridge (WebSerial USB)</h3>
+                    <p class="hw-muted" id="hw-bridge-support-msg">Connect an Arduino, ESP32, Pico, or USB-UART board directly from Chromium browsers over USB.</p>
+                    <div class="hw-stat-grid">
+                        <div class="hw-stat-card"><span class="hw-stat-label">Status</span><strong id="hw-status-text">Disconnected</strong></div>
+                        <div class="hw-stat-card"><span class="hw-stat-label">RX / TX</span><strong id="hw-bytes-text">0 B / 0 B</strong></div>
+                        <div class="hw-stat-card"><span class="hw-stat-label">Bridge Mode</span>
+                            <select id="hw-bridge-mode" class="serial-select">
+                                <option value="serial">USB Serial + Plotter</option>
+                                <option value="pin-sync">Two-Way Pin Sync (HIL)</option>
+                                <option value="firmata">StandardFirmata (Binary)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="hw-actions-row">
+                        <button type="button" class="hdr-btn hdr-btn-run" id="btn-modal-hw-connect">Connect USB Board</button>
+                        <button type="button" class="hdr-btn hdr-btn-ghost" id="btn-modal-hw-reset" disabled>Reset Board (DTR)</button>
+                        <button type="button" class="hdr-btn hdr-btn-ghost" id="btn-modal-hw-sketch">Load Bridge Sketch</button>
+                        <button type="button" class="hdr-btn hdr-btn-ghost" id="btn-modal-hw-flash-hex" disabled title="Flash compiled .hex firmware to Arduino Uno/Nano via STK500v1">Flash .HEX (Uno/Nano)</button>
+                        <input type="file" id="hw-hex-file-input" accept=".hex" class="hidden" />
+                    </div>
+                    <div id="hw-flash-progress" class="hw-muted hidden" style="margin-top:6px;font-size:11px;"></div>
+                </div>
+                <hr class="hw-divider" />
+                <div class="hw-bridge-section">
+                    <h3 class="hw-section-title">2. Export Arduino IDE &amp; PlatformIO Package (.zip)</h3>
+                    <div class="hw-pkg-preview" id="hw-pkg-preview"></div>
+                    <div class="hw-checkbox-row">
+                        <label class="serial-cb"><input type="checkbox" id="hw-pkg-pio" checked /> Include <code>platformio.ini</code></label>
+                        <label class="serial-cb"><input type="checkbox" id="hw-pkg-readme" checked /> Include <code>README.md</code> &amp; Wiring Guide</label>
+                        <label class="serial-cb"><input type="checkbox" id="hw-pkg-csv" checked /> Include <code>WIRING_BOM.csv</code></label>
+                    </div>
+                    <div class="hw-actions-row">
+                        <button type="button" class="hdr-btn hdr-btn-run" id="btn-modal-export-ide">Download Arduino IDE Package (.zip)</button>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="hdr-btn hdr-btn-ghost" data-modal="modal-hardware-bridge">Close</button>
+            </div>
+        </div> <!-- Create Reusable Subcircuit / Black-Box Module Modal -->
+        <div class="modal" id="modal-subcircuit" role="dialog" aria-modal="true" aria-labelledby="modal-subckt-title">
+            <div class="modal-header">
+                <h2 id="modal-subckt-title">Create Reusable Subcircuit Module</h2>
+                <button class="modal-close" data-modal="modal-subcircuit" aria-label="Close">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="subckt-form-row">
+                    <label style="flex:1;font-size:12px;font-weight:600;">Module Name
+                        <input type="text" id="subckt-name" class="serial-input" placeholder="e.g. LED Driver / Voltage Divider" style="width:100%;margin-top:4px;" />
+                    </label>
+                    <label style="font-size:12px;font-weight:600;">Accent
+                        <input type="color" id="subckt-color" value="#0f766e" style="display:block;width:44px;height:32px;margin-top:4px;border:1px solid var(--border);border-radius:4px;background:transparent;cursor:pointer;" />
+                    </label>
+                </div>
+                <div class="hw-pkg-preview" id="subckt-summary" style="margin-top:10px;"></div>
+                <div style="font-size:12px;font-weight:600;margin-bottom:6px;">Exposed External Black-Box Ports</div>
+                <div class="subckt-port-list" id="subckt-ports-list"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="hdr-btn hdr-btn-run" id="btn-subckt-create">Create Black-Box Module</button>
+                <button type="button" class="hdr-btn hdr-btn-ghost" data-modal="modal-subcircuit">Cancel</button>
+            </div>
         </div>
         <!-- Authentication Modal -->
         <div class="modal modal-sm auth-modal" id="modal-auth" role="dialog" aria-modal="true" aria-labelledby="modal-auth-title">
@@ -1668,17 +1892,40 @@
                     <span class="ai-header-icon">🤖</span>
                     <div class="ai-header-titles">
                         <h2 id="modal-ai-title">ArduSim AI Assistant</h2>
-                        <span class="ai-header-badge"><span class="ai-status-dot"></span> Free AI • Zero-Config</span>
+                        <span class="ai-header-badge" id="ai-provider-badge"><span class="ai-status-dot"></span> Free AI • Zero-Config</span>
                     </div>
                 </div>
                 <div class="ai-header-actions">
+                    <button type="button" class="hdr-btn hdr-btn-ghost" id="btn-ai-settings" title="AI Provider &amp; API Key Settings">⚙️ Provider</button>
                     <button type="button" class="hdr-btn hdr-btn-ghost ai-btn-clear" id="btn-ai-clear" title="Clear Chat History">🗑️ Clear</button>
                     <button class="modal-close" data-modal="modal-ai" aria-label="Close">✕</button>
                 </div>
             </div>
             <div class="modal-body ai-modal-body">
+                <!-- Collapsible Provider Settings -->
+                <div class="ai-settings-panel hidden" id="ai-settings-panel" style="padding:10px 14px;border-bottom:1px solid var(--border);background:var(--bg-secondary, rgba(0,0,0,0.2));display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;">
+                    <label style="display:flex;align-items:center;gap:6px;">Provider:
+                        <select id="ai-provider-select" class="serial-select">
+                            <option value="puter" selected>Puter (Free Zero-Config)</option>
+                            <option value="openai">OpenAI / Compatible</option>
+                            <option value="gemini">Google Gemini</option>
+                            <option value="ollama">Ollama (Local)</option>
+                        </select>
+                    </label>
+                    <label style="display:flex;align-items:center;gap:6px;">Model:
+                        <input type="text" id="ai-model-input" value="gpt-4o-mini" placeholder="gpt-4o-mini" style="width:140px;padding:4px 8px;border-radius:4px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);" />
+                    </label>
+                    <label id="ai-endpoint-wrap" class="hidden" style="display:flex;align-items:center;gap:6px;">Endpoint:
+                        <input type="text" id="ai-endpoint-input" placeholder="http://localhost:11434" style="width:190px;padding:4px 8px;border-radius:4px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);" />
+                    </label>
+                    <label id="ai-apikey-wrap" class="hidden" style="display:flex;align-items:center;gap:6px;">API Key:
+                        <input type="password" id="ai-apikey-input" placeholder="Stored locally in browser" style="width:170px;padding:4px 8px;border-radius:4px;border:1px solid var(--border);background:var(--bg-primary);color:var(--text-primary);" />
+                    </label>
+                    <button type="button" class="serial-btn" id="btn-ai-settings-save">Save</button>
+                </div>
                 <!-- Quick Suggestion Chips -->
                 <div class="ai-chips-bar" id="ai-chips-bar">
+                    <button type="button" class="ai-chip ai-chip-build" data-ai-prompt="build-circuit">✨ Build Circuit + Code</button>
                     <button type="button" class="ai-chip" data-ai-prompt="fix-error">⚡ Fix Error</button>
                     <button type="button" class="ai-chip" data-ai-prompt="explain-code">📖 Explain Code</button>
                     <button type="button" class="ai-chip" data-ai-prompt="generate-sketch">🛠️ Generate Sketch</button>
@@ -1811,6 +2058,14 @@
                     <path
                         d="M4 2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm2-1a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1zM2 5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1h1v1a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1v1z" />
                 </svg> Duplicate </button>
+            <button class="ctx-item" id="ctx-pack-subcircuit" role="menuitem">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M8.186 1.113a.5.5 0 0 0-.372 0L1.846 3.5 8 5.961 14.154 3.5zM15 4.239l-6.5 2.6v7.922l6.5-2.6V4.24zM7.5 14.762V6.838L1 4.239v7.923zM7.443.184a1.5 1.5 0 0 1 1.114 0l7.129 2.852A.5.5 0 0 1 16 3.5v8.662a1 1 0 0 1-.629.928l-7.185 2.874a.5.5 0 0 1-.372 0L.63 13.09a1 1 0 0 1-.63-.928V3.5a.5.5 0 0 1 .314-.464z"/>
+                </svg> Create Subcircuit Module </button>
+            <button class="ctx-item hidden" id="ctx-explode-subcircuit" role="menuitem">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M1 2.5A1.5 1.5 0 0 1 2.5 1h3A1.5 1.5 0 0 1 7 2.5v3A1.5 1.5 0 0 1 5.5 7h-3A1.5 1.5 0 0 1 1 5.5zm8 8A1.5 1.5 0 0 1 10.5 9h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5z"/>
+                </svg> Unpack Subcircuit (Explode) </button>
             <button class="ctx-item" id="ctx-edit-label" role="menuitem">
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
                     <path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325"/>
@@ -1872,7 +2127,12 @@
             <button class="ctx-item" id="ctx-wire-auto" role="menuitem">
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
                     <path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m0 1.2a5.8 5.8 0 1 1 0 11.6V2.2z" />
-                </svg> Auto (Sim State)
+                </svg> Auto Color
+            </button>
+            <button class="ctx-item" id="ctx-wire-auto-all" role="menuitem">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M8 1a7 7 0 1 0 7 7 .5.5 0 0 0-1 0A6 6 0 1 1 8 2V.5l2.5 2L8 4.5V3a5 5 0 1 0 5 5 .5.5 0 0 0 1 0A6 6 0 1 1 8 1z"/>
+                </svg> Auto-Color All Wires
             </button>
             <div class="ctx-separator"></div>
             <div class="ctx-section-title">Wire Style</div>
@@ -1991,6 +2251,7 @@
         <div class="bottom-sheet-header">
             <span class="bottom-sheet-title">Code Editor</span>
             <div class="sheet-header-actions">
+                <button type="button" class="sheet-action-btn" id="btn-mobile-hex" title="Toggle Hex Code view" hidden>Hex</button>
                 <button type="button" class="sheet-action-btn" id="btn-mobile-format" title="Format code">Format</button>
                 <button type="button" class="sheet-action-btn btn-primary" id="btn-mobile-verify" title="Verify sketch">✓ Verify</button>
             </div>
@@ -2013,6 +2274,7 @@
             <button type="button" class="sheet-tab-btn" data-tab="webbrowser">Browser</button>
             <button type="button" class="sheet-tab-btn" data-tab="pins">Pins</button>
             <button type="button" class="sheet-tab-btn" data-tab="packets">Packets</button>
+            <button type="button" class="sheet-tab-btn" data-tab="debugger">Debug</button>
         </div>
         <div class="bottom-sheet-body" id="sheet-serial-body"></div>
     </div>
@@ -2393,36 +2655,38 @@
     </div>
     <!-- -------------------- SCRIPTS -------------------- -->
     <script>window.require = { paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs' } };</script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs/loader.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js" crossorigin="anonymous"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs/loader.min.js" crossorigin="anonymous"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
     <script src="js/utils.js?v=20260825-1"></script>
-    <script src="js/components/base.js?v=20261128-1"></script>
-    <script src="js/components/component-svg.js?v=20261128-1"></script>
-    <script src="js/components/boards.js?v=20261127-2"></script>
-    <script src="js/components/output.js?v=20260825-2"></script>
+    <script src="js/components/base.js?v=20261213-2"></script>
+    <script src="js/subcircuits.js?v=20261206-1"></script>
+    <script src="js/components/component-svg.js?v=20261201-1"></script>
+    <script src="js/components/boards.js?v=20261201-1"></script>
+    <script src="js/components/output.js?v=20261213-2"></script>
     <script src="js/components/input.js?v=20260825-2"></script>
     <script src="js/components/actuators.js?v=20260928-2"></script>
-    <script src="js/components/sensors.js?v=20261127-2"></script>
+    <script src="js/components/sensors.js?v=20261213-2"></script>
     <script src="js/components/passive.js?v=20261109-1"></script>
     <script src="js/components/power.js?v=20260923-1"></script>
-    <script src="js/components/ics.js?v=20261128-1"></script>
+    <script src="js/components/ics.js?v=20261203-1"></script>
 <script src="js/components/logic_tag.js?v=20260927-1"></script>
     <script src="js/components/ic_8255.js?v=20260921-1"></script>
     <script src="js/components/audio.js?v=20260903-1"></script>
-    <script src="js/components/communication.js?v=20261104-1"></script>
+    <script src="js/components/communication.js?v=20261205-1"></script>
     <script src="js/dsp.js?v=20260901-1"></script>
-    <script src="js/components/dso.js?v=20261128-1"></script>
+    <script src="js/components/dso.js?v=20261203-1"></script>
     <script src="js/dso-fullscreen.js?v=20260904-6"></script>
     <script src="js/components/multimeter.js?v=20260927-1"></script>
     <script src="js/components/probe.js?v=20260831-1"></script>
     <script src="js/components/function_generator.js?v=20260904-1"></script>
     <script src="js/electrical.js?v=20261128-1"></script>
     <script src="js/transistor-curves.js?v=20261110-1"></script>
-    <script src="js/bluetooth-controller.js?v=20261114-1"></script>
-    <script src="js/gsm-controller.js?v=20261124-1"></script>
+    <script src="js/bluetooth-controller.js?v=20261205-1"></script>
+    <script src="js/gsm-controller.js?v=20261205-1"></script>
     <script src="js/network_bus.js?v=20261117-1"></script>
-    <script src="js/libraries/math.js?v=20260906-1"></script>
+    <script src="js/network_topology.js?v=20261215-1"></script>
+    <script src="js/libraries/math.js?v=20261213-1"></script>
     <script src="js/libraries/wire.js?v=20261128-1"></script>
     <script src="js/libraries/spi.js?v=20261128-1"></script>
     <script src="js/libraries/eeprom.js?v=20260904-1"></script>
@@ -2433,10 +2697,11 @@
     <script src="js/libraries/i2s.js?v=20260904-1"></script>
     <script src="js/libraries/liquidcrystal.js?v=20261127-2"></script>
     <script src="js/libraries/liquidcrystal_i2c.js?v=20261127-2"></script>
-    <script src="js/libraries/webserver.js?v=20260904-1"></script>
+    <script src="js/libraries/webserver.js?v=20261201-1"></script>
+    <script src="js/libraries/esp_camera.js?v=20261201-1"></script>
     <script src="js/libraries/servo.js?v=20260904-1"></script>
     <script src="js/libraries/dht.js?v=20260904-1"></script>
-    <script src="js/libraries/adafruit_ssd1306.js?v=20260904-1"></script>
+    <script src="js/libraries/adafruit_ssd1306.js?v=20261213-2"></script>
     <script src="js/libraries/adafruit_ili9341.js?v=20260904-1"></script>
     <script src="js/libraries/adafruit_gfx.js?v=20260904-1"></script>
     <script src="js/libraries/softwareserial.js?v=20260904-1"></script>
@@ -2459,11 +2724,11 @@
     <script src="js/libraries/ble.js?v=20261124-1"></script>
     <script src="js/libraries/websockets.js?v=20261124-1"></script>
     <script src="js/libraries/zigbee.js?v=20260911-1"></script>
-    <script src="js/libraries/gsm.js?v=20260917-1"></script>
+    <script src="js/libraries/gsm.js?v=20261205-1"></script>
     <script src="js/libraries/lora.js?v=20260914-1"></script>
     <script src="js/libraries/mcp_can.js?v=20261118-1"></script>
     <script src="js/libraries/freertos.js?v=20260924-1"></script>
-    <script src="js/libraries/serial.js?v=20260905-1"></script>
+    <script src="js/libraries/serial.js?v=20261213-1"></script>
     <script src="js/libraries/ds3231.js?v=20260911-1"></script>
     <script src="js/libraries/hx711.js?v=20260914-1"></script>
     <script src="js/libraries/adafruitsensor.js?v=20260915-1"></script>
@@ -2477,10 +2742,10 @@
     <script src="js/libraries/dfplayer.js?v=20260918-1"></script>
     <script src="js/libraries/lpc2148.js?v=20261127-2"></script>
     <script src="js/libraries/stm32f746_hal.js?v=20261127-2"></script>
-    <script src="js/libraries/intel8085_assembler.js?v=20260920-1"></script>
+    <script src="js/libraries/intel8085_assembler.js?v=20261207-1"></script>
     <script src="js/libraries/intel8085_emulator.js?v=20260920-1"></script>
     <script src="js/libraries/intel8085.js?v=20260920-1"></script>
-    <script src="js/libraries/intel8051_assembler.js?v=20260923-2"></script>
+    <script src="js/libraries/intel8051_assembler.js?v=20261207-1"></script>
     <script src="js/libraries/intel8051_emulator.js?v=20260923-1"></script>
     <script src="js/libraries/intel8051_c.js?v=20260923-2"></script>
     <script src="js/libraries/intel8051.js?v=20260923-1"></script>
@@ -2498,10 +2763,14 @@
     <script src="js/libraries/adafruit_bmp280.js?v=20261024-1"></script>
     <script src="js/libraries/mcp4725.js?v=20261128-1"></script>
     <script src="js/libraries/adafruit_mpu6050.js?v=20261024-2"></script>
+    <script src="js/libraries/adafruit_tcs34725.js?v=20261210-1"></script>
+    <script src="js/libraries/mpu9250.js?v=20261210-1"></script>
+    <script src="js/libraries/tea5767.js?v=20261211-1"></script>
+    <script src="js/libraries/fm_transmitter.js?v=20261214-1"></script>
     <script src="js/libraries/micropython.js?v=20261120-1"></script>
     <script src="js/safetyChecker.js?v=20261126-1"></script>
-    <script src="js/simulator.js?v=20261128-1"></script>
-    <script src="js/canvas.js?v=20261128-1"></script>
+    <script src="js/simulator.js?v=20261213-1"></script>
+    <script src="js/canvas.js?v=20261213-1"></script>
     <script src="js/serial_monitor.js?v=20261127-2"></script>
     <script src="js/output.js?v=20260825-1"></script>
     <script src="js/oscilloscope.js?v=20261127-2"></script>
@@ -2509,9 +2778,11 @@
     <script src="js/plotter.js?v=20261127-2"></script>
     <script src="js/web-browser.js?v=20260915-1"></script>
     <script src="js/api.js?v=20260825-2"></script>
+    <script src="js/hardware_bridge.js?v=20261206-1"></script>
     <script src="js/storage.js?v=20261124-cloudsync"></script>
-    <script src="js/editor.js?v=20260826-4"></script>
-    <script src="js/plc.js?v=20261026-3"></script>
+    <script src="js/editor.js?v=20261207-1"></script>
+    <script src="js/plc.js?v=20261207-1"></script>
+    <script src="js/plc-hmi.js?v=20261215-1"></script>
     <script src="js/thumbnails.js?v=20260825-1"></script>
     <script src="js/guide.js?v=20261128-1"></script>
     <!-- Firebase SDK (Guarded against Monaco AMD loader conflicts) -->
@@ -2521,9 +2792,9 @@
             window.define = undefined;
         }
     </script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js" crossorigin="anonymous"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js" crossorigin="anonymous"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js" crossorigin="anonymous"></script>
     <script>
         if (window._monacoDefine) {
             window.define = window._monacoDefine;
@@ -2534,7 +2805,7 @@
     <script src="js/auth.js?v=20261127-2"></script>
     <script src="https://js.puter.com/v2/"></script>
     <script src="js/ai.js?v=20261120-1"></script>
-    <script src="js/app.js?v=20261127-2"></script>
+    <script src="js/app.js?v=20261213-2"></script>
     <script src="js/remote-control.js?v=20260826-1"></script>
     <script type="module" src="/src/main.js"></script>
     

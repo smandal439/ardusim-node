@@ -1,0 +1,91 @@
+{
+  "id": "8051_dac0808_square_wave",
+  "name": "8051 DAC0808 Square Wave Generator",
+  "icon": "〰️",
+  "desc": "Intel 8051 drives a DAC0808 8-bit Digital-to-Analog Converter via Port 1 (P1.7=A1 MSB down to P1.0=A8 LSB) alternating between 0x00 (0V) and 0xFF (4.98V) to synthesize a ~1 kHz square wave, displayed on the Digital Storage Oscilloscope (DSO).",
+  "tags": [
+    "8051",
+    "dac0808",
+    "dac",
+    "analog",
+    "waveform",
+    "square",
+    "assembly"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "u_8051",
+        "type": "intel_8051",
+        "x": 60,
+        "y": 120,
+        "rotation": 0,
+        "props": {
+          "label": "8051"
+        }
+      },
+      {
+        "id": "u_dac",
+        "type": "ic_dac0808",
+        "x": 520,
+        "y": 230,
+        "rotation": 0,
+        "props": {
+          "vRef": 5,
+          "rRef": 2500,
+          "rLoad": 2500
+        }
+      },
+      {
+        "id": "u_dso",
+        "type": "dso_4ch",
+        "x": 730,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "powered": 1,
+          "runStop": 1,
+          "singleTrigger": 0,
+          "autoSet": 0,
+          "timebase": 0.001,
+          "trig_source": "ch1",
+          "trig_level": 2.5,
+          "trig_mode": "auto",
+          "trig_slope": "rising",
+          "ch1_en": true,
+          "ch1_vdiv": 1,
+          "ch1_pos": -2,
+          "ch1_coupling": "dc",
+          "ch1_probe": 1,
+          "ch2_en": false,
+          "ch2_vdiv": 2,
+          "ch2_pos": 0,
+          "ch2_coupling": "dc",
+          "ch2_probe": 1,
+          "math_op": "off",
+          "dsoMode": "scope"
+        }
+      }
+    ],
+    "wires": [
+      { "id": "w_p17_a1", "from": { "instId": "u_8051", "pinId": "P1.7" }, "to": { "instId": "u_dac", "pinId": "A1" } },
+      { "id": "w_p16_a2", "from": { "instId": "u_8051", "pinId": "P1.6" }, "to": { "instId": "u_dac", "pinId": "A2" } },
+      { "id": "w_p15_a3", "from": { "instId": "u_8051", "pinId": "P1.5" }, "to": { "instId": "u_dac", "pinId": "A3" } },
+      { "id": "w_p14_a4", "from": { "instId": "u_8051", "pinId": "P1.4" }, "to": { "instId": "u_dac", "pinId": "A4" } },
+      { "id": "w_p13_a5", "from": { "instId": "u_8051", "pinId": "P1.3" }, "to": { "instId": "u_dac", "pinId": "A5" } },
+      { "id": "w_p12_a6", "from": { "instId": "u_8051", "pinId": "P1.2" }, "to": { "instId": "u_dac", "pinId": "A6" } },
+      { "id": "w_p11_a7", "from": { "instId": "u_8051", "pinId": "P1.1" }, "to": { "instId": "u_dac", "pinId": "A7" } },
+      { "id": "w_p10_a8", "from": { "instId": "u_8051", "pinId": "P1.0" }, "to": { "instId": "u_dac", "pinId": "A8" } },
+      { "id": "w_vcc", "from": { "instId": "u_8051", "pinId": "VCC" }, "to": { "instId": "u_dac", "pinId": "VCC" } },
+      { "id": "w_vrefp", "from": { "instId": "u_8051", "pinId": "VCC" }, "to": { "instId": "u_dac", "pinId": "VREFP" } },
+      { "id": "w_gnd", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "u_dac", "pinId": "GND" } },
+      { "id": "w_vee", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "u_dac", "pinId": "VEE" } },
+      { "id": "w_vrefn", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "u_dac", "pinId": "VREFN" } },
+      { "id": "w_iout_dso", "from": { "instId": "u_dac", "pinId": "IOUT" }, "to": { "instId": "u_dso", "pinId": "ch1_in" } },
+      { "id": "w_gnd_dso", "from": { "instId": "u_8051", "pinId": "GND" }, "to": { "instId": "u_dso", "pinId": "gnd" } }
+    ]
+  },
+  "files": {
+    "sketch.asm": "; ---------------------------------------------------------------\n; Intel 8051 + DAC0808 Square Wave Generator\n;\n;   8051 P1.7 -> DAC0808 A1 (MSB)\n;   8051 P1.6 -> DAC0808 A2\n;   ...\n;   8051 P1.0 -> DAC0808 A8 (LSB)\n;   DAC0808 IOUT -> DSO CH1 (0V <-> 4.98V, ~1 kHz square wave)\n; ---------------------------------------------------------------\n\n        ORG 0000H\n\nLOOP:   MOV P1, #00H      ; Output 0x00 (0.00V) to DAC0808\n        ACALL DELAY       ; ~500us low half-period\n        MOV P1, #0FFH     ; Output 0xFF (4.98V) to DAC0808\n        ACALL DELAY       ; ~500us high half-period\n        SJMP LOOP         ; Repeat continuously\n\nDELAY:  MOV R2, #0F8H     ; 248 * 2us = 496us delay\nDLY1:   DJNZ R2, DLY1\n        RET\n\n        END\n"
+  }
+}

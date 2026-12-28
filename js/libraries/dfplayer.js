@@ -143,7 +143,8 @@ window.ArduinoLibs['DFRobotDFPlayerMini'] = {
         return true;
       },
       dfplayerVolume: function(varName, volume) {
-        volume = Math.max(0, Math.min(30, Number(volume) || 15));
+        var v = Number(volume);
+        volume = Math.max(0, Math.min(30, Number.isFinite(v) ? v : 15));
         self._serialLog('[DFPlayer] volume(' + volume + ')\n', 'data');
         self._emitEvent('dfplayer', { cmd: 0x06, param: volume });
       },

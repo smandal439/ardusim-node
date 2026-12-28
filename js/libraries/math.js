@@ -152,17 +152,49 @@ window.ArduinoLibs['ArduinoMath'] = {
 
     /**
      * shiftIn(dataPin, clockPin, bitOrder)
-     * Arduino: shifts 8 bits in, LSBFIRST or MSBFIRST.
-     * Stub — returns 0 in simulation.
+     * Arduino: shifts 8 bits in from dataPin while clocking clockPin (LSBFIRST=0 or MSBFIRST=1).
      */
-    function shiftIn(dataPin, clockPin, bitOrder) { return 0; }
+    function shiftIn(dataPin, clockPin, bitOrder) {
+      if (!self || !self.pinStates) return 0;
+      const dKey = `pin_${dataPin}`;
+      const cKey = `pin_${clockPin}`;
+      const lsbFirst = (bitOrder === 0);
+      let value = 0;
+      for (let i = 0; i < 8; i++) {
+        self.pinStates[cKey] = 1;
+        if (typeof self._emitPinChange === 'function') self._emitPinChange(cKey, 1);
+        const raw = typeof self._readPinDigital === 'function'
+          ? self._readPinDigital(dataPin)
+          : ((self.pinStates[dKey] || 0) > 0 ? 1 : 0);
+        const bit = raw > 0 ? 1 : 0;
+        if (lsbFirst) value |= (bit << i);
+        else value |= (bit << (7 - i));
+        self.pinStates[cKey] = 0;
+        if (typeof self._emitPinChange === 'function') self._emitPinChange(cKey, 0);
+      }
+      return value;
+    }
 
     /**
      * shiftOut(dataPin, clockPin, bitOrder, val)
-     * Arduino: shifts 8 bits out.
-     * Stub — no-op in simulation.
+     * Arduino: shifts 8 bits out, one bit at a time (LSBFIRST=0 or MSBFIRST=1).
      */
-    function shiftOut(dataPin, clockPin, bitOrder, val) { /* no-op */ }
+    function shiftOut(dataPin, clockPin, bitOrder, val) {
+      if (!self || !self.pinStates) return;
+      const dKey = `pin_${dataPin}`;
+      const cKey = `pin_${clockPin}`;
+      const v = Number(val) & 0xFF;
+      const lsbFirst = (bitOrder === 0);
+      for (let i = 0; i < 8; i++) {
+        const bit = lsbFirst ? ((v >> i) & 1) : ((v >> (7 - i)) & 1);
+        self.pinStates[dKey] = bit;
+        if (typeof self._emitPinChange === 'function') self._emitPinChange(dKey, bit);
+        self.pinStates[cKey] = 1;
+        if (typeof self._emitPinChange === 'function') self._emitPinChange(cKey, 1);
+        self.pinStates[cKey] = 0;
+        if (typeof self._emitPinChange === 'function') self._emitPinChange(cKey, 0);
+      }
+    }
 
     /* ════════════════════════════════════════════════════════════════
      *  SECTION 4 — FastLED / NeoPixel 8-bit Fixed-Point Math
@@ -427,6 +459,7 @@ window.ArduinoLibs['ArduinoMath'] = {
     TRUE: true,
     FALSE: false,
     NULL: null,
+    nullptr: null,
     HIGH: 1,
     LOW: 0,
   },

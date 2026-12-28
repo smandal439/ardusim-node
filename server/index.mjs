@@ -10,6 +10,7 @@ import helmet from 'helmet';
 import { getConfig } from './config.mjs';
 import { createProjectStore } from './db.mjs';
 import { createExamplesRouter } from './routes/examples.mjs';
+import { createHttpProxyRouter } from './routes/httpProxy.mjs';
 import { createProjectsRouter } from './routes/projects.mjs';
 import { createRadioRouter } from './routes/radio.mjs';
 import { ensureTLSCert } from './tls.mjs';
@@ -117,6 +118,7 @@ export function createApp(overrides = {}) {
   // API routes
   app.use('/api/projects', createProjectsRouter(store, { writeRateLimitMax: overrides.writeRateLimitMax }));
   app.use('/api/examples', createExamplesRouter(config.examplesDir));
+  app.use('/api/http-proxy', createHttpProxyRouter({ proxyRateLimitMax: overrides.proxyRateLimitMax }));
 
   // Radio streaming routes (Node.js replacement for Python radio_server.py)
   const radioRouter = createRadioRouter(config.radioDir);

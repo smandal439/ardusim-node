@@ -375,7 +375,7 @@ function getComponentPins(inst) {
 
 /* ------------- COMPONENT CATALOG (for UI display) ------------- */
 const COMPONENT_CATALOG = [
-  { category: 'Boards', ids: ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'] },
+  { category: 'Boards', ids: ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'esp32_cam', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051', 'industrial_plc'] },
   {
     category: 'Output', ids: ['multi_led_array', 'rgb_led', 'buzzer', 'seg7', 'tm1637', 'lcd1602', 'lcd1602_i2c', 'lcd2004_i2c', 'oled_ssd1306', 'neopixel', 'neopixel_strip', 'neopixel_ring', 'neopixel_8x8_matrix', 'bulb_12v', 'max7219', 'ili9341', 'u8g2_oled', 'tft_display', 'ir_led'],
     dropdown: {
@@ -392,10 +392,10 @@ const COMPONENT_CATALOG = [
   },
   { category: 'Input', ids: ['push_button', 'potentiometer', 'joystick', 'keypad_4x4', 'rotary_encoder', 'dip_switch', 'slide_switch', 'ir_remote', 'ir_receiver'] },
   { category: 'Logic', ids: ['logic_level_in', 'logic_level_out'] },
-  { category: 'Actuators', ids: ['servo', 'dc_motor', 'relay', 'ssr_8ch', 'stepper_28byj', 'l298n', 'servo_continuous', 'tb6600', 'nema17'] },
-  { category: 'Audio', ids: ['max98357a', 'speaker_4ohm', 'dfplayer_mini'] },
-  { category: 'Sensors', ids: ['dht11', 'ds18b20', 'hcsr04', 'ldr', 'pir', 'mpu6050', 'ds3231', 'ir_obstacle', 'flex_sensor', 'thermistor', 'lm35_sensor', 'bme280', 'vl53l0x', 'hx711', 'water_flow_sensor', 'load_cell', 'bh1750', 'ina219', 'max6675', 'mq2_gas', 'mq3_gas', 'mq7_gas', 'mq135_gas', 'ccs811', 'pulse_sensor', 'max30102', 'max30100', 'v_to_i_420ma', 'i_to_v_420ma'] },
-  { category: 'Passive', ids: ['resistor', 'capacitor', 'breadboard', 'breadboard_small', 'diode_1n4007', 'bridge_rectifier', 'npn_transistor', 'pnp_transistor', 'n_mosfet', 'p_mosfet', 'n_jfet', 'p_jfet'] },
+  { category: 'Actuators', ids: ['servo', 'dc_motor', 'dc_water_pump', 'solenoid_valve', 'relay', 'ssr_8ch', 'stepper_28byj', 'l298n', 'servo_continuous', 'tb6600', 'nema17'] },
+  { category: 'Audio', ids: ['max98357a', 'speaker_4ohm', 'dfplayer_mini', 'tea5767', 'fm_transmitter'] },
+  { category: 'Sensors', ids: ['dht11', 'dht22', 'soil_moisture', 'tds_sensor', 'sound_sensor', 'tcs34725', 'hall_sensor', 'ttp223_touch', 'acs712', 'vibration_sensor', 'mpu9250', 'ds18b20', 'hcsr04', 'ldr', 'pir', 'mpu6050', 'ds3231', 'ir_obstacle', 'flex_sensor', 'thermistor', 'lm35_sensor', 'bme280', 'vl53l0x', 'hx711', 'water_flow_sensor', 'load_cell', 'bh1750', 'ina219', 'max6675', 'mq2_gas', 'mq3_gas', 'mq7_gas', 'mq135_gas', 'ccs811', 'pulse_sensor', 'max30102', 'max30100', 'v_to_i_420ma', 'i_to_v_420ma'] },
+  { category: 'Passive', ids: ['resistor', 'capacitor', 'inductor', 'transformer', 'breadboard', 'breadboard_small', 'diode_1n4007', 'bridge_rectifier', 'npn_transistor', 'pnp_transistor', 'n_mosfet', 'p_mosfet', 'n_jfet', 'p_jfet'] },
   { category: 'Power', ids: ['power_5v', 'power_gnd', 'battery', 'mb102_power', 'bench_power_supply'] },
   {
     category: 'Digital ICs',
@@ -408,7 +408,7 @@ const COMPONENT_CATALOG = [
     category: 'Analog ICs',
     ids: ['lm358', 'lm324', 'lm393', 'cd4066', 'lm741', 'ic_dac0808', 'ic_adc0804', 'ic_mcp3008', 'ic_mcp4725']
   },
-  { category: 'Communication', ids: ['wifi_module', 'mcp2515_can', 'w5500_module', 'lora_module', 'sd_card', 'hc05', 'gps_neo6m', 'rc522', 'rfid_card', 'gsm_module_2g', 'gsm_module_4g', 'gsm_module_5g'] },
+  { category: 'Communication', ids: ['wifi_module', 'mcp2515_can', 'w5500_module', 'network_server', 'network_router', 'network_switch', 'network_hub', 'network_pc', 'lora_module', 'sd_card', 'hc05', 'gps_neo6m', 'rc522', 'rfid_card', 'gsm_module_2g', 'gsm_module_4g', 'gsm_module_5g'] },
   {
     category: 'Instruments',
     ids: ['multimeter', 'func_gen', 'dso_4ch'],
@@ -474,6 +474,361 @@ function clampPropValue(def, key, value) {
   return v;
 }
 
+/**
+ * Draw an RGB24 TFT framebuffer (`tftBuf.pixels`) onto `ctx` using a cached
+ * offscreen canvas + ImageData so static or slow-changing screens don't emit
+ * 76k-130k fillRect calls on every animation frame.
+ */
+function drawTftFramebuffer(ctx, tftBuf, fbW, fbH, screenX, screenY, screenW, screenH) {
+  if (!tftBuf || !tftBuf.pixels || fbW <= 0 || fbH <= 0) return;
+  const px = tftBuf.pixels;
+  const expectedLen = fbW * fbH * 3;
+  if (px.length < expectedLen) return;
+
+  if (typeof document !== 'undefined' && typeof ctx.drawImage === 'function') {
+    let off = tftBuf._offCanvas;
+    let offCtx = tftBuf._offCtx;
+    if (!off || off.width !== fbW || off.height !== fbH || !offCtx) {
+      off = document.createElement('canvas');
+      if (off && typeof off.getContext === 'function') {
+        off.width = fbW;
+        off.height = fbH;
+        offCtx = off.getContext('2d');
+      } else {
+        off = null;
+        offCtx = null;
+      }
+      if (off && offCtx && typeof offCtx.createImageData === 'function' && typeof offCtx.putImageData === 'function') {
+        tftBuf._offCanvas = off;
+        tftBuf._offCtx = offCtx;
+        tftBuf._imgData = offCtx.createImageData(fbW, fbH);
+        tftBuf._renderedVersion = -1;
+      } else {
+        off = null;
+        offCtx = null;
+      }
+    }
+
+    if (off && offCtx && tftBuf._imgData) {
+      const version = tftBuf._version;
+      const needsUpload = version === undefined || tftBuf._renderedVersion !== version;
+      if (needsUpload) {
+        const rgba = tftBuf._imgData.data;
+        const totalPx = fbW * fbH;
+        for (let p = 0, s = 0, d = 0; p < totalPx; p++, s += 3, d += 4) {
+          const r = px[s] || 0;
+          const g = px[s + 1] || 0;
+          const b = px[s + 2] || 0;
+          rgba[d] = r;
+          rgba[d + 1] = g;
+          rgba[d + 2] = b;
+          rgba[d + 3] = (r === 0 && g === 0 && b === 0) ? 0 : 255;
+        }
+        offCtx.putImageData(tftBuf._imgData, 0, 0);
+        if (version !== undefined) tftBuf._renderedVersion = version;
+      }
+      ctx.drawImage(off, screenX, screenY, screenW, screenH);
+      return;
+    }
+  }
+
+  // Fallback for headless/mock canvases without offscreen 2D ImageData:
+  // batch horizontal runs of identical non-black pixels into single fillRects.
+  const scaleX = screenW / fbW;
+  const scaleY = screenH / fbH;
+  const h = Math.ceil(scaleY);
+  for (let fy = 0; fy < fbH; fy++) {
+    let fx = 0;
+    while (fx < fbW) {
+      const idx = (fy * fbW + fx) * 3;
+      const r = px[idx] || 0;
+      const g = px[idx + 1] || 0;
+      const b = px[idx + 2] || 0;
+      if (r === 0 && g === 0 && b === 0) {
+        fx++;
+        continue;
+      }
+      let end = fx + 1;
+      while (end < fbW) {
+        const nIdx = (fy * fbW + end) * 3;
+        if ((px[nIdx] || 0) !== r || (px[nIdx + 1] || 0) !== g || (px[nIdx + 2] || 0) !== b) break;
+        end++;
+      }
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(screenX + fx * scaleX, screenY + fy * scaleY, Math.ceil((end - fx) * scaleX), h);
+      fx = end;
+    }
+  }
+}
+
+/* Standard Adafruit_GFX / HD44780 5x7 pixel font (ASCII 32..126, 5 column bytes per glyph) */
+const OLED_FONT_5X7 = [
+  0x00,0x00,0x00,0x00,0x00, 0x00,0x00,0x5F,0x00,0x00,
+  0x00,0x07,0x00,0x07,0x00, 0x14,0x7F,0x14,0x7F,0x14,
+  0x24,0x2A,0x7F,0x2A,0x12, 0x23,0x13,0x08,0x64,0x62,
+  0x36,0x49,0x56,0x20,0x50, 0x00,0x08,0x07,0x03,0x00,
+  0x00,0x1C,0x22,0x41,0x00, 0x00,0x41,0x22,0x1C,0x00,
+  0x2A,0x1C,0x7F,0x1C,0x2A, 0x08,0x08,0x3E,0x08,0x08,
+  0x00,0x80,0x70,0x30,0x00, 0x08,0x08,0x08,0x08,0x08,
+  0x00,0x00,0x60,0x60,0x00, 0x20,0x10,0x08,0x04,0x02,
+  0x3E,0x51,0x49,0x45,0x3E, 0x00,0x42,0x7F,0x40,0x00,
+  0x72,0x49,0x49,0x49,0x46, 0x21,0x41,0x49,0x4D,0x33,
+  0x18,0x14,0x12,0x7F,0x10, 0x27,0x45,0x45,0x45,0x39,
+  0x3C,0x4A,0x49,0x49,0x31, 0x41,0x21,0x11,0x09,0x07,
+  0x36,0x49,0x49,0x49,0x36, 0x46,0x49,0x49,0x29,0x1E,
+  0x00,0x00,0x14,0x00,0x00, 0x00,0x40,0x34,0x00,0x00,
+  0x00,0x08,0x14,0x22,0x41, 0x14,0x14,0x14,0x14,0x14,
+  0x00,0x41,0x22,0x14,0x08, 0x02,0x01,0x59,0x09,0x06,
+  0x3E,0x41,0x5D,0x59,0x4E, 0x7C,0x12,0x11,0x12,0x7C,
+  0x7F,0x49,0x49,0x49,0x36, 0x3E,0x41,0x41,0x41,0x22,
+  0x7F,0x41,0x41,0x41,0x3E, 0x7F,0x49,0x49,0x49,0x41,
+  0x7F,0x09,0x09,0x09,0x01, 0x3E,0x41,0x41,0x51,0x73,
+  0x7F,0x08,0x08,0x08,0x7F, 0x00,0x41,0x7F,0x41,0x00,
+  0x20,0x40,0x41,0x3F,0x01, 0x7F,0x08,0x14,0x22,0x41,
+  0x7F,0x40,0x40,0x40,0x40, 0x7F,0x02,0x1C,0x02,0x7F,
+  0x7F,0x04,0x08,0x10,0x7F, 0x3E,0x41,0x41,0x41,0x3E,
+  0x7F,0x09,0x09,0x09,0x06, 0x3E,0x41,0x51,0x21,0x5E,
+  0x7F,0x09,0x19,0x29,0x46, 0x26,0x49,0x49,0x49,0x32,
+  0x03,0x01,0x7F,0x01,0x03, 0x3F,0x40,0x40,0x40,0x3F,
+  0x1F,0x20,0x40,0x20,0x1F, 0x3F,0x40,0x38,0x40,0x3F,
+  0x63,0x14,0x08,0x14,0x63, 0x03,0x04,0x78,0x04,0x03,
+  0x61,0x59,0x49,0x4D,0x43, 0x00,0x7F,0x41,0x41,0x41,
+  0x02,0x04,0x08,0x10,0x20, 0x00,0x41,0x41,0x41,0x7F,
+  0x04,0x02,0x01,0x02,0x04, 0x40,0x40,0x40,0x40,0x40,
+  0x00,0x03,0x07,0x08,0x00, 0x20,0x54,0x54,0x78,0x40,
+  0x7F,0x28,0x44,0x44,0x38, 0x38,0x44,0x44,0x44,0x28,
+  0x38,0x44,0x44,0x28,0x7F, 0x38,0x54,0x54,0x54,0x18,
+  0x00,0x08,0x7E,0x09,0x02, 0x18,0xA4,0xA4,0x9C,0x78,
+  0x7F,0x08,0x04,0x04,0x78, 0x00,0x44,0x7D,0x40,0x00,
+  0x20,0x40,0x40,0x3D,0x00, 0x7F,0x10,0x28,0x44,0x00,
+  0x00,0x41,0x7F,0x40,0x00, 0x7C,0x04,0x78,0x04,0x78,
+  0x7C,0x08,0x04,0x04,0x78, 0x38,0x44,0x44,0x44,0x38,
+  0xFC,0x18,0x24,0x24,0x18, 0x18,0x24,0x24,0x18,0xFC,
+  0x7C,0x08,0x04,0x04,0x08, 0x48,0x54,0x54,0x54,0x24,
+  0x04,0x04,0x3F,0x44,0x24, 0x3C,0x40,0x40,0x20,0x7C,
+  0x1C,0x20,0x40,0x20,0x1C, 0x3C,0x40,0x30,0x40,0x3C,
+  0x44,0x28,0x10,0x28,0x44, 0x4C,0x90,0x90,0x90,0x7C,
+  0x44,0x64,0x54,0x4C,0x44, 0x00,0x08,0x36,0x41,0x00,
+  0x00,0x00,0x77,0x00,0x00, 0x00,0x41,0x36,0x08,0x00,
+  0x02,0x01,0x02,0x04,0x02
+];
+
+const OLED_EXTRA_GLYPHS = {
+  0xB0: [0x06, 0x09, 0x09, 0x06, 0x00], // Degree °
+  247:  [0x06, 0x09, 0x09, 0x06, 0x00], // CP437 degree (char)247
+  248:  [0x06, 0x09, 0x09, 0x06, 0x00], // CP437 degree (char)248
+  0xB5: [0x7C, 0x20, 0x20, 0x3C, 0x20], // Micro µ
+};
+
+function getOledGlyph(ch) {
+  const code = ch.charCodeAt(0);
+  if (code >= 32 && code <= 126) {
+    const idx = (code - 32) * 5;
+    return [
+      OLED_FONT_5X7[idx],
+      OLED_FONT_5X7[idx + 1],
+      OLED_FONT_5X7[idx + 2],
+      OLED_FONT_5X7[idx + 3],
+      OLED_FONT_5X7[idx + 4],
+    ];
+  }
+  return OLED_EXTRA_GLYPHS[code] || OLED_EXTRA_GLYPHS[0x3F] || [0x00, 0x00, 0x00, 0x00, 0x00];
+}
+
+/**
+ * Rasterize 5x7 bitmap text into a 1-bit monochrome pixel buffer (`Uint8Array`),
+ * strictly clamped to [0, w) x [0, h) so text never overflows display bounds.
+ */
+function rasterizeOledText(pixels, w, h, startX, startY, text, size = 1, fg = 1, bg = undefined) {
+  if (!pixels || !text) return;
+  const sz = Math.max(1, Math.round(Number(size) || 1));
+  const str = String(text);
+  const fgBit = fg === 0 ? 0 : 1;
+  const hasBg = bg !== undefined && bg !== null && (bg ? 1 : 0) !== fgBit;
+  const bgBit = hasBg ? (bg ? 1 : 0) : 0;
+
+  let cx = Math.round(Number(startX) || 0);
+  let cy = Math.round(Number(startY) || 0);
+  const originX = cx;
+
+  const setBit = (px, py, bit) => {
+    if (px >= 0 && px < w && py >= 0 && py < h) {
+      pixels[py * w + px] = bit;
+    }
+  };
+
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === '\r') continue;
+    if (ch === '\n') {
+      cx = originX;
+      cy += 8 * sz;
+      continue;
+    }
+    const glyph = getOledGlyph(ch);
+    if (hasBg) {
+      for (let py = 0; py < 8 * sz; py++) {
+        for (let px = 0; px < 6 * sz; px++) {
+          setBit(cx + px, cy + py, bgBit);
+        }
+      }
+    }
+    for (let col = 0; col < 5; col++) {
+      const bits = glyph[col] || 0;
+      for (let row = 0; row < 7; row++) {
+        if (bits & (1 << row)) {
+          for (let dy = 0; dy < sz; dy++) {
+            for (let dx = 0; dx < sz; dx++) {
+              setBit(cx + col * sz + dx, cy + row * sz + dy, fgBit);
+            }
+          }
+        }
+      }
+    }
+    cx += 6 * sz;
+  }
+}
+
+const OLED_PALETTES = {
+  cyan:        { top: [56, 189, 248],  main: [56, 189, 248],  css: '#38bdf8', glow: 'rgba(56, 189, 248, 0.35)' },
+  yellow_blue: { top: [251, 191, 36],  main: [56, 189, 248],  css: '#38bdf8', glow: 'rgba(56, 189, 248, 0.30)' },
+  white:       { top: [241, 245, 249], main: [241, 245, 249], css: '#f1f5f9', glow: 'rgba(241, 245, 249, 0.30)' },
+  green:       { top: [74, 222, 128],  main: [74, 222, 128],  css: '#4ade80', glow: 'rgba(74, 222, 128, 0.32)' },
+};
+
+/**
+ * Render a 128x64 monochrome OLED state (pixels + any unrasterized texts) onto
+ * `ctx` strictly clipped to (screenX, screenY, screenW, screenH).
+ */
+function drawOledFramebuffer(ctx, o, screenX, screenY, screenW, screenH, colorKey = 'cyan') {
+  if (!o) return;
+  const W = 128;
+  const H = 64;
+  const pal = OLED_PALETTES[colorKey] || OLED_PALETTES.cyan;
+  const inv = !!o.invert;
+  const contrastFactor = o.contrast !== undefined ? Math.max(0.25, Math.min(1, 0.25 + (Number(o.contrast) / 255) * 0.75)) : 1;
+  const dimFactor = o.dimmed ? 0.5 : 1;
+  const alpha = Math.max(0.2, contrastFactor * dimFactor);
+
+  // Merge pixels + any unrasterized text entries into a scratch 128x64 buffer
+  let buf = o.pixels;
+  const pendingTexts = Array.isArray(o.texts) ? o.texts.filter(t => !t._rasterized) : [];
+  if (pendingTexts.length > 0) {
+    buf = buf ? new Uint8Array(buf) : new Uint8Array(W * H);
+    for (const t of pendingTexts) {
+      rasterizeOledText(buf, W, H, t.x, t.y, t.text, t.size || 1, t.color === 0 ? 0 : 1, t.bg);
+    }
+  }
+  if (!buf) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(screenX, screenY, screenW, screenH);
+  ctx.clip();
+
+  // Fast offscreen ImageData rendering in browser
+  if (typeof document !== 'undefined' && typeof ctx.drawImage === 'function') {
+    let off = o._offCanvas;
+    let offCtx = o._offCtx;
+    if (!off || off.width !== W || off.height !== H || !offCtx) {
+      off = document.createElement('canvas');
+      if (off && typeof off.getContext === 'function') {
+        off.width = W;
+        off.height = H;
+        offCtx = off.getContext('2d');
+      } else {
+        off = null;
+        offCtx = null;
+      }
+      if (off && offCtx && typeof offCtx.createImageData === 'function' && typeof offCtx.putImageData === 'function') {
+        o._offCanvas = off;
+        o._offCtx = offCtx;
+        o._imgData = offCtx.createImageData(W, H);
+        o._renderedSig = '';
+      } else {
+        off = null;
+        offCtx = null;
+      }
+    }
+
+    if (off && offCtx && o._imgData) {
+      const sig = `${o._version || 0}|${inv ? 1 : 0}|${colorKey}|${pendingTexts.length}`;
+      if (o._renderedSig !== sig || pendingTexts.length > 0) {
+        const rgba = o._imgData.data;
+        const bgR = 1, bgG = 3, bgB = 6;
+        for (let py = 0; py < H; py++) {
+          const litRGB = py < 16 ? pal.top : pal.main;
+          for (let px = 0; px < W; px++) {
+            const idx = py * W + px;
+            const d = idx * 4;
+            const on = (buf[idx] ? 1 : 0) ^ (inv ? 1 : 0);
+            if (on) {
+              rgba[d] = litRGB[0];
+              rgba[d + 1] = litRGB[1];
+              rgba[d + 2] = litRGB[2];
+              rgba[d + 3] = 255;
+            } else {
+              rgba[d] = bgR;
+              rgba[d + 1] = bgG;
+              rgba[d + 2] = bgB;
+              rgba[d + 3] = 255;
+            }
+          }
+        }
+        offCtx.putImageData(o._imgData, 0, 0);
+        o._renderedSig = sig;
+      }
+
+      const prevSmooth = ctx.imageSmoothingEnabled;
+      ctx.imageSmoothingEnabled = false;
+      ctx.globalAlpha = alpha;
+      // Subtle single-pass OLED phosphor bloom when powered
+      if (o.power && pal.glow) {
+        ctx.shadowColor = pal.glow;
+        ctx.shadowBlur = 3.5;
+      }
+      ctx.drawImage(off, screenX, screenY, screenW, screenH);
+      ctx.shadowBlur = 0;
+      ctx.imageSmoothingEnabled = prevSmooth;
+      ctx.restore();
+      return;
+    }
+  }
+
+  // Fallback for headless/mock canvases (row-run batched fillRect)
+  const scaleX = screenW / W;
+  const scaleY = screenH / H;
+  const cellH = Math.ceil(scaleY);
+  ctx.globalAlpha = alpha;
+  if (inv) {
+    ctx.fillStyle = pal.css;
+    ctx.fillRect(screenX, screenY, screenW, screenH);
+  }
+  for (let py = 0; py < H; py++) {
+    const litRGB = py < 16 ? pal.top : pal.main;
+    const litHex = inv ? '#010306' : `rgb(${litRGB[0]},${litRGB[1]},${litRGB[2]})`;
+    let px = 0;
+    while (px < W) {
+      const bit = buf[py * W + px] ? 1 : 0;
+      const isLit = inv ? bit === 0 : bit === 1;
+      if (!isLit) {
+        px++;
+        continue;
+      }
+      let end = px + 1;
+      while (end < W) {
+        const nextBit = buf[py * W + end] ? 1 : 0;
+        if ((inv ? nextBit === 0 : nextBit === 1) !== true) break;
+        end++;
+      }
+      ctx.fillStyle = litHex;
+      ctx.fillRect(screenX + px * scaleX, screenY + py * scaleY, Math.ceil((end - px) * scaleX), cellH);
+      px = end;
+    }
+  }
+  ctx.restore();
+}
+
 /* Export */
 window.ArduinoComponents = {
   Component,
@@ -492,4 +847,8 @@ window.ArduinoComponents = {
   getComponentClass,
   createComponent,
   clampPropValue,
+  drawTftFramebuffer,
+  OLED_FONT_5X7,
+  rasterizeOledText,
+  drawOledFramebuffer,
 };

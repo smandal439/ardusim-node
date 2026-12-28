@@ -25,6 +25,7 @@ describe('Zero-Config Free AI Assistant', () => {
     });
 
     it('contains suggestion chips for common Arduino workflows', () => {
+      expect(html).toContain('data-ai-prompt="build-circuit"');
       expect(html).toContain('data-ai-prompt="fix-error"');
       expect(html).toContain('data-ai-prompt="explain-code"');
       expect(html).toContain('data-ai-prompt="generate-sketch"');
@@ -167,6 +168,206 @@ describe('Zero-Config Free AI Assistant', () => {
       expect(css).toContain('.ai-code-block');
       expect(css).toContain('.ai-btn-apply');
       expect(css).toContain('.ai-btn-copy');
+      expect(css).toContain('.ai-chip-build');
+      expect(css).toContain('.ai-circuit-card');
+      expect(css).toContain('.ai-btn-build-all');
+    });
+  });
+
+  describe('Prompt-to-Circuit AI Blueprint Engine', () => {
+    const aiSource = fs.readFileSync(path.join(ROOT, 'js/ai.js'), 'utf8');
+
+    function createEnv() {
+      const deserializeSpy = vi.fn();
+      const setCodeSpy = vi.fn();
+      const setBoardSpy = vi.fn();
+      const showToastSpy = vi.fn();
+      const markDirtySpy = vi.fn();
+      const closeModalSpy = vi.fn();
+
+      const fakeWindow = {
+        addEventListener: vi.fn(),
+        confirm: () => true,
+        StorageManager: { markDirty: markDirtySpy },
+        App: {
+          board: 'arduino_uno',
+          _selectedBoard: 'arduino_uno',
+          _setBoard: setBoardSpy,
+          canvas: {
+            components: [{ id: 'b1', type: 'arduino_uno' }],
+            wires: [],
+            deserialize: deserializeSpy,
+          },
+          editor: {
+            getCode: () => '',
+            setCode: setCodeSpy,
+          },
+          _showModal: vi.fn(),
+          _closeModal: closeModalSpy,
+          showToast: showToastSpy,
+        },
+      };
+
+      const ArduSimAIClass = new Function(
+        'window', 'document',
+        `${aiSource}\nreturn window.ArduSimAIClass;`,
+      )(fakeWindow, {
+        getElementById: () => null,
+        addEventListener: vi.fn(),
+        readyState: 'loading',
+      });
+
+      return {
+        ai: new ArduSimAIClass(),
+        deserializeSpy,
+        setCodeSpy,
+        setBoardSpy,
+        showToastSpy,
+        markDirtySpy,
+        closeModalSpy,
+      };
+    }
+
+    it('injects the live ArduinoComponents catalog & pins into system prompts', () => {
+      const fakeCatalogWindow = {
+        addEventListener: vi.fn(),
+        ArduinoComponents: {
+          COMPONENT_CATALOG: [
+            { category: 'Sensors', ids: ['custom_tof_sensor'] },
+          ],
+          COMPONENT_DEFS: {
+            custom_tof_sensor: {
+              name: 'Custom ToF Sensor',
+              pins: [{ id: 'VCC' }, { id: 'GND' }, { id: 'SDA' }, { id: 'SCL' }],
+            },
+          },
+        },
+        App: {
+          board: 'arduino_uno',
+          canvas: { components: [], wires: [] },
+          editor: { getCode: () => '' },
+        },
+      };
+      const AICls = new Function(
+        'window', 'document',
+        `${aiSource}\nreturn window.ArduSimAIClass;`,
+      )(fakeCatalogWindow, {
+        getElementById: () => null,
+        addEventListener: vi.fn(),
+        readyState: 'loading',
+      });
+      const aiInst = new AICls();
+      expect(aiInst._buildSystemPrompt()).toContain('custom_tof_sensor (Custom ToF Sensor)');
+      aiInst.messages.push({ role: 'user', content: 'Build a circuit with custom_tof_sensor' });
+      expect(aiInst._buildSystemPrompt()).toContain('custom_tof_sensor[VCC,GND,SDA,SCL]');
+    });
+
+    it('detects circuit-build prompts and injects Prompt-to-Circuit schema prompt', () => {
+      const { ai } = createEnv();
+      expect(ai._isCircuitBuildIntent('Build an ESP32 ultrasonic parking sensor with OLED and buzzer')).toBe(true);
+      expect(ai._isCircuitBuildIntent('Explain what pinMode does')).toBe(false);
+
+      ai.messages.push({ role: 'user', content: 'Build an Arduino Uno traffic light circuit' });
+      const prompt = ai._buildSystemPrompt();
+      expect(prompt).toContain('PROMPT-TO-CIRCUIT MODE');
+      expect(prompt).toContain('ardusim-circuit');
+    });
+
+    it('normalizes aliases, pin IDs (13 -> D13, GND -> GND1, GPIO4 -> D4), spacing & wire colors', () => {
+      const { ai } = createEnv();
+      const bp = ai.normalizeCircuitBlueprint({
+        board: 'esp32',
+        title: 'ESP32 LED Alert',
+        components: [
+          { id: 'b1', type: 'esp32', x: 100, y: 100 },
+          { id: 'r1', type: 'resistor', x: 100, y: 100, props: { value: 220, unit: 'Ω' } }, // overlaps -> auto-repositioned
+          { id: 'l1', type: 'led_red' }, // missing coords -> auto-positioned
+          { id: 'bad1', type: 'nonexistent_chip_xyz' },
+        ],
+        wires: [
+          { from: { instId: 'b1', pinId: 'GPIO4' }, to: { instId: 'r1', pinId: '1' } },
+          { from: { instId: 'r1', pinId: 'p2' }, to: { instId: 'l1', pinId: '+' } },
+          { from: { instId: 'l1', pinId: '-' }, to: { instId: 'b1', pinId: 'GND' } },
+          { from: { instId: 'b1', pinId: 'BADPIN' }, to: { instId: 'l1', pinId: 'anode' } },
+        ],
+      }, 'void setup() { pinMode(4, OUTPUT); }');
+
+      expect(bp.board).toBe('esp32_devkit_v1');
+      expect(bp.components.map(c => c.type)).toEqual(['esp32_devkit_v1', 'resistor', 'led']);
+      // Resistor should not overlap board at (100, 100)
+      expect(bp.components[1].x).toBeGreaterThanOrEqual(400);
+      expect(bp.wires.length).toBe(3);
+      expect(bp.wires[0].from.pinId).toBe('D4');
+      expect(bp.wires[0].to.pinId).toBe('p1');
+      expect(bp.wires[1].to.pinId).toBe('anode');
+      expect(bp.wires[2].from.pinId).toBe('cathode');
+      expect(bp.wires[2].to.pinId).toBe('GND1');
+      expect(bp.wires[2].color).toBe('#212121'); // ground color inferred
+      expect(bp.code).toContain('pinMode(4, OUTPUT)');
+    });
+
+    it('renders interactive Build Circuit cards from ardusim-circuit or json fences paired with companion cpp code', () => {
+      const { ai } = createEnv();
+      const reply = [
+        'Here is your complete parking sensor:',
+        '```ardusim-circuit',
+        JSON.stringify({
+          board: 'arduino_uno',
+          title: 'Ultrasonic Alarm',
+          components: [
+            { id: 'u1', type: 'hcsr04' },
+            { id: 'bz1', type: 'buzzer' },
+          ],
+          wires: [
+            { from: { instId: 'u1', pinId: 'vcc' }, to: { instId: 'board1', pinId: '5V' } },
+            { from: { instId: 'u1', pinId: 'trig' }, to: { instId: 'board1', pinId: '9' } },
+            { from: { instId: 'bz1', pinId: 'vcc' }, to: { instId: 'board1', pinId: '8' } },
+          ],
+        }),
+        '```',
+        '```cpp',
+        'void setup() { pinMode(8, OUTPUT); }',
+        '```',
+      ].join('\n');
+
+      const rendered = ai.renderMarkdown(reply);
+      expect(rendered).toContain('ai-circuit-card');
+      expect(rendered).toContain('Ultrasonic Alarm');
+      expect(rendered).toContain('arduino_uno');
+      expect(rendered).toContain('ai-btn-build-all');
+      expect(rendered).toContain('ai-btn-build-circuit');
+      expect(rendered).toContain('3 components');
+      expect(rendered).toContain('Ready-to-run sketch');
+    });
+
+    it('applies normalized board, components, wires, and code cleanly to canvas and editor', () => {
+      const { ai, deserializeSpy, setCodeSpy, setBoardSpy, showToastSpy, markDirtySpy, closeModalSpy } = createEnv();
+      const applied = ai.applyCircuitBlueprint({
+        board: 'esp32_devkit_v1',
+        title: 'Smart Blink',
+        components: [
+          { id: 'board1', type: 'esp32_devkit_v1', x: 140, y: 140 },
+          { id: 'r1', type: 'resistor', x: 420, y: 140 },
+          { id: 'led1', type: 'led', x: 540, y: 140 },
+        ],
+        wires: [
+          { from: { instId: 'board1', pinId: 'D2' }, to: { instId: 'r1', pinId: 'p1' } },
+          { from: { instId: 'r1', pinId: 'p2' }, to: { instId: 'led1', pinId: 'anode' } },
+          { from: { instId: 'led1', pinId: 'cathode' }, to: { instId: 'board1', pinId: 'GND1' } },
+        ],
+        code: 'void setup() { pinMode(2, OUTPUT); }\nvoid loop() {}',
+      }, { applyCode: true });
+
+      expect(applied).toBe(true);
+      expect(setBoardSpy).toHaveBeenCalledWith('esp32_devkit_v1');
+      expect(deserializeSpy).toHaveBeenCalledTimes(1);
+      const passed = deserializeSpy.mock.calls[0][0];
+      expect(passed.components).toHaveLength(3);
+      expect(passed.wires).toHaveLength(3);
+      expect(setCodeSpy).toHaveBeenCalledWith('void setup() { pinMode(2, OUTPUT); }\nvoid loop() {}');
+      expect(markDirtySpy).toHaveBeenCalled();
+      expect(showToastSpy).toHaveBeenCalled();
+      expect(closeModalSpy).toHaveBeenCalled();
     });
   });
 });

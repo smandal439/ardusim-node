@@ -1,0 +1,112 @@
+{
+  "id": "subcircuit_npn_driver_and_divider",
+  "name": "Black-Box NPN Load Driver & 3.3V Level Divider",
+  "icon": "📦",
+  "desc": "Demonstrates an encapsulated 2N2222 NPN low-side driver module (with flyback diode and green active LED dot) switching a 12V bulb, alongside a 5V->3.3V resistive level divider monitored on A0.",
+  "tags": [
+    "subcircuit",
+    "black-box",
+    "module",
+    "npn",
+    "driver",
+    "divider",
+    "arduino"
+  ],
+  "circuit": {
+    "subcircuits": [
+      {
+        "id": "subckt_npn_driver",
+        "name": "NPN Load Driver",
+        "color": "#b45309",
+        "builtIn": true,
+        "desc": "Low-side 2N2222 NPN switch with 1kΩ base resistor, 1N4007 flyback diode, and live green input LED",
+        "search": "npn transistor driver relay motor switch flyback diode 2n2222",
+        "ports": [
+          { "id": "IN", "label": "IN", "type": "signal", "targetInstId": "r_base", "targetPinId": "p1", "side": "left" },
+          { "id": "GND", "label": "GND", "type": "gnd", "targetInstId": "q1", "targetPinId": "emitter", "side": "left" },
+          { "id": "VCC", "label": "VCC", "type": "power", "targetInstId": "d_fly", "targetPinId": "cathode", "side": "right" },
+          { "id": "LOAD-", "label": "LOAD-", "type": "signal", "targetInstId": "q1", "targetPinId": "collector", "side": "right" }
+        ],
+        "components": [
+          { "id": "r_base", "type": "resistor", "x": 0, "y": 40, "rotation": 0, "props": { "value": 1, "unit": "kΩ" } },
+          { "id": "r_led", "type": "resistor", "x": 0, "y": 120, "rotation": 0, "props": { "value": 220, "unit": "Ω" } },
+          { "id": "led_ind", "type": "led_green", "x": 90, "y": 110, "rotation": 0, "props": { "color": "#33ff66", "colorName": "Green" } },
+          { "id": "q1", "type": "npn_transistor", "x": 90, "y": 20, "rotation": 0, "props": { "model": "2N2222", "beta": 160, "vbe_on": 0.65, "vce_sat": 0.20, "early_voltage": 100 } },
+          { "id": "d_fly", "type": "diode_1n4007", "x": 180, "y": 30, "rotation": 0, "props": {} }
+        ],
+        "wires": [
+          { "id": "w1", "from": { "instId": "r_base", "pinId": "p2" }, "to": { "instId": "q1", "pinId": "base" } },
+          { "id": "w2", "from": { "instId": "r_base", "pinId": "p1" }, "to": { "instId": "r_led", "pinId": "p1" } },
+          { "id": "w3", "from": { "instId": "r_led", "pinId": "p2" }, "to": { "instId": "led_ind", "pinId": "anode" } },
+          { "id": "w4", "from": { "instId": "led_ind", "pinId": "cathode" }, "to": { "instId": "q1", "pinId": "emitter" } },
+          { "id": "w5", "from": { "instId": "q1", "pinId": "collector" }, "to": { "instId": "d_fly", "pinId": "anode" } }
+        ]
+      },
+      {
+        "id": "subckt_level_shifter_5v_3v3",
+        "name": "5V->3.3V Divider",
+        "color": "#0f766e",
+        "builtIn": true,
+        "desc": "Passive 1kΩ/2kΩ voltage divider (Vout = 3.33V at 5V input) for safely interfacing 5V TX/MOSI/SCK signals to 3.3V logic",
+        "search": "level shifter 5v 3.3v divider logic voltage step down",
+        "ports": [
+          { "id": "VIN", "label": "VIN", "type": "power", "targetInstId": "r_top", "targetPinId": "p1", "side": "left" },
+          { "id": "GND", "label": "GND", "type": "gnd", "targetInstId": "r_bot", "targetPinId": "p2", "side": "left" },
+          { "id": "VOUT", "label": "VOUT", "type": "signal", "targetInstId": "r_top", "targetPinId": "p2", "side": "right" }
+        ],
+        "components": [
+          { "id": "r_top", "type": "resistor", "x": 0, "y": 0, "rotation": 0, "props": { "value": 1, "unit": "kΩ" } },
+          { "id": "r_bot", "type": "resistor", "x": 0, "y": 80, "rotation": 0, "props": { "value": 2, "unit": "kΩ" } }
+        ],
+        "wires": [
+          { "id": "w1", "from": { "instId": "r_top", "pinId": "p2" }, "to": { "instId": "r_bot", "pinId": "p1" } }
+        ]
+      }
+    ],
+    "components": [
+      {
+        "id": "uno1",
+        "type": "arduino_uno",
+        "x": 110,
+        "y": 140,
+        "rotation": 0,
+        "props": { "label": "UNO" }
+      },
+      {
+        "id": "drv_mod1",
+        "type": "subckt_npn_driver",
+        "x": 450,
+        "y": 90,
+        "rotation": 0,
+        "props": { "label": "NPN Load Driver" }
+      },
+      {
+        "id": "bulb1",
+        "type": "bulb_12v",
+        "x": 650,
+        "y": 90,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "lvl_mod1",
+        "type": "subckt_level_shifter_5v_3v3",
+        "x": 450,
+        "y": 260,
+        "rotation": 0,
+        "props": { "label": "5V->3.3V Divider" }
+      }
+    ],
+    "wires": [
+      { "id": "w_d6_drv", "from": { "instId": "uno1", "pinId": "D6" }, "to": { "instId": "drv_mod1", "pinId": "IN" }, "color": "#22c55e" },
+      { "id": "w_gnd_drv", "from": { "instId": "uno1", "pinId": "GND1" }, "to": { "instId": "drv_mod1", "pinId": "GND" }, "color": "#475569" },
+      { "id": "w_5v_drv", "from": { "instId": "uno1", "pinId": "5V" }, "to": { "instId": "drv_mod1", "pinId": "VCC" }, "color": "#ef4444" },
+      { "id": "w_5v_bulb", "from": { "instId": "uno1", "pinId": "5V" }, "to": { "instId": "bulb1", "pinId": "anode" }, "color": "#ef4444" },
+      { "id": "w_bulb_load", "from": { "instId": "bulb1", "pinId": "cathode" }, "to": { "instId": "drv_mod1", "pinId": "LOAD-" }, "color": "#f97316" },
+      { "id": "w_d7_lvl", "from": { "instId": "uno1", "pinId": "D7" }, "to": { "instId": "lvl_mod1", "pinId": "VIN" }, "color": "#38bdf8" },
+      { "id": "w_gnd_lvl", "from": { "instId": "uno1", "pinId": "GND2" }, "to": { "instId": "lvl_mod1", "pinId": "GND" }, "color": "#475569" },
+      { "id": "w_lvl_a0", "from": { "instId": "lvl_mod1", "pinId": "VOUT" }, "to": { "instId": "uno1", "pinId": "A0" }, "color": "#a78bfa" }
+    ]
+  },
+  "code": "/*\n * Black-Box Subcircuit Demo: NPN Load Driver & 5V->3.3V Level Divider\n * D6 drives the low-side NPN Load Driver module (with internal 2N2222 + flyback + green LED).\n * D7 feeds the 5V->3.3V Divider module; A0 measures the stepped-down 3.33V signal.\n */\n\nconst int DRIVER_PIN = 6;\nconst int LOGIC_OUT = 7;\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(DRIVER_PIN, OUTPUT);\n  pinMode(LOGIC_OUT, OUTPUT);\n  Serial.println(\"NPN Driver + 3.3V Divider Subcircuits Ready\");\n}\n\nvoid loop() {\n  digitalWrite(DRIVER_PIN, HIGH);\n  digitalWrite(LOGIC_OUT, HIGH);\n  delay(400);\n  float v33 = analogRead(A0) * (5.0 / 1023.0);\n  Serial.print(\"Driver ON  | Level Divider VOUT = \");\n  Serial.print(v33, 2);\n  Serial.println(\" V\");\n\n  digitalWrite(DRIVER_PIN, LOW);\n  digitalWrite(LOGIC_OUT, LOW);\n  delay(400);\n  float v0 = analogRead(A0) * (5.0 / 1023.0);\n  Serial.print(\"Driver OFF | Level Divider VOUT = \");\n  Serial.print(v0, 2);\n  Serial.println(\" V\");\n}\n"
+}

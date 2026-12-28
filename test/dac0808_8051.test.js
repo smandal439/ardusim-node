@@ -243,8 +243,8 @@ describe('End-to-end Intel 8051 + DAC0808 integration', () => {
     global.window.CircuitCanvas = null;
   });
 
-  function wire8051ToDac(asmOrC) {
-    const ex = JSON.parse(readSrc('Examples/8051_dac0808_waveform.json'));
+  function wire8051ToDac(asmOrC, examplePath = 'Examples/8051_dac0808_waveform.json') {
+    const ex = JSON.parse(readSrc(examplePath));
     const comps = ex.circuit.components.map(c => ({ ...c, props: { ...(c.props || {}) }, runtimeState: {} }));
     const wires = ex.circuit.wires.map(w => ({ ...w }));
     const canvas = makeCanvas(comps, wires);
@@ -315,5 +315,141 @@ describe('End-to-end Intel 8051 + DAC0808 integration', () => {
     }
     expect(readSrc('js/simulator.js')).toContain("'8051_dac0808_waveform'");
     expect(readSrc('js/examples-data.js')).toContain('8051_dac0808_waveform');
+  });
+
+  it('captures sub-frame DAC0808 waveform without per-pin updateSimState or bit-skew glitches', () => {
+    const ex = JSON.parse(readSrc('Examples/8051_dac0808_waveform.json'));
+    const { canvas, sim, rt, dac, dso } = wire8051ToDac(ex.files['sketch.asm']);
+    expect(canvas._hasEdgeTriggeredICs()).toBe(false);
+
+    // Initial frame: solves power/VREFP/Rload and arms DSO _lastSampleTime
+    canvas.updateSimState(sim.pinStates);
+    COMPONENT_DEFS.dso_4ch.step(dso, sim);
+
+    // Run 300 _step8051 batches WITHOUT calling canvas.updateSimState() (matches App browser loop)
+    for (let batch = 0; batch < 300; batch++) {
+      rt._step8051();
+    }
+
+    // Sub-frame DAC history must have captured smooth monotonic 8-step increments (0x00, 0x08, ...)
+    expect(dac._dacHistory.length).toBeGreaterThan(32);
+    const stepV = 5.0 * (8 / 256);
+    for (let i = 1; i < Math.min(dac._dacHistory.length, 32); i++) {
+      const dv = dac._dacHistory[i].v - dac._dacHistory[i - 1].v;
+      expect(dv).toBeCloseTo(stepV, 3);
+    }
+
+    // Next DSO frame consumes sub-frame history cleanly
+    COMPONENT_DEFS.dso_4ch.step(dso, sim);
+    expect(dso._buffers.ch1.length).toBeGreaterThan(32);
+    expect(Math.min(...dso._buffers.ch1)).toBeCloseTo(0, 2);
+    expect(Math.max(...dso._buffers.ch1)).toBeGreaterThan(4.5);
+
+    // Adding an edge-triggered IC flips _hasEdgeTriggeredICs() to true
+    canvas.components.push({ id: 'u_sr', type: 'ic_74hc595', x: 0, y: 0, props: {}, runtimeState: {} });
+    expect(canvas._hasEdgeTriggeredICs()).toBe(true);
+  });
+
+  it('Examples/8051_dac0808_sine_wave.json has valid pins, registration, and produces a 0..5V sine wave on DSO', () => {
+    const ex = JSON.parse(readSrc('Examples/8051_dac0808_sine_wave.json'));
+    expect(ex.id).toBe('8051_dac0808_sine_wave');
+    const types = Object.fromEntries(ex.circuit.components.map(c => [c.id, c.type]));
+    for (const w of ex.circuit.wires) {
+      for (const end of [w.from, w.to]) {
+        const def = COMPONENT_DEFS[types[end.instId]];
+        expect(def).toBeTruthy();
+        expect(def.pins.some(p => p.id === end.pinId), `${types[end.instId]}.${end.pinId}`).toBe(true);
+      }
+    }
+    expect(readSrc('js/simulator.js')).toContain("'8051_dac0808_sine_wave'");
+    expect(readSrc('js/examples-data.js')).toContain('8051_dac0808_sine_wave');
+
+    const { canvas, sim, rt, dac, dso } = wire8051ToDac(ex.files['sketch.asm'], 'Examples/8051_dac0808_sine_wave.json');
+    canvas.updateSimState(sim.pinStates);
+    COMPONENT_DEFS.dso_4ch.step(dso, sim);
+
+    // Run enough batches to span multiple full sine cycles (~1.67 ms per cycle)
+    for (let batch = 0; batch < 400; batch++) {
+      rt._step8051();
+    }
+
+    expect(dac._dacHistory.length).toBeGreaterThan(64);
+    expect(Math.min(...dac._dacHistory.map(p => p.v))).toBeCloseTo(0, 2);
+    expect(Math.max(...dac._dacHistory.map(p => p.v))).toBeGreaterThan(4.95);
+    // First driven sine sample after initial reset state is mid-scale (128/256 * 5V = 2.50V)
+    expect(dac._dacHistory[1].v).toBeCloseTo(2.5, 2);
+
+    COMPONENT_DEFS.dso_4ch.step(dso, sim);
+    expect(dso._buffers.ch1.length).toBeGreaterThan(64);
+    expect(Math.min(...dso._buffers.ch1)).toBeCloseTo(0, 2);
+    expect(Math.max(...dso._buffers.ch1)).toBeGreaterThan(4.95);
+  });
+
+  it('Examples/8051_dac0808_square_wave.json has valid pins, registration, and produces a 0..5V square wave with crisp edges on DSO', () => {
+    const ex = JSON.parse(readSrc('Examples/8051_dac0808_square_wave.json'));
+    expect(ex.id).toBe('8051_dac0808_square_wave');
+    const types = Object.fromEntries(ex.circuit.components.map(c => [c.id, c.type]));
+    for (const w of ex.circuit.wires) {
+      for (const end of [w.from, w.to]) {
+        const def = COMPONENT_DEFS[types[end.instId]];
+        expect(def).toBeTruthy();
+        expect(def.pins.some(p => p.id === end.pinId), `${types[end.instId]}.${end.pinId}`).toBe(true);
+      }
+    }
+    expect(readSrc('js/simulator.js')).toContain("'8051_dac0808_square_wave'");
+    expect(readSrc('js/examples-data.js')).toContain('8051_dac0808_square_wave');
+
+    const { canvas, sim, rt, dac, dso } = wire8051ToDac(ex.files['sketch.asm'], 'Examples/8051_dac0808_square_wave.json');
+    canvas.updateSimState(sim.pinStates);
+    COMPONENT_DEFS.dso_4ch.step(dso, sim);
+
+    // Run enough batches for several ~1 kHz square wave periods (~1 ms each)
+    for (let batch = 0; batch < 500; batch++) {
+      rt._step8051();
+    }
+
+    // DAC history must alternate strictly between 0.00V (0x00) and ~4.98V (0xFF)
+    expect(dac._dacHistory.length).toBeGreaterThan(6);
+    const highV = 5 * (255 / 256);
+    for (const pt of dac._dacHistory) {
+      expect(pt.v === 0 || Math.abs(pt.v - highV) < 1e-4).toBe(true);
+    }
+
+    // DSO consumes transitions with Zero-Order Hold corners so consecutive flat levels precede vertical edges
+    COMPONENT_DEFS.dso_4ch.step(dso, sim);
+    expect(dso._buffers.ch1.length).toBeGreaterThan(10);
+    expect(Math.min(...dso._buffers.ch1)).toBeCloseTo(0, 3);
+    expect(Math.max(...dso._buffers.ch1)).toBeCloseTo(highV, 3);
+    // Verify at least one sharp vertical transition (dt == 1e-7) exists between 0V and ~4.98V
+    let sharpEdges = 0;
+    for (let i = 1; i < dso._buffers.t.length; i++) {
+      const dtEdge = dso._buffers.t[i] - dso._buffers.t[i - 1];
+      const dvEdge = Math.abs(dso._buffers.ch1[i] - dso._buffers.ch1[i - 1]);
+      if (dtEdge < 1e-6 && dvEdge > 4.5) sharpEdges++;
+    }
+    expect(sharpEdges).toBeGreaterThan(2);
+  });
+
+  it('square wave renders on DSO even when 8051 runs before canvas.updateSimState and with single-transition frames', () => {
+    const ex = JSON.parse(readSrc('Examples/8051_dac0808_square_wave.json'));
+    const { sim, rt, dac, dso } = wire8051ToDac(ex.files['sketch.asm'], 'Examples/8051_dac0808_square_wave.json');
+
+    // Step 8051 BEFORE any canvas.updateSimState() call (mirrors App.run synchronous start slice)
+    for (let batch = 0; batch < 100; batch++) {
+      rt._step8051();
+    }
+    expect(dac.runtimeState.powered).toBe(true);
+    const highV = 5 * (255 / 256);
+    expect(dac._dacHistory.some(p => Math.abs(p.v - highV) < 1e-4)).toBe(true);
+
+    // Arm DSO, then step frequently (~0.4 ms/frame) so frames often see 0 or 1 transition
+    COMPONENT_DEFS.dso_4ch.step(dso, sim);
+    for (let frame = 0; frame < 15; frame++) {
+      for (let b = 0; b < 20; b++) rt._step8051();
+      COMPONENT_DEFS.dso_4ch.step(dso, sim);
+    }
+
+    expect(Math.min(...dso._buffers.ch1)).toBeCloseTo(0, 3);
+    expect(Math.max(...dso._buffers.ch1)).toBeCloseTo(highV, 3);
   });
 });

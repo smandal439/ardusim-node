@@ -40,6 +40,9 @@
     if (!window._ethernetBus.servers) {
       window._ethernetBus.servers = {};
     }
+    if (!window._udpBus) {
+      window._udpBus = { sockets: [] };
+    }
   }
 
   /* ──────────────────────── IPAddress Class ──────────────────────── */
@@ -209,17 +212,217 @@
     ],
 
     runtime: function(self) {
-      // Find Ethernet hardware (W5500 module, Teensy 4.1 board, or STM32F746 board)
-      function _findEthernetDevice() {
+      var ethState = null;
+
+      function _hasCanvasWires() {
         var canvas = window.CircuitCanvas;
+        return !!(canvas && Array.isArray(canvas.components) && Array.isArray(canvas.wires));
+      }
+
+      function _getMyBoard(canvas) {
         if (!canvas || !Array.isArray(canvas.components)) return null;
+        if (typeof canvas.getAllBoardInsts === 'function') {
+          var boards = canvas.getAllBoardInsts();
+          return boards[self.boardIndex || 0] || null;
+        }
+        var boardTypes = {
+          arduino_uno: 1, arduino_nano: 1, esp32_devkit_v1: 1, esp32_s3: 1,
+          esp32_c3: 1, esp32_cam: 1, lpc2148: 1, stm32f746_disco: 1,
+          pico2w: 1, teensy41: 1, intel_8085: 1, intel_8051: 1, industrial_plc: 1
+        };
+        var list = [];
         for (var i = 0; i < canvas.components.length; i++) {
           var c = canvas.components[i];
-          if (c && (c.type === 'w5500_module' || c.type === 'teensy41' || c.type === 'stm32f746_disco')) {
-            return c;
+          if (c && boardTypes[c.type]) list.push(c);
+        }
+        return list[self.boardIndex || 0] || null;
+      }
+
+      function _getExpectedSpiPins(boardType) {
+        if (boardType === 'esp32_devkit_v1' || boardType === 'esp32_cam') {
+          return { mosi: 23, miso: 19, sck: 18 };
+        }
+        if (boardType === 'esp32_s3') {
+          return { mosi: 11, miso: 13, sck: 12 };
+        }
+        if (boardType === 'esp32_c3') {
+          return { mosi: 6, miso: 5, sck: 4 };
+        }
+        if (boardType === 'pico2w') {
+          return { mosi: 19, miso: 16, sck: 18 };
+        }
+        return { mosi: 11, miso: 12, sck: 13 };
+      }
+
+      function _pinIdToNum(canvas, pinId) {
+        if (canvas && typeof canvas._pinToNumber === 'function') {
+          return canvas._pinToNumber(pinId);
+        }
+        var s = String(pinId || '');
+        if (/^D\d+$/.test(s)) return parseInt(s.slice(1), 10);
+        if (/^\d+$/.test(s)) return parseInt(s, 10);
+        var aMap = { A0: 14, A1: 15, A2: 16, A3: 17, A4: 18, A5: 19 };
+        return (s in aMap) ? aMap[s] : null;
+      }
+
+      function _getConnectedBoardPins(canvas, startInstId, startPinId, targetBoardId) {
+        var found = [];
+        if (!canvas || !Array.isArray(canvas.wires)) return found;
+        var compById = {};
+        for (var i = 0; i < canvas.components.length; i++) {
+          var comp = canvas.components[i];
+          if (comp && comp.id) compById[comp.id] = comp;
+        }
+        var visited = {};
+        var queue = [{ instId: startInstId, pinId: startPinId }];
+        var defs = window.ArduinoComponents && window.ArduinoComponents.COMPONENT_DEFS;
+        var directContacts = (typeof canvas._getDirectContacts === 'function')
+          ? (canvas._directContacts || canvas._getDirectContacts())
+          : canvas._directContacts;
+
+        while (queue.length > 0) {
+          var cur = queue.shift();
+          var key = cur.instId + ':' + cur.pinId;
+          if (visited[key]) continue;
+          visited[key] = true;
+
+          if (cur.instId === targetBoardId) {
+            var pn = _pinIdToNum(canvas, cur.pinId);
+            if (pn !== null && pn !== undefined && found.indexOf(pn) === -1) {
+              found.push(pn);
+            }
+            continue;
+          }
+
+          var curInst = compById[cur.instId];
+          if (curInst && (curInst.type === 'breadboard' || curInst.type === 'breadboard_small') &&
+              typeof window._breadboardGetGroup === 'function' && defs && defs[curInst.type]) {
+            var grp = window._breadboardGetGroup(cur.pinId);
+            if (grp) {
+              var bbPins = defs[curInst.type].pins || [];
+              for (var p = 0; p < bbPins.length; p++) {
+                if (bbPins[p].id !== cur.pinId && window._breadboardGetGroup(bbPins[p].id) === grp) {
+                  queue.push({ instId: curInst.id, pinId: bbPins[p].id });
+                }
+              }
+            }
+          }
+
+          for (var wIdx = 0; wIdx < canvas.wires.length; wIdx++) {
+            var w = canvas.wires[wIdx];
+            if (!w || !w.from || !w.to) continue;
+            if (w.from.instId === cur.instId && w.from.pinId === cur.pinId) {
+              queue.push({ instId: w.to.instId, pinId: w.to.pinId });
+            } else if (w.to.instId === cur.instId && w.to.pinId === cur.pinId) {
+              queue.push({ instId: w.from.instId, pinId: w.from.pinId });
+            }
+          }
+
+          if (directContacts && typeof directContacts.get === 'function') {
+            var contacts = directContacts.get(key);
+            if (contacts) {
+              for (var ci = 0; ci < contacts.length; ci++) {
+                queue.push({ instId: contacts[ci].instId, pinId: contacts[ci].pinId });
+              }
+            }
+          }
+        }
+        return found;
+      }
+
+      function _hasPowerOrGroundWireFallback(canvas, instId, pinId, isPower) {
+        var re = isPower ? /^(5V\d*|3V3.*|3\.3V|VCC|VIN|IOREF|pos)$/i : /^(GND\d*|GND_D|AGND|gnd|neg)$/i;
+        for (var i = 0; i < canvas.wires.length; i++) {
+          var w = canvas.wires[i];
+          if (!w || !w.from || !w.to) continue;
+          if (w.from.instId === instId && w.from.pinId === pinId && re.test(w.to.pinId)) return true;
+          if (w.to.instId === instId && w.to.pinId === pinId && re.test(w.from.pinId)) return true;
+        }
+        return false;
+      }
+
+      function _isW5500WiredToBoard(canvas, w5500Inst, boardInst, csPin) {
+        if (!canvas || !w5500Inst || !boardInst) return false;
+
+        // 1. Power (VCC) and Ground (GND)
+        if (typeof canvas._tracePinNet === 'function') {
+          var vccNet = canvas._tracePinNet(w5500Inst.id, 'VCC');
+          var vccOk = !!(vccNet && Array.isArray(vccNet.sources) && vccNet.sources.some(function(s) {
+            return s.voltage >= 3.0;
+          }));
+          if (!vccOk) return false;
+
+          var gndNet = canvas._tracePinNet(w5500Inst.id, 'GND');
+          var gndOk = !!(gndNet && Array.isArray(gndNet.grounds) && gndNet.grounds.some(function(g) {
+            return g.type === 'gnd';
+          }));
+          if (!gndOk) return false;
+        } else {
+          if (!_hasPowerOrGroundWireFallback(canvas, w5500Inst.id, 'VCC', true)) return false;
+          if (!_hasPowerOrGroundWireFallback(canvas, w5500Inst.id, 'GND', false)) return false;
+        }
+
+        // 2. SPI signals (CS, SCK, MOSI, MISO) wired to this board
+        var expected = _getExpectedSpiPins(boardInst.type);
+        var expectedCs = (csPin !== undefined && csPin !== null) ? Number(csPin) : 10;
+
+        if (_getConnectedBoardPins(canvas, w5500Inst.id, 'CS', boardInst.id).indexOf(expectedCs) === -1) return false;
+        if (_getConnectedBoardPins(canvas, w5500Inst.id, 'SCK', boardInst.id).indexOf(expected.sck) === -1) return false;
+        if (_getConnectedBoardPins(canvas, w5500Inst.id, 'MOSI', boardInst.id).indexOf(expected.mosi) === -1) return false;
+        if (_getConnectedBoardPins(canvas, w5500Inst.id, 'MISO', boardInst.id).indexOf(expected.miso) === -1) return false;
+
+        return true;
+      }
+
+      // Find Ethernet hardware (W5500 module wired to this board, or onboard Teensy 4.1 / STM32F746)
+      function _findEthernetDevice(csPin) {
+        var canvas = window.CircuitCanvas;
+        if (!canvas || !Array.isArray(canvas.components)) return null;
+
+        var myBoard = _getMyBoard(canvas);
+        var boardType = (myBoard && myBoard.type) || (self && self.board) || null;
+
+        // Boards with onboard Ethernet MAC/PHY do not require external W5500 SPI wiring
+        if (boardType === 'teensy41' || boardType === 'stm32f746_disco') {
+          if (myBoard && (myBoard.type === 'teensy41' || myBoard.type === 'stm32f746_disco')) {
+            return myBoard;
+          }
+          for (var b = 0; b < canvas.components.length; b++) {
+            var bc = canvas.components[b];
+            if (bc && (bc.type === 'teensy41' || bc.type === 'stm32f746_disco')) {
+              return bc;
+            }
+          }
+        }
+
+        // When canvas wire topology is active, require a W5500 wired to this board
+        if (Array.isArray(canvas.wires)) {
+          if (!myBoard) return null;
+          var targetCs = (csPin !== undefined && csPin !== null) ? csPin : (ethState ? ethState.csPin : 10);
+          for (var i = 0; i < canvas.components.length; i++) {
+            var c = canvas.components[i];
+            if (c && c.type === 'w5500_module' && _isW5500WiredToBoard(canvas, c, myBoard, targetCs)) {
+              return c;
+            }
+          }
+          return null;
+        }
+
+        // Fallback for minimal mock canvases in isolated unit tests (no wires array)
+        for (var j = 0; j < canvas.components.length; j++) {
+          var mc = canvas.components[j];
+          if (mc && (mc.type === 'w5500_module' || mc.type === 'teensy41' || mc.type === 'stm32f746_disco')) {
+            return mc;
           }
         }
         return null;
+      }
+
+      function _isHardwareAvailable() {
+        if (_hasCanvasWires()) {
+          return !!_findEthernetDevice();
+        }
+        return true;
       }
 
       function _pulseEthActivity() {
@@ -249,14 +452,16 @@
 
       // Initialize simulator ethernet context
       var _initDev = _findEthernetDevice();
+      var _hasHwAtInit = _initDev || !_hasCanvasWires();
       var _defaultMac = (_initDev && _initDev.type === 'stm32f746_disco') ? [0x00, 0x80, 0xE1, 0x00, 0x00, 0x01] :
                         (_initDev && _initDev.type === 'teensy41') ? [0x04, 0xE9, 0xE5, 0x11, 0x22, 0x33] :
                         [0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED];
       var _defaultMacStr = (_initDev && _initDev.props && _initDev.props.mac) || _formatMac(_defaultMac);
-      var _defaultIpStr = (_initDev && _initDev.props && _initDev.props.ipAddress) ||
-                          ((_initDev && _initDev.type === 'stm32f746_disco') ? '192.168.1.178' : '192.168.1.177');
+      var _defaultIpStr = !_hasHwAtInit ? '0.0.0.0' :
+                          ((_initDev && _initDev.props && _initDev.props.ipAddress) ||
+                          ((_initDev && _initDev.type === 'stm32f746_disco') ? '192.168.1.178' : '192.168.1.177'));
 
-      var ethState = self._ethernet = self._ethernet || {
+      ethState = self._ethernet = self._ethernet || {
         csPin: 10,
         mac: _defaultMac,
         macStr: _defaultMacStr,
@@ -265,7 +470,7 @@
         gateway: new IPAddress(192, 168, 1, 1),
         subnet: new IPAddress(255, 255, 255, 0),
         initialized: false,
-        hardwareType: 3, // EthernetW5500
+        hardwareType: _hasHwAtInit ? 3 : 0, // EthernetW5500 : EthernetNoHardware
         server: null,
         pendingClients: [],
         activeSockets: {},
@@ -273,7 +478,7 @@
 
       // Handler for Web Browser navigation (e.g. clicking /led/on in ArduSim Web Browser)
       ethState._handleWebNavigate = function(urlPath) {
-        if (!ethState.server || !ethState.initialized) return;
+        if (!ethState.server || !ethState.initialized || !_isHardwareAvailable()) return;
         var reqPath = urlPath || '/';
         var client = new EthernetClient();
         client._isServerClient = true;
@@ -319,6 +524,10 @@
       }
 
       EthernetClient.prototype.connect = function(host, port) {
+        if (!_isHardwareAvailable() || !ethState.initialized) {
+          self._serialLog('[EthernetClient] Connect failed: Ethernet hardware not found or not initialized\n', 'system');
+          return 0;
+        }
         var mod = _findEthernetDevice();
         if (mod && mod.props && (mod.props.cableConnected === false || mod.props.cableConnected === 0)) {
           self._serialLog('[EthernetClient] Connect failed: Cable disconnected (Link OFF)\n', 'system');
@@ -343,6 +552,7 @@
         var targetEntry = (bus && bus.servers) ? (bus.servers[srvKey1] || bus.servers[srvKey2] || bus.servers[String(targetPort)]) : null;
         if (targetEntry && typeof targetEntry.onConnect === 'function') {
           self._serialLog('[EthernetClient] Connected to bus server at ' + hostStr + ':' + targetPort + '\n', 'system');
+          this._serverEntry = targetEntry;
           targetEntry.onConnect(this);
           _pulseEthActivity();
           if (typeof window !== 'undefined' && window.NetworkPacketBus) {
@@ -487,13 +697,27 @@
         return this._remotePort;
       };
 
-      // Internal: when outgoing client sends HTTP GET, provide a mock HTTP response
+      // Internal: when outgoing client sends HTTP GET, provide a simulated or server-routed HTTP response
       EthernetClient.prototype._checkOutgoingHttpRequest = function(chunk) {
         if (this._isServerClient) return;
         if (/GET\s+|POST\s+|HEAD\s+/i.test(this._outBuffer) &&
             (/\r?\n\r?\n/.test(this._outBuffer) || this._outBuffer.length > 256)) {
           if (!this._simulatedResponseSent) {
             this._simulatedResponseSent = true;
+            if (this._serverEntry && this._serverEntry.isNetworkServer && typeof this._serverEntry.handleHttp === 'function') {
+              var firstLine = (this._outBuffer.split(/\r?\n/)[0] || 'GET / HTTP/1.1');
+              var parts = firstLine.split(/\s+/);
+              var sResp = this._serverEntry.handleHttp(parts[0] || 'GET', parts[1] || '/', '', ethState.ip ? ethState.ip.toString() : 'W5500');
+              this._inBuffer =
+                'HTTP/1.1 ' + (sResp.code || 200) + ' OK\r\n' +
+                'Content-Type: ' + (sResp.type || 'text/html') + '\r\n' +
+                'Server: ArduSim-Server\r\n' +
+                'Connection: close\r\n\r\n' +
+                (sResp.content || '');
+              this._inPos = 0;
+              _pulseEthActivity();
+              return;
+            }
             this._inBuffer =
               'HTTP/1.1 200 OK\r\n' +
               'Content-Type: text/plain\r\n' +
@@ -521,6 +745,10 @@
       }
 
       EthernetServer.prototype.begin = function() {
+        if (!_isHardwareAvailable() || !ethState.initialized) {
+          self._serialLog('[EthernetServer] Cannot start server: Ethernet hardware not connected or not initialized\n', 'system');
+          return;
+        }
         ethState.server = this;
         self._serialLog('[EthernetServer] Listening on port ' + this.port + '\n', 'system');
         _pulseEthActivity();
@@ -580,6 +808,9 @@
       };
 
       EthernetServer.prototype.available = function() {
+        if (!_isHardwareAvailable() || !ethState.initialized) {
+          return null;
+        }
         if (ethState.pendingClients.length > 0) {
           var client = ethState.pendingClients.shift();
           _pulseEthActivity();
@@ -621,8 +852,25 @@
       }
 
       EthernetUDP.prototype.begin = function(port) {
-        this._port = port || 8888;
+        if (!_isHardwareAvailable()) {
+          self._serialLog('[EthernetUDP] Begin failed: Ethernet hardware not connected\n', 'system');
+          return 0;
+        }
+        this._port = Number(port) || 8888;
         this._listening = true;
+        var udpBus = (typeof window !== 'undefined') ? (window._udpBus = window._udpBus || { sockets: [] }) : null;
+        if (udpBus && Array.isArray(udpBus.sockets)) {
+          var exists = udpBus.sockets.some(function(s) { return s.sock === this; }.bind(this));
+          if (!exists) {
+            udpBus.sockets.push({
+              sock: this,
+              sim: self,
+              port: this._port,
+              getIp: function() { return ethState.ip ? ethState.ip.toString() : '0.0.0.0'; },
+              deliver: function(pkt) { this._rxPackets.push(pkt); }.bind(this),
+            });
+          }
+        }
         self._serialLog('[EthernetUDP] Listening on local port ' + this._port + '\n', 'system');
         _pulseEthActivity();
         return 1;
@@ -630,6 +878,11 @@
 
       EthernetUDP.prototype.stop = function() {
         this._listening = false;
+        var udpBus = (typeof window !== 'undefined') ? window._udpBus : null;
+        if (udpBus && Array.isArray(udpBus.sockets)) {
+          var me = this;
+          udpBus.sockets = udpBus.sockets.filter(function(s) { return s.sock !== me; });
+        }
         self._serialLog('[EthernetUDP] Stopped\n', 'system');
         _pulseEthActivity();
       };
@@ -667,8 +920,44 @@
       EthernetUDP.prototype.endPacket = function() {
         if (!this._listening) return 0;
         _pulseEthActivity();
-        self._serialLog('[EthernetUDP] Sent ' + this._txBuffer.length + ' bytes to ' +
-                        this._txIP.toString() + ':' + this._txPort + '\n', 'system');
+        var payload = this._txBuffer.slice();
+        var targetIp = this._txIP.toString();
+        var srcIp = ethState.ip ? ethState.ip.toString() : '0.0.0.0';
+        var isBroadcast = targetIp === '255.255.255.255' || targetIp.endsWith('.255') || targetIp === '0.0.0.0';
+        var udpBus = (typeof window !== 'undefined') ? window._udpBus : null;
+        var delivered = 0;
+        if (udpBus && Array.isArray(udpBus.sockets)) {
+          for (var i = 0; i < udpBus.sockets.length; i++) {
+            var entry = udpBus.sockets[i];
+            if (!entry || entry.sock === this) continue;
+            if (Number(entry.port) !== Number(this._txPort)) continue;
+            var peerIp = entry.getIp ? entry.getIp() : '';
+            if (isBroadcast || !peerIp || peerIp === '0.0.0.0' || peerIp === targetIp) {
+              entry.deliver({
+                remoteIP: new IPAddress(srcIp),
+                remotePort: this._port,
+                data: payload.slice(),
+              });
+              delivered++;
+            }
+          }
+        }
+        if (typeof window !== 'undefined' && window.NetworkPacketBus && typeof window.NetworkPacketBus.logPacket === 'function') {
+          window.NetworkPacketBus.logPacket({
+            protocol: 'ethernet',
+            from: srcIp + ':' + this._port,
+            to: targetIp + ':' + this._txPort,
+            fromBoard: self.boardIndex || 0,
+            toBoard: isBroadcast ? 'all' : 0,
+            len: payload.length,
+            payload: payload.map(function(b) { return (b >= 32 && b <= 126) ? String.fromCharCode(b) : '.'; }).join(''),
+            rawBytes: payload,
+            status: 'OK',
+            meta: { method: 'UDP', port: this._txPort, delivered: delivered }
+          });
+        }
+        self._serialLog('[EthernetUDP] Sent ' + payload.length + ' bytes to ' +
+                        targetIp + ':' + this._txPort + '\n', 'system');
         this._txBuffer = [];
         return 1;
       };
@@ -734,6 +1023,16 @@
           ethState.macStr = _formatMac(mac);
           if (Array.isArray(mac)) ethState.mac = mac.slice(0, 6);
 
+          if (_hasCanvasWires() && !mod) {
+            ethState.initialized = false;
+            ethState.hardwareType = 0; // EthernetNoHardware
+            ethState.ip = new IPAddress(0, 0, 0, 0);
+            self._serialLog('[Ethernet] Begin failed: W5500 module not found or not properly wired (check VCC, GND, CS, SCK, MOSI, MISO)\n', 'system');
+            return 0;
+          }
+
+          ethState.hardwareType = 3; // EthernetW5500
+
           // Check physical cable link status
           if (mod && mod.props && (mod.props.cableConnected === false || mod.props.cableConnected === 0)) {
             ethState.initialized = false;
@@ -748,8 +1047,22 @@
             ethState.gateway = gateway ? (gateway instanceof IPAddress ? gateway : new IPAddress(gateway)) : new IPAddress(ethState.ip[0], ethState.ip[1], ethState.ip[2], 1);
             ethState.subnet = subnet ? (subnet instanceof IPAddress ? subnet : new IPAddress(subnet)) : new IPAddress(255, 255, 255, 0);
           } else {
-            // DHCP Configuration: use canvas module properties if present, otherwise default
-            if (mod && mod.props && mod.props.ipAddress) {
+            // DHCP Configuration: check NetworkTopology Router first if present and no explicit custom static IP on module
+            var dhcpLease = null;
+            if (typeof window !== 'undefined' && window.NetworkTopology && typeof window.NetworkTopology.requestDhcpLease === 'function') {
+              var hasCustomIp = mod && mod.props && mod.props.ipAddress && mod.props.ipAddress !== '192.168.1.177';
+              if (!hasCustomIp) {
+                var leaseTarget = mod || { id: 'w5500_virtual_' + (self.boardIndex || 0), type: 'w5500_module', props: { mac: ethState.macStr, label: 'W5500' } };
+                var resLease = window.NetworkTopology.requestDhcpLease(leaseTarget);
+                if (resLease && resLease.ok) dhcpLease = resLease;
+              }
+            }
+            if (dhcpLease) {
+              ethState.ip = new IPAddress(dhcpLease.ip);
+              ethState.gateway = new IPAddress(dhcpLease.gateway);
+              ethState.subnet = new IPAddress(dhcpLease.subnet);
+              ethState.dns = new IPAddress(dhcpLease.dns);
+            } else if (mod && mod.props && mod.props.ipAddress) {
               ethState.ip = new IPAddress(mod.props.ipAddress);
               ethState.gateway = new IPAddress(mod.props.gateway || '192.168.1.1');
               ethState.subnet = new IPAddress(mod.props.subnet || '255.255.255.0');
@@ -820,11 +1133,15 @@
         hardwareStatus: function() {
           var mod = _findEthernetDevice();
           if (mod) return 3; // EthernetW5500 / Hardware Present
+          if (_hasCanvasWires()) return 0; // EthernetNoHardware
           return ethState.initialized ? 3 : 0; // EthernetNoHardware
         },
 
         linkStatus: function() {
           var mod = _findEthernetDevice();
+          if (_hasCanvasWires() && !mod) {
+            return 0; // Unknown (no hardware connected)
+          }
           if (mod && mod.props && (mod.props.cableConnected === false || mod.props.cableConnected === 0)) {
             return 2; // LinkOFF
           }

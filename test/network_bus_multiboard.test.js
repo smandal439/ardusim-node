@@ -390,4 +390,17 @@ describe('Multi-Board Network & Serial Packet Bus', () => {
       expect(pkts[0].meta.uuid).toBe('2A37');
     });
   });
+
+  describe('Mesh Topology Overlay Default State', () => {
+    it('renders btn-toggle-mesh-topology inactive by default in index.html and CircuitCanvas', () => {
+      const html = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf-8');
+      const btnMatch = html.match(/<button[^>]*id="btn-toggle-mesh-topology"[^>]*>/);
+      expect(btnMatch).not.toBeNull();
+      expect(btnMatch[0]).not.toMatch(/\bactive\b/);
+      expect(btnMatch[0]).toContain('aria-pressed="false"');
+
+      const canvasSrc = fs.readFileSync(path.resolve(__dirname, '../js/canvas.js'), 'utf-8');
+      expect(canvasSrc).toContain('this.showNetworkTopology = false;');
+    });
+  });
 });

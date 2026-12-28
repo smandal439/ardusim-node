@@ -1,0 +1,117 @@
+{
+  "id": "tds_water_quality_sensor",
+  "name": "TDS / Water Quality Monitor",
+  "icon": "💧",
+  "desc": "Measure Total Dissolved Solids (ppm) and Electrical Conductivity with temperature compensation using a TDS water quality probe and LED alert.",
+  "tags": [
+    "sensor",
+    "tds",
+    "water",
+    "analog",
+    "arduino"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 140,
+        "y": 140,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "s1",
+        "type": "tds_sensor",
+        "x": 430,
+        "y": 150,
+        "rotation": 0,
+        "props": {
+          "tds": 280,
+          "waterTemp": 25
+        }
+      },
+      {
+        "id": "led1",
+        "type": "led",
+        "x": 455,
+        "y": 40,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        }
+      },
+      {
+        "id": "r1",
+        "type": "resistor",
+        "x": 515,
+        "y": 55,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": { "instId": "b1", "pinId": "5V" },
+        "to": { "instId": "s1", "pinId": "vcc" },
+        "color": "#ef4444",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w2",
+        "from": { "instId": "b1", "pinId": "GND1" },
+        "to": { "instId": "s1", "pinId": "gnd" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w3",
+        "from": { "instId": "s1", "pinId": "aout" },
+        "to": { "instId": "b1", "pinId": "A0" },
+        "color": "#06b6d4",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w4",
+        "from": { "instId": "b1", "pinId": "D8" },
+        "to": { "instId": "led1", "pinId": "anode" },
+        "color": "#f59e0b",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w5",
+        "from": { "instId": "led1", "pinId": "cathode" },
+        "to": { "instId": "r1", "pinId": "p1" },
+        "color": "#94a3b8",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w6",
+        "from": { "instId": "r1", "pinId": "p2" },
+        "to": { "instId": "b1", "pinId": "GND2" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ]
+  },
+  "code": "/*\n * TDS / Water Quality Sensor Example\n *\n * Wiring:\n *   TDS VCC  -> Arduino 5V\n *   TDS GND  -> Arduino GND\n *   TDS AOUT -> Arduino A0\n *   Alert LED + 220Ω Resistor -> D8 -> GND\n */\n\nconst int TDS_PIN = A0;\nconst int ALERT_LED = 8;\nconst float WATER_TEMP = 25.0;\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(ALERT_LED, OUTPUT);\n  Serial.println(\"TDS Water Quality Monitor Ready\");\n}\n\nvoid loop() {\n  int raw = analogRead(TDS_PIN);\n  float voltage = raw * (5.0 / 1023.0);\n  float compCoeff = 1.0 + 0.02 * (WATER_TEMP - 25.0);\n  float compVoltage = voltage / compCoeff;\n  float tdsValue = (133.42 * compVoltage * compVoltage * compVoltage\n                  - 255.86 * compVoltage * compVoltage\n                  + 857.39 * compVoltage) * 0.5;\n  if (tdsValue < 0) tdsValue = 0;\n\n  Serial.print(\"Voltage: \");\n  Serial.print(voltage, 2);\n  Serial.print(\" V | TDS: \");\n  Serial.print(tdsValue, 0);\n  Serial.print(\" ppm | Quality: \");\n\n  if (tdsValue <= 300) {\n    Serial.println(\"EXCELLENT (Pure)\");\n    digitalWrite(ALERT_LED, LOW);\n  } else if (tdsValue <= 600) {\n    Serial.println(\"FAIR (Tap Water)\");\n    digitalWrite(ALERT_LED, LOW);\n  } else {\n    Serial.println(\"POOR (High Dissolved Solids!)\");\n    digitalWrite(ALERT_LED, HIGH);\n  }\n  delay(500);\n}\n"
+}

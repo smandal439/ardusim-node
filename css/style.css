@@ -859,6 +859,10 @@ body.view-serial #resizer-bottom { display: none; }
   overflow: hidden;
   min-height: 0;
 }
+.editor-container[hidden],
+.editor-tabs[hidden] {
+  display: none !important;
+}
 .editor-main {
   display: flex;
   flex-direction: column;
@@ -890,6 +894,7 @@ body.view-serial #resizer-bottom { display: none; }
   background: var(--bg-root);
   border-color: var(--border);
 }
+.editor-mode-tab[hidden] { display: none; }
 .plc-editor {
   display: flex;
   flex: 1;
@@ -1013,6 +1018,155 @@ body.view-serial #resizer-bottom { display: none; }
 .plc-coil select { padding: 3px; }
 .plc-code-details { margin: 0 12px 12px; border: 1px solid var(--border); border-radius: 5px; }
 .plc-code-details summary { padding: 8px 10px; color: var(--text-secondary); cursor: pointer; font-size: 11px; }
+.plc-toolbar-sep { color: var(--border); margin: 0 2px; }
+.plc-polarity-label { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 11px; }
+.plc-polarity-label select { padding: 2px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-dark); color: var(--text-primary); font-size: 11px; }
+.plc-toolbar button.active { border-color: var(--accent); color: var(--accent); }
+.plc-tags-panel {
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-surface);
+}
+.plc-tags-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+.plc-tag-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 10px var(--font-mono);
+  color: var(--text-muted);
+}
+.plc-tag-item span { min-width: 42px; color: var(--accent); }
+.plc-tag-item input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-dark);
+  color: var(--text-primary);
+  font: 10px var(--font-mono);
+}
+.plc-rung {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 14px 10px 18px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-surface);
+}
+.plc-rung-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.plc-rung-comment {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 11px var(--font-sans, sans-serif);
+}
+.plc-rung-comment:focus { border-color: var(--border); background: var(--bg-dark); outline: none; }
+.plc-rung-actions { display: flex; align-items: center; gap: 4px; }
+.plc-mini-btn {
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-dark);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 10px;
+}
+.plc-mini-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.plc-mini-btn:disabled { opacity: 0.4; cursor: default; }
+.plc-el-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  width: 100%;
+  margin-bottom: 2px;
+}
+.plc-move {
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 9px;
+}
+.plc-move:hover { color: var(--accent); }
+.plc-remove { position: static; margin-left: auto; }
+.plc-branch { min-width: 180px; padding: 6px 8px; }
+.plc-branch-paths { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.plc-branch-path {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-left: 2px solid var(--accent);
+  border-right: 2px solid var(--accent);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.plc-branch-items { display: flex; align-items: center; gap: 0; }
+.plc-branch-path-actions { display: flex; flex-direction: column; gap: 3px; }
+.plc-pair-inputs { display: flex; gap: 4px; }
+.plc-pair-inputs input { width: 52px; }
+.plc-ao-src { width: 68px; padding: 2px 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg-dark); color: var(--text-primary); font: 10px var(--font-mono); }
+.plc-element.is-energized,
+.plc-branch-path.is-energized { border-color: #2ecc71; box-shadow: 0 0 0 1px rgba(46, 204, 113, 0.35); }
+.plc-element.is-energized .plc-contact-symbol,
+.plc-element.is-energized strong,
+.plc-coil.is-energized > span { color: #2ecc71; }
+.plc-rung.is-energized .plc-series-wire { background: #2ecc71; }
+.plc-watch-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-surface);
+}
+.plc-watch-group strong { display: block; margin-bottom: 4px; color: var(--text-muted); font-size: 10px; }
+.plc-watch-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.plc-watch-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-dark);
+  font: 10px var(--font-mono);
+}
+.plc-watch-cell.is-on { border-color: #2ecc71; }
+.plc-watch-name { color: var(--text-secondary); }
+.plc-watch-val { color: var(--accent); font-weight: bold; }
+.plc-watch-cell.is-on .plc-watch-val { color: #2ecc71; }
+.plc-force-btn {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font: 9px var(--font-mono);
+}
+.plc-force-btn.is-forced { border-color: #f39c12; color: #f39c12; }
 .plc-generated-code {
   max-height: 260px;
   margin: 0;
@@ -1022,6 +1176,612 @@ body.view-serial #resizer-bottom { display: none; }
   color: var(--text-secondary);
   font: 10px/1.5 var(--font-mono);
   white-space: pre;
+}
+.plc-st-textarea {
+  flex: 1;
+  min-height: 220px;
+  margin: 8px 12px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-dark);
+  color: var(--text-primary);
+  font: 12px/1.55 var(--font-mono);
+  resize: vertical;
+}
+.plc-st-status {
+  margin: 0 12px 8px;
+  font: 11px var(--font-mono);
+  color: #2ecc71;
+}
+.plc-st-status.is-error { color: var(--stop-color); }
+
+/* ═══════════════ PLC HMI BUILDER & RUNTIME ═══════════════ */
+#pane-plc-hmi.active {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.plc-hmi-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-dark, #0d1117);
+  color: var(--text-primary, #e6edf3);
+}
+.plc-hmi-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface, #161b22);
+  flex-shrink: 0;
+}
+.plc-hmi-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.plc-hmi-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6e7681;
+  flex-shrink: 0;
+}
+.plc-hmi-status-dot.is-running {
+  background: #2ecc71;
+  box-shadow: 0 0 8px rgba(46, 204, 113, 0.8);
+}
+.plc-hmi-title-text {
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plc-hmi-scan-info {
+  font: 10px var(--font-mono);
+  color: var(--text-muted);
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-dark);
+}
+.plc-hmi-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.plc-hmi-mode-switch {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.plc-hmi-mode-btn {
+  padding: 3px 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.plc-hmi-mode-btn.active {
+  background: var(--accent, #2f81f7);
+  color: #fff;
+}
+.plc-hmi-btn,
+.plc-hmi-add-btn {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-dark);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+.plc-hmi-btn:hover,
+.plc-hmi-add-btn:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+.plc-hmi-btn.is-danger:hover {
+  border-color: #e74c3c;
+  color: #e74c3c;
+}
+.plc-hmi-editbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+  flex-shrink: 0;
+}
+.plc-hmi-editbar[hidden] { display: none; }
+.plc-hmi-palette,
+.plc-hmi-screen-opts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.plc-hmi-bar-label {
+  color: var(--text-muted);
+  font-size: 10px;
+  margin-right: 2px;
+}
+.plc-hmi-screen-opts label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+.plc-hmi-screen-opts input,
+.plc-hmi-screen-opts select {
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-dark);
+  color: var(--text-primary);
+  font-size: 11px;
+}
+.plc-hmi-workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.plc-hmi-canvas-wrap {
+  flex: 1;
+  overflow: auto;
+  padding: 10px;
+  min-width: 0;
+}
+.plc-hmi-grid {
+  display: grid;
+  grid-auto-rows: 50px;
+  gap: 6px;
+  min-height: 100%;
+  align-content: start;
+}
+.plc-hmi-grid.is-editing {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+  background-size: 20px 20px;
+  padding: 4px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+}
+.plc-hmi-empty {
+  grid-column: 1 / -1;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.plc-hmi-widget {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-surface, #161b22);
+  overflow: hidden;
+  user-select: none;
+}
+.plc-hmi-grid.is-editing .plc-hmi-widget {
+  cursor: move;
+}
+.plc-hmi-widget.is-selected {
+  border-color: var(--accent, #2f81f7);
+  box-shadow: 0 0 0 1px var(--accent, #2f81f7);
+}
+.plc-hmi-widget.plc-hmi-type-label {
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.02);
+  border-style: dashed;
+}
+.plc-hmi-label-text {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.plc-hmi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.plc-hmi-head > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plc-hmi-tag {
+  font: 9px var(--font-mono);
+  color: var(--text-muted);
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.05);
+  flex-shrink: 0;
+}
+.plc-hmi-edit-controls {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  z-index: 3;
+}
+.plc-hmi-mini-del {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.45);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.plc-hmi-mini-del:hover { color: #e74c3c; }
+.plc-hmi-resize {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  font-size: 10px;
+  color: var(--text-muted);
+  cursor: nwse-resize;
+  z-index: 3;
+}
+.plc-hmi-pushbtn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  margin-top: 4px;
+  border: 1px solid color-mix(in srgb, var(--hmi-accent, #2ecc71) 45%, #30363d);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--hmi-accent, #2ecc71) 14%, #0d1117);
+  color: var(--text-primary);
+  font-weight: 700;
+  font-size: 11px;
+  cursor: pointer;
+  transition: transform 0.06s ease, box-shadow 0.12s ease;
+}
+.plc-hmi-pushbtn small {
+  font: 8px var(--font-mono);
+  opacity: 0.7;
+}
+.plc-hmi-pushbtn.is-pressed,
+.plc-hmi-widget.is-active .plc-hmi-pushbtn {
+  background: var(--hmi-accent, #2ecc71);
+  color: #0b0f14;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--hmi-accent, #2ecc71) 60%, transparent);
+}
+.plc-hmi-pushbtn.is-pressed { transform: scale(0.97); }
+.plc-hmi-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+  margin-top: 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-dark);
+  color: var(--text-primary);
+  font: 11px var(--font-mono);
+  cursor: pointer;
+}
+.plc-hmi-switch-track {
+  width: 34px;
+  height: 18px;
+  padding: 2px;
+  border-radius: 9px;
+  background: #30363d;
+  display: inline-flex;
+  align-items: center;
+  transition: background 0.15s ease;
+}
+.plc-hmi-switch-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #e6edf3;
+  transition: transform 0.15s ease;
+}
+.plc-hmi-widget.is-active .plc-hmi-switch-track {
+  background: var(--hmi-accent, #2ecc71);
+}
+.plc-hmi-widget.is-active .plc-hmi-switch-thumb {
+  transform: translateX(16px);
+}
+.plc-hmi-lamp-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex: 1;
+}
+.plc-hmi-lamp-bulb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  background: #22272e;
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+.plc-hmi-widget.is-active .plc-hmi-lamp-bulb {
+  background: var(--hmi-accent, #2ecc71);
+  border-color: #fff;
+  box-shadow: 0 0 14px var(--hmi-accent, #2ecc71);
+}
+.plc-hmi-lamp-text {
+  font: bold 11px var(--font-mono);
+  color: var(--text-secondary);
+}
+.plc-hmi-widget.is-active .plc-hmi-lamp-text {
+  color: var(--hmi-accent, #2ecc71);
+}
+.plc-hmi-num-readout {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  flex: 1;
+  font-family: var(--font-mono);
+}
+.plc-hmi-num-val {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--hmi-accent, #00bcd4);
+}
+.plc-hmi-unit {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.plc-hmi-widget.is-warn .plc-hmi-num-val,
+.plc-hmi-widget.is-warn .plc-hmi-gauge-readout strong { color: #f39c12; }
+.plc-hmi-widget.is-crit .plc-hmi-num-val,
+.plc-hmi-widget.is-crit .plc-hmi-gauge-readout strong { color: #e74c3c; }
+.plc-hmi-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  flex: 1;
+}
+.plc-hmi-bar-track {
+  height: 14px;
+  border-radius: 4px;
+  background: var(--bg-dark);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.plc-hmi-bar-fill {
+  height: 100%;
+  background: var(--hmi-accent, #3498db);
+  transition: width 0.08s linear;
+}
+.plc-hmi-bar-meta {
+  display: flex;
+  justify-content: space-between;
+  font: 10px var(--font-mono);
+  color: var(--text-secondary);
+}
+.plc-hmi-gauge-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 0;
+}
+.plc-hmi-gauge-svg {
+  width: 100%;
+  max-width: 120px;
+  max-height: 70px;
+}
+.plc-hmi-gauge-readout {
+  margin-top: -12px;
+  font: 11px var(--font-mono);
+  text-align: center;
+}
+.plc-hmi-gauge-readout strong {
+  font-size: 15px;
+  color: var(--hmi-accent, #00bcd4);
+}
+.plc-hmi-tank-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  padding-top: 4px;
+}
+.plc-hmi-tank-vessel {
+  position: relative;
+  width: 64px;
+  flex: 1;
+  min-height: 70px;
+  border: 2px solid #4c5866;
+  border-radius: 8px;
+  background: var(--bg-dark);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.plc-hmi-tank-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--hmi-accent, #00bcd4) 85%, #fff), var(--hmi-accent, #00bcd4));
+  opacity: 0.78;
+  transition: height 0.1s linear;
+}
+.plc-hmi-tank-pct {
+  position: relative;
+  z-index: 1;
+  font: bold 12px var(--font-mono);
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+.plc-hmi-tank-meta {
+  font: 10px var(--font-mono);
+  color: var(--text-secondary);
+}
+.plc-hmi-slider-wrap {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  flex: 1;
+}
+.plc-hmi-slider-wrap input[type="range"] {
+  width: 100%;
+  accent-color: var(--hmi-accent, #3498db);
+}
+.plc-hmi-slider-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 10px var(--font-mono);
+  color: var(--text-secondary);
+}
+.plc-hmi-rel-btn {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 10px;
+}
+.plc-hmi-rel-btn.is-overridden {
+  border-color: #f39c12;
+  color: #f39c12;
+}
+.plc-hmi-alarm-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 1;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-dark);
+}
+.plc-hmi-widget.is-alarm .plc-hmi-alarm-box {
+  border-color: #e74c3c;
+  background: rgba(231, 76, 60, 0.22);
+  animation: plcAlarmPulse 1s infinite alternate;
+}
+.plc-hmi-widget.is-acked .plc-hmi-alarm-box {
+  border-color: #f39c12;
+  background: rgba(243, 156, 18, 0.14);
+}
+.plc-hmi-alarm-msg {
+  font: bold 11px var(--font-mono);
+  color: var(--text-secondary);
+}
+.plc-hmi-widget.is-alarm .plc-hmi-alarm-msg { color: #ff7b72; }
+.plc-hmi-ack-btn {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: 10px var(--font-mono);
+  cursor: pointer;
+}
+@keyframes plcAlarmPulse {
+  from { box-shadow: inset 0 0 0 rgba(231, 76, 60, 0.2); }
+  to { box-shadow: inset 0 0 14px rgba(231, 76, 60, 0.55); }
+}
+.plc-hmi-inspector {
+  width: 225px;
+  border-left: 1px solid var(--border);
+  background: var(--bg-surface, #161b22);
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.plc-hmi-inspector[hidden] { display: none; }
+.plc-hmi-insp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+}
+.plc-hmi-insp-type {
+  font: 9px var(--font-mono);
+  color: var(--accent);
+}
+.plc-hmi-insp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+}
+.plc-hmi-insp-body label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.plc-hmi-insp-body label.plc-hmi-insp-cb {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+.plc-hmi-insp-body input:not([type="checkbox"]),
+.plc-hmi-insp-body select {
+  width: 100%;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-dark);
+  color: var(--text-primary);
+  font-size: 11px;
+}
+.plc-hmi-insp-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  gap: 6px;
+}
+.plc-hmi-insp-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
 }
 
 /* ═══════════════ FILE EXPLORER ═══════════════ */
@@ -1279,6 +2039,9 @@ body.file-explorer-collapsed .file-explorer-expand {
 .editor-tab-icon.ino { background: #2d6a4f; color: #95d5b2; }
 .editor-tab-icon.h   { background: #7b2d8b; color: #d8b4fe; }
 .editor-tab-icon.cpp { background: #1d4ed8; color: #93c5fd; }
+.editor-tab-icon.c   { background: #0f766e; color: #99f6e4; }
+.editor-tab-icon.asm { background: #9a3412; color: #fed7aa; }
+.editor-tab-icon.s   { background: #9a3412; color: #fed7aa; }
 .editor-tab-icon.py  { background: #1e3a8a; color: #fbbf24; }
 .editor-tab-name {
   max-width: 120px;
@@ -4124,6 +4887,108 @@ body.file-explorer-collapsed .file-explorer-expand {
 .gt-card-body h3 { font-size: 14px; font-weight: 700; }
 .gt-card-body p { font-size: 12px; color: var(--text-muted); line-height: 1.55; }
 
+/* Video Tutorials Theater */
+.gt-head-videos {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.gt-head-written { margin-top: 28px; }
+.gt-video-studio {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(240px, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.gt-video-stage {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.gt-video-player-wrap {
+  background: #050912;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.gt-video-player {
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline: none;
+}
+.gt-video-now {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gt-video-now-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gt-video-now-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.gt-video-now-row h3 { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+.gt-video-now-row p { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; max-width: 600px; }
+.gt-video-actions { display: flex; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
+.gt-video-playlist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gt-video-item {
+  text-align: left;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: all var(--trans-fast);
+  color: var(--text-primary);
+}
+.gt-video-item:hover, .gt-video-item.active {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+.gt-video-item strong { font-size: 13px; line-height: 1.35; }
+.gt-video-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.gt-video-badge {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #06b6d4;
+}
+.gt-video-item-lvl {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+@media (max-width: 860px) {
+  .gt-video-studio { grid-template-columns: 1fr; }
+}
+
 .gt-steps { list-style: none; display: flex; flex-direction: column; gap: 10px; }
 .gt-step {
   display: flex;
@@ -4707,6 +5572,14 @@ body.file-explorer-collapsed .file-explorer-expand {
   background: var(--bg-hover);
   transform: scale(0.97);
 }
+.mob-tile-btn.active {
+  border-color: var(--accent, #00979c);
+  background: var(--accent-dim, rgba(0, 151, 156, 0.14));
+}
+.mob-tile-btn.active .mob-tile-label {
+  color: var(--accent, #00979c);
+  font-weight: 700;
+}
 .mob-tile-icon {
   width: 20px;
   height: 20px;
@@ -4855,7 +5728,12 @@ body.file-explorer-collapsed .file-explorer-expand {
     flex-direction: column;
     position: fixed;
   }
-  body.bottom-collapsed .main-layout { bottom: 52px; }
+  body.bottom-collapsed .main-layout,
+  body.view-circuit .main-layout,
+  body.view-code .main-layout,
+  body.view-serial .main-layout {
+    bottom: 52px !important;
+  }
 
   /* --- Hide all desktop panels by default --- */
   .panel-editor {
@@ -5203,7 +6081,10 @@ body.file-explorer-collapsed .file-explorer-expand {
     display: none !important;
   }
   .main-layout { top: 0 !important; bottom: 48px; }
-  body.bottom-collapsed .main-layout { bottom: 48px; }
+  body.bottom-collapsed .main-layout,
+  body.view-circuit .main-layout,
+  body.view-code .main-layout,
+  body.view-serial .main-layout { bottom: 48px !important; }
   .panel-editor { top: 0 !important; bottom: 48px; }
   .bottom-panel { top: 0 !important; bottom: 48px; }
   .mobile-nav { height: 48px; }
@@ -5650,6 +6531,30 @@ canvas {
 }
 .mobile-code-highlight {
   color: var(--text-primary, #d4d4d4);
+}
+.mobile-suggest-bar {
+  display: flex;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--bg-root, #0d1117);
+  border-bottom: 1px solid var(--border-subtle, #21262d);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+  align-items: center;
+}
+.mobile-suggest-bar::-webkit-scrollbar { display: none; }
+.mobile-suggest-chip {
+  transition: background 0.12s ease, transform 0.1s ease;
+}
+.mobile-suggest-chip:active {
+  transform: scale(0.96);
+  background: rgba(0, 151, 156, 0.28) !important;
+}
+body.light-theme .mobile-suggest-chip {
+  background: rgba(0, 130, 136, 0.1) !important;
+  color: #00777c !important;
+  border-color: rgba(0, 130, 136, 0.35) !important;
 }
 .mobile-code-highlight .mobile-token-comment { color: #6a9955; font-style: italic; }
 .mobile-code-highlight .mobile-token-preprocessor,
@@ -7168,6 +8073,119 @@ body.light-theme .mobile-code-highlight .mobile-token-function { color: #795e26;
   border-color: rgba(168, 85, 247, 0.4);
   transform: translateY(-1px);
 }
+.ai-chip-build {
+  background: linear-gradient(135deg, rgba(0, 151, 156, 0.2), rgba(31, 111, 235, 0.2));
+  border-color: rgba(0, 188, 212, 0.5);
+  color: #67e8f9;
+  font-weight: 600;
+}
+.ai-chip-build:hover {
+  border-color: #22d3ee;
+  color: #ffffff;
+}
+
+/* --- Prompt-to-Circuit Blueprint Card & Presets --- */
+.ai-builder-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ai-preset-btn {
+  padding: 6px 10px;
+  font-size: 11.5px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.ai-preset-btn:hover {
+  border-color: var(--accent, #00979c);
+  background: var(--bg-hover);
+}
+.ai-circuit-card {
+  margin: 10px 0;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 188, 212, 0.45);
+  background: linear-gradient(160deg, rgba(0, 151, 156, 0.12), rgba(15, 23, 42, 0.85));
+}
+.ai-circuit-card-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.ai-circuit-card-title {
+  font-weight: 700;
+  font-size: 13px;
+  color: #67e8f9;
+}
+.ai-bp-board {
+  font-size: 10.5px;
+  font-family: var(--font-mono, monospace);
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #bae6fd;
+}
+.ai-bp-stats {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+.ai-bp-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.ai-bp-part {
+  font-size: 10.5px;
+  font-family: var(--font-mono, monospace);
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+}
+.ai-bp-warnings {
+  font-size: 11px;
+  color: #fbbf24;
+  margin-bottom: 8px;
+}
+.ai-circuit-card-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ai-btn-build-all {
+  background: linear-gradient(135deg, #00979c, #0e7490);
+  border-color: #06b6d4;
+  color: #ffffff;
+  font-weight: 600;
+  padding: 5px 12px;
+}
+.ai-btn-build-all:hover {
+  background: linear-gradient(135deg, #06b6d4, #0891b2);
+}
+body.light-theme .ai-chip-build {
+  color: #0e7490;
+  border-color: rgba(14, 116, 144, 0.4);
+}
+body.light-theme .ai-circuit-card {
+  background: linear-gradient(160deg, rgba(0, 151, 156, 0.08), rgba(248, 250, 252, 0.95));
+}
+body.light-theme .ai-circuit-card-title {
+  color: #0e7490;
+}
+body.light-theme .ai-bp-board {
+  color: #0369a1;
+}
 
 /* --- Chat Messages Scroll Area --- */
 .ai-chat-messages {
@@ -7416,5 +8434,669 @@ body.light-theme .mobile-code-highlight .mobile-token-function { color: #795e26;
 .mob-tile-ai-icon {
   color: #c084fc !important;
 }
+
+/* ═══════════════ INTERACTIVE DEBUGGER ═══════════════ */
+.dbg-breakpoint-glyph {
+  background: #ef4444;
+  width: 10px !important;
+  height: 10px !important;
+  border-radius: 50%;
+  margin: 4px 0 0 5px;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.75);
+  cursor: pointer;
+}
+.dbg-breakpoint-line {
+  background: rgba(239, 68, 68, 0.08);
+}
+.dbg-paused-glyph {
+  width: 0 !important;
+  height: 0 !important;
+  margin: 4px 0 0 4px;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 9px solid #facc15;
+}
+.dbg-paused-line {
+  background: rgba(250, 204, 21, 0.16) !important;
+  border-left: 2px solid #facc15;
+}
+#pane-debugger {
+  display: none;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+#pane-debugger.active {
+  display: flex;
+}
+.dbg-toolbar {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dbg-status-badge {
+  font-size: 11px;
+  font-weight: 700;
+  font-family: var(--font-mono, monospace);
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.dbg-status-badge.running {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.4);
+  background: rgba(16, 185, 129, 0.12);
+}
+.dbg-status-badge.paused {
+  color: #facc15;
+  border-color: rgba(250, 204, 21, 0.45);
+  background: rgba(250, 204, 21, 0.14);
+}
+.dbg-btn-continue:not(:disabled) {
+  color: #34d399;
+  border-color: rgba(52, 211, 153, 0.45);
+}
+.dbg-btn-step:not(:disabled) {
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.45);
+}
+.dbg-meta {
+  margin-left: auto;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+}
+.dbg-grid {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.dbg-col {
+  flex: 1.4;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+}
+.dbg-col-bp {
+  flex: 1;
+  border-right: none;
+}
+.dbg-section-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.dbg-watch-add {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.dbg-watch-input {
+  width: 150px;
+  padding: 2px 7px;
+  font-size: 11px;
+}
+.dbg-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 0;
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
+}
+.dbg-empty {
+  padding: 12px;
+  color: var(--text-muted);
+  font-style: italic;
+  font-family: var(--font-sans, system-ui);
+}
+.dbg-var-row,
+.dbg-bp-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.dbg-var-row.changed {
+  background: rgba(250, 204, 21, 0.14);
+}
+.dbg-bp-item.current {
+  background: rgba(250, 204, 21, 0.12);
+}
+.dbg-var-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(168, 85, 247, 0.18);
+  color: #c084fc;
+  flex-shrink: 0;
+}
+.dbg-var-tag.var {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+.dbg-var-name {
+  color: var(--text-primary);
+  font-weight: 600;
+  min-width: 80px;
+}
+.dbg-var-val {
+  color: #7ee787;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dbg-var-val.err {
+  color: #f87171;
+}
+.dbg-bp-dot {
+  color: #ef4444;
+  font-size: 12px;
+}
+.dbg-bp-jump {
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  flex: 1;
+  text-align: left;
+  padding: 0;
+}
+.dbg-bp-jump:hover {
+  color: var(--accent, #00979c);
+  text-decoration: underline;
+}
+.dbg-row-remove {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 4px;
+}
+.dbg-row-remove:hover {
+  color: #f87171;
+}
+@media (max-width: 768px) {
+  .dbg-grid { flex-direction: column; }
+  .dbg-col { border-right: none; border-bottom: 1px solid var(--border); }
+}
+
+/* Electrical Rule Check (ERC) & Thermal Heatmap UI */
+.erc-toolbar-btn {
+  position: relative;
+}
+.erc-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  color: #fff;
+  background: #64748b;
+  pointer-events: none;
+}
+.erc-badge.err { background: #ef4444; }
+.erc-badge.warn { background: #f59e0b; color: #111827; }
+.erc-badge.ok { background: #22c55e; }
+.erc-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.erc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.erc-item {
+  border: 1px solid var(--border);
+  border-left: 3px solid #64748b;
+  border-radius: 7px;
+  padding: 10px 12px;
+  background: rgba(15, 23, 42, 0.4);
+}
+.erc-item.error { border-left-color: #ef4444; background: rgba(239, 68, 68, 0.08); }
+.erc-item.warning { border-left-color: #f59e0b; background: rgba(245, 158, 11, 0.08); }
+.erc-item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.erc-sev-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+}
+.erc-sev-badge.error { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+.erc-sev-badge.warning { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+.erc-sev-badge.info { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
+.erc-item-title {
+  font-weight: 600;
+  color: var(--text-primary);
+  font-size: 13px;
+  flex: 1;
+}
+.erc-item-msg {
+  font-size: 12px;
+  color: var(--text-secondary, #cbd5e1);
+  line-height: 1.45;
+  margin-bottom: 6px;
+}
+.erc-fix-tip {
+  font-size: 11px;
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.08);
+  padding: 5px 8px;
+  border-radius: 5px;
+  margin-bottom: 8px;
+}
+.erc-actions-row {
+  display: flex;
+  gap: 6px;
+}
+.erc-mini-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.erc-mini-btn:hover {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+/* Real Hardware Bridge & Arduino IDE Package Modal */
+.hw-connect-btn.connected {
+  background: rgba(34, 197, 94, 0.22);
+  border-color: #22c55e;
+  color: #86efac;
+}
+.hw-bridge-section {
+  margin-bottom: 12px;
+}
+.hw-section-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.hw-muted {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.hw-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.hw-stat-card {
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.hw-stat-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.hw-actions-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hw-divider {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 14px 0;
+}
+.hw-pkg-preview {
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+.hw-checkbox-row {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+@media (max-width: 640px) {
+  .hw-stat-grid { grid-template-columns: 1fr; }
+}
+
+/* Custom Subcircuit / Black-Box Creator Modal */
+.subckt-form-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+.subckt-port-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.subckt-port-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.subckt-port-row input[type="text"] {
+  width: 96px;
+  padding: 3px 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-primary);
+}
+.subckt-port-origin {
+  flex: 1;
+  color: var(--text-muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.comp-subckt-del {
+  margin-left: 4px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0 4px;
+  line-height: 1;
+}
+.comp-subckt-del:hover {
+  color: #f87171;
+}
+
+/* ═══════════════ ASSEMBLY HEX CODE VIEWER ═══════════════ */
+.asm-hex-viewer {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-root);
+  color: var(--text-primary);
+}
+.asm-hex-viewer[hidden] {
+  display: none;
+}
+.asm-hex-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.asm-hex-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.asm-hex-arch {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.asm-hex-stats {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.asm-hex-views {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.asm-hex-view-btn {
+  padding: 4px 8px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+.asm-hex-view-btn:last-child {
+  border-right: 0;
+}
+.asm-hex-view-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.asm-hex-view-btn.active {
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-weight: 600;
+}
+.asm-hex-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.asm-hex-action-btn {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-panel-alt);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+.asm-hex-action-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.asm-hex-errors {
+  padding: 8px 12px;
+  background: rgba(218, 54, 51, 0.12);
+  border-bottom: 1px solid rgba(218, 54, 51, 0.4);
+  color: var(--serial-error);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  flex-shrink: 0;
+}
+.asm-hex-errors[hidden] {
+  display: none;
+}
+.asm-hex-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.asm-hex-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.asm-hex-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-secondary);
+  background: var(--bg-panel-alt);
+  border-bottom: 1px solid var(--border);
+}
+.asm-hex-table td {
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: top;
+  white-space: pre;
+}
+.asm-hex-row {
+  cursor: pointer;
+}
+.asm-hex-row:hover {
+  background: var(--bg-hover);
+}
+.asm-hex-row.is-empty {
+  opacity: 0.55;
+}
+.asm-hex-row.is-error {
+  background: rgba(218, 54, 51, 0.1);
+}
+.asm-hex-col-ln {
+  width: 38px;
+  color: var(--text-muted);
+  text-align: right;
+  user-select: none;
+}
+.asm-hex-col-addr {
+  width: 58px;
+  color: var(--serial-info);
+  font-weight: 500;
+}
+.asm-hex-col-bytes {
+  width: 106px;
+  color: var(--accent);
+  font-weight: 600;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.asm-hex-col-src {
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.asm-hex-cmt {
+  color: var(--text-secondary);
+}
+.asm-hex-symbols {
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-panel);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  font-size: 11px;
+}
+.asm-hex-symbols-title {
+  color: var(--text-secondary);
+  font-weight: 600;
+  text-transform: uppercase;
+  font-size: 10px;
+  letter-spacing: 0.4px;
+}
+.asm-hex-sym {
+  display: inline-flex;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border);
+}
+.asm-hex-sym-name {
+  color: var(--text-primary);
+}
+.asm-hex-sym-addr {
+  color: var(--serial-info);
+}
+.asm-hex-dump,
+.asm-hex-ihex {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre;
+  color: var(--text-primary);
+}
+.asm-hex-seg-header {
+  color: var(--accent);
+  font-weight: 600;
+}
+.asm-hex-empty {
+  padding: 20px 14px;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+}
+
 
 

@@ -13,7 +13,7 @@
     ],
     "wires": [
       { "id": "plc_wire_i00", "from": { "instId": "plc_start", "pinId": "p1" }, "to": { "instId": "plc_board", "pinId": "I0_0" }, "color": null, "waypoints": [] },
-      { "id": "plc_wire_com", "from": { "instId": "plc_start", "pinId": "p2" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] },
+      { "id": "plc_wire_com", "from": { "instId": "plc_start", "pinId": "p3" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] },
       { "id": "plc_wire_motor_signal", "from": { "instId": "plc_motor", "pinId": "in" }, "to": { "instId": "plc_board", "pinId": "Q0_0" }, "color": null, "waypoints": [] },
       { "id": "plc_wire_motor_com", "from": { "instId": "plc_motor", "pinId": "gnd" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] }
     ],

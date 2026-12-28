@@ -553,4 +553,252 @@ describe('Ethernet Library (<Ethernet.h>) & W5500 Hardware Simulation', () => {
       expect(sim1.pinStates['pin_7']).toBe(0);
     });
   });
+
+  describe('W5500 Canvas Wiring Enforcement & Example Integration', () => {
+    function createRealCanvas() {
+      global.document = {
+        getElementById: () => null,
+        querySelector: () => null,
+        createElement: () => ({ style: {}, getContext: () => null, appendChild() {} }),
+        addEventListener() {},
+        removeEventListener() {},
+      };
+      global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+      global.requestAnimationFrame = () => 0;
+      global.cancelAnimationFrame = () => {};
+      global.window.addEventListener = () => {};
+      global.window.removeEventListener = () => {};
+
+      const files = [
+        'js/electrical.js',
+        'js/components/boards.js',
+        'js/components/passive.js',
+        'js/components/power.js',
+        'js/components/output.js',
+        'js/components/communication.js',
+        'js/canvas.js',
+      ];
+      const code = files.map((rel) => fs.readFileSync(path.join(root, rel), 'utf8')).join('\n;\n');
+      const fn = new Function('window', 'document', code + '\n;return { CircuitCanvas };');
+      const { CircuitCanvas } = fn(global.window, global.document);
+
+      const ctx = new Proxy({}, {
+        get(_, prop) {
+          if (prop === 'measureText') return () => ({ width: 0 });
+          if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop() {} });
+          return () => {};
+        },
+        set: () => true,
+      });
+      const canvasEl = {
+        width: 900, height: 600, style: {}, parentElement: null,
+        getContext: () => ctx,
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 600 }),
+        addEventListener() {}, removeEventListener() {}, setAttribute() {}, focus() {},
+      };
+      const wrapperEl = {
+        clientWidth: 900, clientHeight: 600,
+        appendChild() {},
+        getBoundingClientRect: () => ({ left: 0, top: 0, width: 900, height: 600 }),
+      };
+
+      const canvas = new CircuitCanvas(canvasEl, wrapperEl);
+      global.window.CircuitCanvas = canvas;
+      return canvas;
+    }
+
+    it('loads Arduino Ethernet Web Server (W5500) example with 6 valid wires and serves HTML', async () => {
+      vi.useFakeTimers();
+      try {
+        const canvas = createRealCanvas();
+        const exampleJson = JSON.parse(fs.readFileSync(path.join(root, 'Examples', 'arduino_ethernet_web_server.json'), 'utf8'));
+        canvas.deserialize(exampleJson.circuit);
+
+        expect(canvas.components.length).toBe(2);
+        expect(canvas.wires.length).toBe(6);
+
+        const logs = [];
+        let emittedPage = null;
+        const sim = new global.window.ArduinoSimulator();
+        sim.board = 'arduino_uno';
+        sim.onSerial = (msg) => logs.push(msg);
+        sim._emitWebPage = (resp) => { emittedPage = resp; };
+        sim._delayPromise = () => Promise.resolve();
+
+        const res = await sim.compile(exampleJson.code);
+        expect(res.ok).toBe(true);
+        const ctx = sim._compiledCtx.fn(...sim._compiledCtx.vals);
+        await ctx.setup();
+
+        expect(logs.join('')).toContain('Server is at: 192.168.1.177');
+        expect(logs.join('')).not.toContain('Ethernet shield was not found');
+
+        vi.advanceTimersByTime(350);
+        await ctx.loop();
+
+        expect(emittedPage).not.toBeNull();
+        expect(emittedPage.code).toBe(200);
+        expect(emittedPage.content).toContain('Arduino W5500 Web Server');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('fails with EthernetNoHardware when W5500 is on canvas but NOT wired to Arduino', async () => {
+      vi.useFakeTimers();
+      try {
+        const canvas = createRealCanvas();
+        const exampleJson = JSON.parse(fs.readFileSync(path.join(root, 'Examples', 'arduino_ethernet_web_server.json'), 'utf8'));
+        canvas.deserialize({
+          components: exampleJson.circuit.components,
+          wires: [],
+        });
+
+        expect(canvas.components.length).toBe(2);
+        expect(canvas.wires.length).toBe(0);
+
+        const logs = [];
+        let emittedPage = null;
+        const sim = new global.window.ArduinoSimulator();
+        sim.board = 'arduino_uno';
+        sim.onSerial = (msg) => logs.push(msg);
+        sim._emitWebPage = (resp) => { emittedPage = resp; };
+
+        const rt = global.window.ArduinoLibs['Ethernet'].runtime(sim);
+        const { Ethernet, EthernetServer, EthernetClient } = rt;
+
+        Ethernet.init(10);
+        expect(Ethernet.hardwareStatus()).toBe(0); // EthernetNoHardware
+        expect(Ethernet.begin([0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED], [192, 168, 1, 177])).toBe(0);
+        expect(Ethernet.hardwareStatus()).toBe(0);
+        expect(Ethernet.linkStatus()).toBe(0); // Unknown
+        expect(Ethernet.localIP().toString()).toBe('0.0.0.0');
+
+        const server = new EthernetServer(80);
+        server.begin();
+        vi.advanceTimersByTime(350);
+        expect(server.available()).toBeNull();
+
+        const client = new EthernetClient();
+        expect(client.connect('192.168.1.1', 80)).toBe(0);
+        expect(emittedPage).toBeNull();
+        expect(logs.join('')).toContain('not found or not properly wired');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('fails hardware detection when any single required W5500 wire is missing or miswired', () => {
+      const canvas = createRealCanvas();
+      const exampleJson = JSON.parse(fs.readFileSync(path.join(root, 'Examples', 'arduino_ethernet_web_server.json'), 'utf8'));
+      const allWires = exampleJson.circuit.wires;
+
+      // Remove each of the 6 required wires one at a time (VCC, GND, CS, MOSI, MISO, SCK)
+      for (let skipIdx = 0; skipIdx < allWires.length; skipIdx++) {
+        canvas.deserialize({
+          components: exampleJson.circuit.components,
+          wires: allWires.filter((_, i) => i !== skipIdx),
+        });
+
+        const sim = new global.window.ArduinoSimulator();
+        sim.board = 'arduino_uno';
+        const rt = global.window.ArduinoLibs['Ethernet'].runtime(sim);
+        rt.Ethernet.init(10);
+
+        expect(rt.Ethernet.hardwareStatus()).toBe(0);
+        expect(rt.Ethernet.begin([0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED])).toBe(0);
+      }
+
+      // Miswired CS (D9 instead of D10 when Ethernet.init(10))
+      const miswired = allWires.map((w) =>
+        w.to.pinId === 'CS' ? { ...w, from: { instId: 'uno', pinId: 'D9' } } : w
+      );
+      canvas.deserialize({
+        components: exampleJson.circuit.components,
+        wires: miswired,
+      });
+
+      const sim = new global.window.ArduinoSimulator();
+      sim.board = 'arduino_uno';
+      const rt = global.window.ArduinoLibs['Ethernet'].runtime(sim);
+      rt.Ethernet.init(10);
+      expect(rt.Ethernet.hardwareStatus()).toBe(0);
+      expect(rt.Ethernet.begin([0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED])).toBe(0);
+
+      // Works if sketch configures Ethernet.init(9) matching the wired CS pin
+      rt.Ethernet.init(9);
+      expect(rt.Ethernet.hardwareStatus()).toBe(3);
+      expect(rt.Ethernet.begin([0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED])).toBe(1);
+    });
+
+    it('supports W5500 wired through a breadboard', () => {
+      const canvas = createRealCanvas();
+      canvas.deserialize({
+        components: [
+          { id: 'uno', type: 'arduino_uno', x: 60, y: 100, rotation: 0, props: {} },
+          { id: 'bb', type: 'breadboard_small', x: 350, y: 100, rotation: 0, props: {} },
+          { id: 'eth1', type: 'w5500_module', x: 600, y: 100, rotation: 0, props: { cableConnected: true } },
+        ],
+        wires: [
+          { id: 'w1a', from: { instId: 'uno', pinId: '5V' }, to: { instId: 'bb', pinId: 'rp' } },
+          { id: 'w1b', from: { instId: 'bb', pinId: 'rp2' }, to: { instId: 'eth1', pinId: 'VCC' } },
+          { id: 'w2a', from: { instId: 'uno', pinId: 'GND1' }, to: { instId: 'bb', pinId: 'rn' } },
+          { id: 'w2b', from: { instId: 'bb', pinId: 'rn2' }, to: { instId: 'eth1', pinId: 'GND' } },
+          { id: 'w3a', from: { instId: 'uno', pinId: 'D10' }, to: { instId: 'bb', pinId: 'ut1' } },
+          { id: 'w3b', from: { instId: 'bb', pinId: 'ub1' }, to: { instId: 'eth1', pinId: 'CS' } },
+          { id: 'w4a', from: { instId: 'uno', pinId: 'D11' }, to: { instId: 'bb', pinId: 'ut2' } },
+          { id: 'w4b', from: { instId: 'bb', pinId: 'ub2' }, to: { instId: 'eth1', pinId: 'MOSI' } },
+          { id: 'w5a', from: { instId: 'uno', pinId: 'D12' }, to: { instId: 'bb', pinId: 'ut3' } },
+          { id: 'w5b', from: { instId: 'bb', pinId: 'ub3' }, to: { instId: 'eth1', pinId: 'MISO' } },
+          { id: 'w6a', from: { instId: 'uno', pinId: 'D13' }, to: { instId: 'bb', pinId: 'ut4' } },
+          { id: 'w6b', from: { instId: 'bb', pinId: 'ub4' }, to: { instId: 'eth1', pinId: 'SCK' } },
+        ],
+      });
+
+      const sim = new global.window.ArduinoSimulator();
+      sim.board = 'arduino_uno';
+      const rt = global.window.ArduinoLibs['Ethernet'].runtime(sim);
+      rt.Ethernet.init(10);
+      expect(rt.Ethernet.hardwareStatus()).toBe(3);
+      expect(rt.Ethernet.begin([0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED])).toBe(1);
+    });
+
+    it('matches each board to its own wired W5500 module in dual-board circuits', () => {
+      const canvas = createRealCanvas();
+      const exampleJson = JSON.parse(fs.readFileSync(path.join(root, 'Examples', 'led_control_using_w5500.json'), 'utf8'));
+      canvas.deserialize(exampleJson.circuit);
+
+      const sim1 = new global.window.ArduinoSimulator();
+      sim1.board = 'arduino_uno';
+      sim1.boardIndex = 0;
+      const rt1 = global.window.ArduinoLibs['Ethernet'].runtime(sim1);
+
+      const sim2 = new global.window.ArduinoSimulator();
+      sim2.board = 'arduino_uno';
+      sim2.boardIndex = 1;
+      const rt2 = global.window.ArduinoLibs['Ethernet'].runtime(sim2);
+
+      expect(rt1.Ethernet.begin([0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xED])).toBe(1);
+      expect(rt1.Ethernet.localIP().toString()).toBe('192.168.1.177');
+
+      expect(rt2.Ethernet.begin([0xDE, 0xAD, 0xBE, 0xEF, 0xFE, 0xEE])).toBe(1);
+      expect(rt2.Ethernet.localIP().toString()).toBe('192.168.1.178');
+    });
+
+    it('marks w5500_module unpowered in step() and dims Link LED in draw() when VCC/GND are disconnected', () => {
+      const canvas = createRealCanvas();
+      canvas.deserialize({
+        components: [
+          { id: 'eth1', type: 'w5500_module', x: 100, y: 100, rotation: 0, props: { cableConnected: true } },
+        ],
+        wires: [],
+      });
+
+      const compDef = global.window.ArduinoComponents.COMPONENT_DEFS['w5500_module'];
+      const inst = canvas.components[0];
+      compDef.step(inst, { isRunning: true });
+      expect(inst._isPowered).toBe(false);
+      expect(global.window._ethernetBus.devices['eth1']).toBeUndefined();
+    });
+  });
 });

@@ -1,0 +1,407 @@
+{
+  "id": "line_follower_car",
+  "name": "LINE FOLLOWER CAR",
+  "icon": "🔧",
+  "desc": "A custom LINE FOLLOWER CAR circuit example.",
+  "tags": [
+    "line follower",
+    "car",
+    "robot"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "comp_1796026295651_swypk",
+        "type": "dc_motor",
+        "x": 300,
+        "y": 10,
+        "rotation": 0,
+        "props": {
+          "label": "MOTOR"
+        }
+      },
+      {
+        "id": "comp_1796026297468_643t5",
+        "type": "dc_motor",
+        "x": 765,
+        "y": -10,
+        "rotation": 0,
+        "props": {
+          "label": "MOTOR"
+        }
+      },
+      {
+        "id": "comp_1796026305085_zdpvl",
+        "type": "arduino_uno",
+        "x": 420,
+        "y": 190,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "comp_1796026333191_qo1bg",
+        "type": "ir_obstacle",
+        "x": 440,
+        "y": 15,
+        "rotation": 0,
+        "props": {
+          "detected": 0
+        }
+      },
+      {
+        "id": "comp_1796026334372_ww1uy",
+        "type": "ir_obstacle",
+        "x": 625,
+        "y": 20,
+        "rotation": 0,
+        "props": {
+          "detected": 0
+        }
+      },
+      {
+        "id": "comp_1796026352556_wple3",
+        "type": "l298n",
+        "x": 715,
+        "y": 200,
+        "rotation": 0,
+        "props": {
+          "labelOffsetX": 105,
+          "labelOffsetY": 40
+        }
+      },
+      {
+        "id": "comp_1796026987306_l8ptb",
+        "type": "bench_power_supply",
+        "x": 975,
+        "y": -35,
+        "rotation": 0,
+        "props": {
+          "powered": 1,
+          "outputEnabled": 1,
+          "voltageSet": 14,
+          "currentLimit": 2.5,
+          "actualCurrentPos": 0,
+          "actualCurrentNeg": 0,
+          "mode": "CV",
+          "actualCurrent5V": 0
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "wire_1796026383140_to62l",
+        "from": {
+          "instId": "comp_1796026333191_qo1bg",
+          "pinId": "OUT"
+        },
+        "to": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "D2"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026391561_s6dzw",
+        "from": {
+          "instId": "comp_1796026334372_ww1uy",
+          "pinId": "OUT"
+        },
+        "to": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "D3"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026401713_bgkpk",
+        "from": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "5V"
+        },
+        "to": {
+          "instId": "comp_1796026333191_qo1bg",
+          "pinId": "VCC"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026404682_7ourd",
+        "from": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "5V"
+        },
+        "to": {
+          "instId": "comp_1796026334372_ww1uy",
+          "pinId": "VCC"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026407102_ftoov",
+        "from": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "GND1"
+        },
+        "to": {
+          "instId": "comp_1796026333191_qo1bg",
+          "pinId": "GND"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026410629_tpwla",
+        "from": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "GND1"
+        },
+        "to": {
+          "instId": "comp_1796026334372_ww1uy",
+          "pinId": "GND"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026418394_6vt1q",
+        "from": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "GND2"
+        },
+        "to": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "GND"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 544,
+            "y": 85
+          },
+          {
+            "x": 765,
+            "y": 85
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026482045_c0h4d",
+        "from": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "OUT1"
+        },
+        "to": {
+          "instId": "comp_1796026295651_swypk",
+          "pinId": "in"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026491597_n0dkz",
+        "from": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "OUT3"
+        },
+        "to": {
+          "instId": "comp_1796026297468_643t5",
+          "pinId": "in"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026497376_fqw1n",
+        "from": {
+          "instId": "comp_1796026297468_643t5",
+          "pinId": "gnd"
+        },
+        "to": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "OUT4"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026667968_g4648",
+        "from": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "OUT2"
+        },
+        "to": {
+          "instId": "comp_1796026295651_swypk",
+          "pinId": "gnd"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026675100_9qmyz",
+        "from": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "IN1"
+        },
+        "to": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "D4"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026677831_xu3x4",
+        "from": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "IN2"
+        },
+        "to": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "D5"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026683077_wpvv1",
+        "from": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "IN3"
+        },
+        "to": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "D6"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796026686989_vzuqk",
+        "from": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "IN4"
+        },
+        "to": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "D7"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796027005133_1acqa",
+        "from": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "GND"
+        },
+        "to": {
+          "instId": "comp_1796026987306_l8ptb",
+          "pinId": "GND"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796027011005_z9fin",
+        "from": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "VS"
+        },
+        "to": {
+          "instId": "comp_1796026987306_l8ptb",
+          "pinId": "POS"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796107733997_9sss7",
+        "from": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "D11"
+        },
+        "to": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "ENA"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796107737082_vk2nk",
+        "from": {
+          "instId": "comp_1796026305085_zdpvl",
+          "pinId": "D11"
+        },
+        "to": {
+          "instId": "comp_1796026352556_wple3",
+          "pinId": "ENB"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ],
+    "annotations": [],
+    "plcProgram": {
+      "mode": "code",
+      "rungs": [
+        {
+          "elements": [
+            {
+              "type": "NO",
+              "input": "I0_0"
+            }
+          ],
+          "output": "Q0_0"
+        }
+      ]
+    }
+  },
+  "files": {
+    "sketch.ino": "// Pin Definitions\nconst int leftSensor = 2;\nconst int rightSensor = 3;\nconst int motorAForward = 4;\nconst int motorABackward = 5;\nconst int motorBForward = 6;\nconst int motorBBackward = 7;\nconst int motorAEnable = 9;\nconst int motorBEnable = 10;\nconst int motorSpeedPin = 11;\nint motorSpeed = 100;\n\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(leftSensor, INPUT);\n  pinMode(rightSensor, INPUT);\n  pinMode(motorAForward, OUTPUT);\n  pinMode(motorABackward, OUTPUT);\n  pinMode(motorBForward, OUTPUT);\n  pinMode(motorBBackward, OUTPUT);\n  pinMode(motorAEnable, OUTPUT);\n  pinMode(motorBEnable, OUTPUT);\n  analogWrite(motorAEnable, 255);\n  analogWrite(motorBEnable, 255);\n  analogWrite(motorSpeedPin, motorSpeed);\n}\n\nvoid loop() {\n  \n  if (Serial.available() > 0) {\n    int motorSpeed = Serial.parseInt(); // Reads incoming digits as a single integer\n    \n    // Optional: clear out leftover newline characters\n    while (Serial.available() > 0) {\n      Serial.read(); \n      analogWrite(motorSpeedPin, motorSpeed);\n    }\n\n    Serial.print(\"Received: \");\n    Serial.println(motorSpeed);\n  }\n  \n\n  bool leftValue = digitalRead(leftSensor);\n  bool rightValue = digitalRead(rightSensor);\n\n  if (leftValue == LOW && rightValue == LOW) {\n// Move forward\n    digitalWrite(motorAForward, HIGH);\n    digitalWrite(motorABackward, LOW);\n    digitalWrite(motorBForward, HIGH);\n    digitalWrite(motorBBackward, LOW);\n    Serial.println(\"Moving Forward\");\n  } else if (leftValue == LOW && rightValue == HIGH) {\n// Turn right\n    digitalWrite(motorAForward, HIGH);\n    digitalWrite(motorABackward, LOW);\n    digitalWrite(motorBForward, LOW);\n    digitalWrite(motorBBackward, HIGH);\n    Serial.println(\"Turning Right\");\n  } else if (leftValue == HIGH && rightValue == LOW) {\n// Turn left\n    digitalWrite(motorAForward, LOW);\n    digitalWrite(motorABackward, HIGH);\n    digitalWrite(motorBForward, HIGH);\n    digitalWrite(motorBBackward, LOW);\n    Serial.println(\"Turning Left\");\n  } else {\n// Stop\n    digitalWrite(motorAForward, LOW);\n    digitalWrite(motorABackward, LOW);\n    digitalWrite(motorBForward, LOW);\n    digitalWrite(motorBBackward, LOW);\n    Serial.println(\"Car Stopped\");\n  }\n}"
+  }
+}

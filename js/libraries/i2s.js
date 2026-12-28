@@ -20,6 +20,12 @@ window.ArduinoLibs['I2S'] = {
   runtime: function(self) {
     return {
       i2sDriverInstall: function(port, config, flags, arg) {
+        if (config && typeof config === 'object') {
+          if (Number(config.sample_rate) > 0) self._i2sSampleRate = Number(config.sample_rate);
+          if (config.channel_format != null) {
+            self._i2sChannels = (Number(config.channel_format) === 0) ? 2 : 1;
+          }
+        }
         self._serialLog('[I2S] Driver installed\n', 'system');
       },
       i2sSetPin: function(port, pins) {
@@ -28,14 +34,50 @@ window.ArduinoLibs['I2S'] = {
           ' DOUT=' + (pins.data_out_num != null ? pins.data_out_num : (pins.dout != null ? pins.dout : '?')) + '\n', 'system');
       },
       i2sWrite: async function(port, buf, len, written, timeout) {
+        var runSeq = self._runSeq;
         if (written) written.val = len;
         var vol = 1.0;
         try { vol = Math.max(0, Math.min(1, (self._i2sVolume != null ? self._i2sVolume : 80) / 100)); } catch(e) {}
-        self._playI2SAudio(buf, len, { channels: 1, volume: vol });
+
+        var channels = self._i2sChannels || 1;
         var sampleRate = self._i2sSampleRate || 44100;
-        var sampleCount = Math.floor(len / 2);
-        var delayMs = Math.max(1, Math.round((sampleCount / sampleRate) * 1000));
-        await new Promise(function(r) { setTimeout(r, delayMs); });
+        var sampleCount = Math.max(1, Math.floor(len / (channels * 2)));
+        var chunkMs = (sampleCount / sampleRate) * 1000;
+
+        if (self._radioPendingUrl && typeof self._startRadioStream === 'function') {
+          self._startRadioStream(self._radioPendingUrl);
+        }
+
+        if (self._radioAudioActive) {
+          if (typeof self._clearRadioStopTimer === 'function') self._clearRadioStopTimer();
+          var liveDelay = Math.max(12, Math.round(chunkMs));
+          await new Promise(function(r) { setTimeout(r, liveDelay); });
+          if (self._runSeq !== runSeq) return 0;
+          self.simTime += liveDelay;
+        } else {
+          self._playI2SAudio(buf, len, { channels: channels, volume: vol });
+          var ctx = self._toneCtx;
+          if (ctx && ctx.state === 'running' && self._i2sNextAudioTime) {
+            var leadMs = (self._i2sNextAudioTime - ctx.currentTime) * 1000;
+            if (leadMs > 120) {
+              var waitMs = Math.min(40, Math.round(leadMs - 80));
+              await new Promise(function(r) { setTimeout(r, waitMs); });
+              if (self._runSeq !== runSeq) return 0;
+              self.simTime += waitMs;
+            } else {
+              self._i2sYieldCount = ((self._i2sYieldCount || 0) + 1) & 7;
+              if (self._i2sYieldCount === 0) {
+                await new Promise(function(r) { setTimeout(r, 0); });
+                if (self._runSeq !== runSeq) return 0;
+              }
+            }
+          } else {
+            var delayMs = Math.max(1, Math.round(chunkMs));
+            await new Promise(function(r) { setTimeout(r, delayMs); });
+            if (self._runSeq !== runSeq) return 0;
+            self.simTime += delayMs;
+          }
+        }
         try {
           var cc = window.CircuitCanvas;
           if (cc && cc.components && buf) {
@@ -72,9 +114,13 @@ window.ArduinoLibs['I2S'] = {
         } catch (e) { }
         return len;
       },
-      i2sZeroDma: function(port) { },
+      i2sZeroDma: function(port) {
+        self._i2sNextAudioTime = 0;
+        if (typeof self._stopRadioStream === 'function') self._stopRadioStream();
+      },
       i2sSetVolume: function(port, volume) {
-        self._i2sVolume = Math.max(0, Math.min(100, volume));
+        self._i2sVolume = Math.max(0, Math.min(100, Number(volume) || 0));
+        if (typeof self._updateRadioStreamVolume === 'function') self._updateRadioStreamVolume();
       },
     };
   },

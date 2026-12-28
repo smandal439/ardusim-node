@@ -1,0 +1,126 @@
+{
+  "id": "sound_clap_switch_ky037",
+  "name": "Sound / Clap Switch (KY-037)",
+  "icon": "🎤",
+  "desc": "Monitor sound envelope intensity on A0 and toggle an LED lamp whenever a sharp clap crosses the D0 comparator threshold.",
+  "tags": [
+    "sensor",
+    "sound",
+    "microphone",
+    "ky037",
+    "arduino"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 140,
+        "y": 140,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "s1",
+        "type": "sound_sensor",
+        "x": 430,
+        "y": 140,
+        "rotation": 0,
+        "props": {
+          "soundLevel": 320,
+          "threshold": 550
+        }
+      },
+      {
+        "id": "led1",
+        "type": "led",
+        "x": 455,
+        "y": 35,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        }
+      },
+      {
+        "id": "r1",
+        "type": "resistor",
+        "x": 515,
+        "y": 50,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": { "instId": "b1", "pinId": "5V" },
+        "to": { "instId": "s1", "pinId": "VCC" },
+        "color": "#ef4444",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w2",
+        "from": { "instId": "b1", "pinId": "GND1" },
+        "to": { "instId": "s1", "pinId": "GND" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w3",
+        "from": { "instId": "s1", "pinId": "A0" },
+        "to": { "instId": "b1", "pinId": "A0" },
+        "color": "#3b82f6",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w4",
+        "from": { "instId": "s1", "pinId": "D0" },
+        "to": { "instId": "b1", "pinId": "D2" },
+        "color": "#a855f7",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w5",
+        "from": { "instId": "b1", "pinId": "D13" },
+        "to": { "instId": "led1", "pinId": "anode" },
+        "color": "#f59e0b",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w6",
+        "from": { "instId": "led1", "pinId": "cathode" },
+        "to": { "instId": "r1", "pinId": "p1" },
+        "color": "#94a3b8",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w7",
+        "from": { "instId": "r1", "pinId": "p2" },
+        "to": { "instId": "b1", "pinId": "GND2" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ]
+  },
+  "code": "/*\n * Sound / Microphone Clap Switch (KY-037 / MAX4466)\n *\n * Wiring:\n *   Sound VCC -> 5V\n *   Sound GND -> GND\n *   Sound A0  -> A0 (analog envelope)\n *   Sound D0  -> D2 (comparator trigger)\n *   LED + 220Ω Resistor -> D13 -> GND\n */\n\nconst int SOUND_ANALOG = A0;\nconst int SOUND_DIG = 2;\nconst int LAMP_PIN = 13;\n\nint lampState = LOW;\nint prevTrigger = LOW;\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(SOUND_DIG, INPUT);\n  pinMode(LAMP_PIN, OUTPUT);\n  Serial.println(\"Sound / Clap Switch Ready! Slide Sound > 550 to trigger.\");\n}\n\nvoid loop() {\n  int level = analogRead(SOUND_ANALOG);\n  int trig = digitalRead(SOUND_DIG);\n\n  if (trig == HIGH && prevTrigger == LOW) {\n    lampState = !lampState;\n    digitalWrite(LAMP_PIN, lampState);\n    Serial.print(\"CLAP DETECTED! Lamp is now \");\n    Serial.println(lampState ? \"ON\" : \"OFF\");\n  }\n  prevTrigger = trig;\n\n  Serial.print(\"Sound ADC: \");\n  Serial.print(level);\n  Serial.print(\" | Trigger: \");\n  Serial.println(trig ? \"HIGH\" : \"LOW\");\n  delay(200);\n}\n"
+}

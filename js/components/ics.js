@@ -1814,7 +1814,7 @@ class IC74HC00Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -1861,7 +1861,7 @@ class IC74HC04Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -1908,7 +1908,7 @@ class IC74HC08Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -1955,7 +1955,7 @@ class IC74HC32Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2007,12 +2007,7 @@ class IC74HC595Component extends Component {
 
     if (srclr === 0) {
       this.runtimeState._shiftReg = 0;
-      this.runtimeState._lastSRCLK = srclk;
-      this.runtimeState._lastRCLK = rclk;
-      return;
-    }
-
-    if (srclk === 1 && this.runtimeState._lastSRCLK === 0) {
+    } else if (srclk === 1 && this.runtimeState._lastSRCLK === 0) {
       const ser = read('SER');
       this.runtimeState._shiftReg = ((this.runtimeState._shiftReg << 1) | ser) & 0xFF;
     }
@@ -2033,7 +2028,7 @@ class IC74HC595Component extends Component {
       write(pinId, bitVal);
     });
 
-    const q7nVal = (~this.runtimeState._shiftReg >> 7) & 1;
+    const q7nVal = (this.runtimeState._shiftReg >> 7) & 1;
     this.runtimeState.QHn = q7nVal ? 255 : 0;
     write('QHn', q7nVal);
   }
@@ -2043,7 +2038,7 @@ class IC74HC595Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2099,7 +2094,7 @@ class IC74HC138Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2176,7 +2171,7 @@ class IC74HC245Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2252,7 +2247,7 @@ class IC74HC74Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2322,7 +2317,7 @@ class IC74HC165Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2409,7 +2404,7 @@ class IC74HC193Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2487,7 +2482,7 @@ class IC74HC47Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2565,7 +2560,7 @@ class IC74HC148Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2612,7 +2607,7 @@ class IC74HC02Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2659,7 +2654,7 @@ class IC74HC86Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2718,7 +2713,7 @@ class IC74HC139Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2778,7 +2773,7 @@ class IC74HC153Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2839,7 +2834,7 @@ class IC74HC164Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -2915,7 +2910,7 @@ class IC74HC4017Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.[`pin_${pn}`] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -3902,6 +3897,16 @@ class LM358Component extends Component {
   getPins() { return COMPONENT_DEFS['lm358'].pins; }
   update(canvas) {
     this.runtimeState = this.runtimeState || {};
+    if (canvas && canvas.engine && canvas.engine._solved) {
+      for (const out of ['1OUT', '2OUT']) {
+        const v = this.runtimeState[out] ?? 0;
+        const pn = this.getConnectedPinNum(out);
+        if (pn !== null && window.ArduinoSim?.pinStates) {
+          window.ArduinoSim.pinStates['pin_' + pn] = Math.max(0, Math.min(1023, Math.round((v / 5.0) * 1023)));
+        }
+      }
+      return;
+    }
     const readV = (pid) => {
       const pn = this.getConnectedPinNum(pid);
       if (pn !== null) {
@@ -3968,6 +3973,16 @@ class LM324Component extends Component {
   getPins() { return COMPONENT_DEFS['lm324'].pins; }
   update(canvas) {
     this.runtimeState = this.runtimeState || {};
+    if (canvas && canvas.engine && canvas.engine._solved) {
+      for (const out of ['1OUT', '2OUT', '3OUT', '4OUT']) {
+        const v = this.runtimeState[out] ?? 0;
+        const pn = this.getConnectedPinNum(out);
+        if (pn !== null && window.ArduinoSim?.pinStates) {
+          window.ArduinoSim.pinStates['pin_' + pn] = Math.max(0, Math.min(1023, Math.round((v / 5.0) * 1023)));
+        }
+      }
+      return;
+    }
     const readV = (pid) => {
       const pn = this.getConnectedPinNum(pid);
       if (pn !== null) {
@@ -4017,7 +4032,7 @@ class CD4066Component extends Component {
       const pn = this.getConnectedPinNum(pid);
       if (pn !== null) {
         const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
-        return val > 128 ? 1 : 0;
+        return val > 0 ? 1 : 0;
       }
       const sim = window.ArduinoSim;
       if (sim && typeof sim.getPinVoltage === 'function') {
@@ -4061,7 +4076,7 @@ class IC74HC14Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -4098,7 +4113,7 @@ class IC74HC283Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -4138,7 +4153,7 @@ class IC74HC85Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -4170,7 +4185,7 @@ class IC74HC151Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -4235,7 +4250,7 @@ class IC74HC76Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -4257,7 +4272,7 @@ class ICDAC0808Component extends Component {
     const pn = this.getConnectedPinNum(pinId);
     if (pn !== null) {
       const val = window.ArduinoSim?.pinStates?.['pin_' + pn] || 0;
-      return val > 128 ? 1 : 0;
+      return val > 0 ? 1 : 0;
     }
     const sim = window.ArduinoSim;
     if (sim && typeof sim.getPinVoltage === 'function') {
@@ -4278,6 +4293,11 @@ class ICDAC0808Component extends Component {
 
   _readPinV(pinId, canvas) {
     if (canvas && canvas.engine && typeof canvas.engine.getNetForPin === 'function') {
+      // Ensure nets are built if subframe DAC update runs before the first updateSimState() pass
+      if ((!canvas.engine.pinToNet || canvas.engine.pinToNet.size === 0) &&
+          typeof canvas.engine.buildGraph === 'function' && Array.isArray(canvas.components)) {
+        canvas.engine.buildGraph(canvas.components, canvas.wires || []);
+      }
       const net = canvas.engine.getNetForPin(this.id, pinId);
       if (net) {
         if (net.sources && net.sources.length > 0) {
@@ -4394,30 +4414,67 @@ class ICDAC0808Component extends Component {
     rs.IOUT = Math.max(0, Math.min(255, Math.round((vOut / 5.0) * 255)));
 
     // Record sub-frame DAC sample history for DSO waveform rendering
-    const sim = window.ArduinoSim;
-    if (sim && typeof sim.simTime === 'number' && Number.isFinite(sim.simTime)) {
-      const tSec = sim.simTime / 1000;
-      if (!this.inst._dacHistory) this.inst._dacHistory = [];
-      const hist = this.inst._dacHistory;
-      const last = hist.length > 0 ? hist[hist.length - 1] : null;
-      if (last && tSec < last.t) {
-        hist.length = 0;
-      }
-      const prev = hist.length > 0 ? hist[hist.length - 1] : null;
-      if (!prev || Math.abs(vOut - prev.v) > 1e-6 || (tSec - prev.t) >= 0.0005) {
-        hist.push({ t: tSec, v: vOut });
-        if (hist.length > 4096) hist.splice(0, hist.length - 4096);
-      }
-    }
+    this._recordDacHistory(vOut);
 
     // Keep Arduino analog pinStates in sync if wired directly to an analog pin
     const outPn = this.getConnectedPinNum('IOUT');
+    rs._outPn = outPn;
+    const sim = window.ArduinoSim;
     if (outPn !== null && sim?.pinStates) {
       sim.pinStates['pin_' + outPn] = Math.max(0, Math.min(1023, Math.round((vOut / 5.0) * 1023)));
     }
 
     // Keep ElectricalEngine IOUT net updated if update() ran post-solve
     _icSetEngineOutputVoltage(this.id, 'IOUT', vOut, canvas);
+  }
+
+  /** Record a timestamped voltage point into _dacHistory for sub-frame DSO rendering. */
+  _recordDacHistory(vOut) {
+    const sim = window.ArduinoSim;
+    if (!sim || typeof sim.simTime !== 'number' || !Number.isFinite(sim.simTime)) return;
+    const tSec = sim.simTime / 1000;
+    if (!this.inst._dacHistory) this.inst._dacHistory = [];
+    const hist = this.inst._dacHistory;
+    const last = hist.length > 0 ? hist[hist.length - 1] : null;
+    if (last && tSec < last.t) {
+      hist.length = 0;
+    }
+    const prev = hist.length > 0 ? hist[hist.length - 1] : null;
+    if (!prev || Math.abs(vOut - prev.v) > 1e-6 || (tSec - prev.t) >= 0.0005) {
+      hist.push({ t: tSec, v: vOut });
+      if (hist.length > 4096) hist.splice(0, hist.length - 4096);
+    }
+  }
+
+  /** Lightweight sub-frame update when digital inputs change between animation frames. */
+  _updateSubframe(canvas) {
+    this.runtimeState = this.runtimeState || {};
+    const rs = this.runtimeState;
+    if (rs.powered === undefined || rs.vRef === undefined) {
+      this.update(canvas);
+      return;
+    }
+    const bitNames = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8'];
+    let code = 0;
+    for (let i = 0; i < 8; i++) {
+      const bit = this._readBit(bitNames[i], canvas);
+      rs[bitNames[i]] = bit ? 255 : 0;
+      if (bit) code |= (1 << (7 - i));
+    }
+    const powered = Boolean(rs.powered);
+    const iRef = powered ? (rs.vRef / rs.rRef) : 0;
+    const iOut = powered ? (iRef * (code / 256)) : 0;
+    const vOut = powered ? (iOut * rs.rLoad) : 0;
+    rs.code = code;
+    rs.bits = code;
+    rs.iOut_mA = iOut * 1000;
+    rs.vOut = vOut;
+    rs.IOUT = Math.max(0, Math.min(255, Math.round((vOut / 5.0) * 255)));
+    this._recordDacHistory(vOut);
+    const sim = window.ArduinoSim;
+    if (rs._outPn !== null && rs._outPn !== undefined && sim?.pinStates) {
+      sim.pinStates['pin_' + rs._outPn] = Math.max(0, Math.min(1023, Math.round((vOut / 5.0) * 1023)));
+    }
   }
 }
 

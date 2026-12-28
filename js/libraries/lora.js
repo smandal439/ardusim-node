@@ -182,6 +182,29 @@ window.ArduinoLibs['LoRa'] = {
       return null;
     }
 
+    function _findModuleNode(boardIdx) {
+      var fallback = null;
+      for (var k in bus.nodes) {
+        var n = bus.nodes[k];
+        if (!n || !n.inst || n.inst.type !== 'lora_module') continue;
+        if (n.boardIndex === boardIdx) return n;
+        if (!fallback && boardIdx === 0) fallback = n;
+      }
+      return fallback;
+    }
+
+    function _syncModuleProps(boardIdx) {
+      var mod = _findModuleNode(boardIdx);
+      if (!mod || !mod.inst || !mod.inst.props) return;
+      mod.inst.props.frequency = _frequency;
+      mod.inst.props.spreadingFactor = _spreadingFactor;
+      mod.inst.props.bandwidth = _bandwidth;
+      mod.inst.props.codingRate = _codingRate;
+      mod.inst.props.txPower = _txPower;
+      mod.inst.props.syncWord = _syncWord;
+      mod.inst.props.crcEnabled = _crcEnabled;
+    }
+
     // ── LoRa PHY simulation ──
     // Calculates data rate based on SF, BW, CR
     // Bit Rate = SF * (BW / 2^SF) * (4 / CR)
@@ -278,6 +301,7 @@ window.ArduinoLibs['LoRa'] = {
         _myNodeId = self.boardIndex || 0;
         _frequency = freq || 868000000;
 
+        var myMod = _findModuleNode(_myNodeId);
         bus.nodes[_myNodeId] = {
           frequency: _frequency,
           spreadingFactor: _spreadingFactor,
@@ -288,8 +312,9 @@ window.ArduinoLibs['LoRa'] = {
           crcEnabled: _crcEnabled,
           initialized: true,
           simulator: self,
-          x: 0, y: 0, // Updated by component step()
+          x: myMod ? myMod.x : 0, y: myMod ? myMod.y : 0,
         };
+        _syncModuleProps(_myNodeId);
 
         _initialized = true;
 
@@ -441,6 +466,18 @@ window.ArduinoLibs['LoRa'] = {
         var payload = new Uint8Array(_txBuffer);
         var airtime = _calcPacketAirtime(payload.length);
 
+        var txMod = _findModuleNode(_myNodeId);
+        if (txMod) {
+          var nowTx = Date.now();
+          txMod.lastTxTime = nowTx;
+          txMod.txCount = (txMod.txCount || 0) + 1;
+          if (txMod.inst && txMod.inst._state) {
+            txMod.inst._state.lastTxTime = nowTx;
+            txMod.inst._state.txCount = txMod.txCount;
+          }
+          _syncModuleProps(_myNodeId);
+        }
+
         self._serialLog('[LoRa] TX ' + payload.length + 'B @ ' + _freqToStr(_frequency) +
           ' | SF' + _spreadingFactor + ' BW' + (_bandwidth / 1000) + 'k | ' + airtime + 'ms\n', 'system');
         self._serialLog('[LoRa] Payload: ' + _dataToStr(payload) + '\n', 'system');
@@ -461,10 +498,13 @@ window.ArduinoLibs['LoRa'] = {
 
               // Calculate simulated RSSI/SNR based on canvas distance
               var myNode = _getMyNode();
-              var rssi = myNode ? _calcRssi(target.x || 0, target.y || 0) : -50;
-              var snr = myNode ? _calcSnr(target.x || 0, target.y || 0) : 0;
+              var peerMod = _findModuleNode(destIdx);
+              var targetX = peerMod ? peerMod.x : (target.x || 0);
+              var targetY = peerMod ? peerMod.y : (target.y || 0);
+              var rssi = myNode ? _calcRssi(targetX, targetY) : -50;
+              var snr = myNode ? _calcSnr(targetX, targetY) : 0;
 
-              (function(t, r, s, pkt, at, boardNum) {
+              (function(t, r, s, pkt, at, boardNum, dIdx) {
                 setTimeout(function() {
                   // Store packet in target's RX buffer
                   t._rxBuffer = Array.from(pkt);
@@ -472,10 +512,26 @@ window.ArduinoLibs['LoRa'] = {
                   t._lastPacketSnr = s;
                   t._lastPacketAirtime = at;
 
+                  var rxMod = _findModuleNode(dIdx);
+                  if (rxMod) {
+                    var nowRx = Date.now();
+                    rxMod.lastRxTime = nowRx;
+                    rxMod.rxCount = (rxMod.rxCount || 0) + 1;
+                    rxMod.lastRxMeta = { from: 'Board_' + (_myNodeId + 1), payload: _dataToStr(pkt), rssi: r, snr: s, toa: at };
+                    if (rxMod.inst) {
+                      if (rxMod.inst._state) {
+                        rxMod.inst._state.lastRxTime = nowRx;
+                        rxMod.inst._state.rxCount = rxMod.rxCount;
+                        rxMod.inst._state.lastRxMeta = rxMod.lastRxMeta;
+                      }
+                      if (rxMod.inst.setPin) rxMod.inst.setPin('DIO0', 1);
+                    }
+                  }
+
                   self._serialLog('[LoRa] → Delivered to Board ' + boardNum +
                     ' | RSSI=' + r + 'dBm SNR=' + s + 'dB\n', 'system');
                 }, Math.max(5, airtime / (self.speed || 1)));
-              })(target, rssi, snr, payload, airtime, destIdx + 1);
+              })(target, rssi, snr, payload, airtime, destIdx + 1, destIdx);
 
               delivered = true;
             }
@@ -511,6 +567,10 @@ window.ArduinoLibs['LoRa'] = {
           _lastPacketRssi = node._lastPacketRssi || -100;
           _lastPacketSnr = node._lastPacketSnr || 0;
           node._rxBuffer = [];
+          var rxMod = _findModuleNode(_myNodeId);
+          if (rxMod && rxMod.inst && rxMod.inst.setPin) {
+            rxMod.inst.setPin('DIO0', 0);
+          }
           self._serialLog('[LoRa] RX ' + _rxBuffer.length + 'B | RSSI=' + _lastPacketRssi +
             'dBm SNR=' + _lastPacketSnr + 'dB\n', 'system');
           return _rxBuffer.length;

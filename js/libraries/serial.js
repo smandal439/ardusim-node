@@ -214,7 +214,10 @@ window.ArduinoLibs['Serial'] = {
     return {
       /* Serial */
       serialBegin: function(baud) {
-        self.serialBaud = baud;
+        var parsed = Number(baud);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          self.serialBaud = Math.round(parsed);
+        }
         self._serialLog('[Serial] Opened at ' + baud + ' baud\n', 'system');
         _setPin(_uartTxPin(), 1);
         _setPin(_uartRxPin(), 1);
@@ -242,7 +245,8 @@ window.ArduinoLibs['Serial'] = {
       serialPrintf: function(fmt) {
         var args = Array.prototype.slice.call(arguments, 1);
         var i = 0;
-        var str = String(fmt).replace(/%([-+# 0]*)(\d*)(?:\.(\d+))?([dusfxXeEgGoc])/g, function(_, flags, width, prec, spec) {
+        var str = String(fmt).replace(/%([-+# 0]*)(\d*)(?:\.(\d+))?([dusfxXeEgGoc%])/g, function(_, flags, width, prec, spec) {
+          if (spec === '%') return '%';
           var v = args[i++];
           if (v === undefined) return '';
           var decimals = prec !== undefined ? Number(prec) : (spec === 'f' ? 6 : undefined);
@@ -420,7 +424,10 @@ window.ArduinoLibs['Serial'] = {
           }
           var out = {};
           out[prefix + 'Begin'] = function(baud, _cfg, rxPin, txPin) {
-            self.serialBaud = baud;
+            var parsed = Number(baud);
+            if (Number.isFinite(parsed) && parsed > 0 && self.serialBaud == null) {
+              self.serialBaud = Math.round(parsed);
+            }
             if (rxPin !== undefined && Number(rxPin) >= 0) self._hwSerialRxPins[uartNum] = Number(rxPin);
             if (txPin !== undefined && Number(txPin) >= 0) self._hwSerialTxPins[uartNum] = Number(txPin);
             var pins = getPins();

@@ -1,0 +1,440 @@
+{
+  "id": "74hc_595_shift_resister",
+  "name": "74HC 595 shift resister",
+  "icon": "🔧",
+  "desc": "A custom 74HC 595 shift resister circuit example.",
+  "tags": [
+    "shift register",
+    "shift out",
+    "digital ic",
+    "arduino"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "comp_1796561218944_4v7ae",
+        "type": "ic_74hc595",
+        "x": 360,
+        "y": 280,
+        "rotation": 0,
+        "props": {
+          "labelOffsetX": 35,
+          "labelOffsetY": -55
+        }
+      },
+      {
+        "id": "comp_1796561227559_itx4n",
+        "type": "arduino_uno",
+        "x": 10,
+        "y": 220,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "comp_1796561236518_pae20",
+        "type": "multi_led_array",
+        "x": 565,
+        "y": 205,
+        "rotation": 0,
+        "props": {
+          "label": "8-LED ARRAY"
+        }
+      },
+      {
+        "id": "comp_1796561699332_b27sy",
+        "type": "power_5v",
+        "x": 345,
+        "y": 145,
+        "rotation": 0,
+        "props": {}
+      },
+      {
+        "id": "comp_1796561709036_bbxt7",
+        "type": "power_gnd",
+        "x": 465,
+        "y": 465,
+        "rotation": 0,
+        "props": {}
+      }
+    ],
+    "wires": [
+      {
+        "id": "wire_1796561260302_evra4",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "QA"
+        },
+        "to": {
+          "instId": "comp_1796561236518_pae20",
+          "pinId": "l1"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 377,
+            "y": 245
+          },
+          {
+            "x": 520,
+            "y": 245
+          },
+          {
+            "x": 520,
+            "y": 299
+          },
+          {
+            "x": 580,
+            "y": 299
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561263408_5rpri",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "QB"
+        },
+        "to": {
+          "instId": "comp_1796561236518_pae20",
+          "pinId": "l2"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 360,
+            "y": 360
+          },
+          {
+            "x": 595,
+            "y": 360
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561265972_lv7ih",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "QC"
+        },
+        "to": {
+          "instId": "comp_1796561236518_pae20",
+          "pinId": "l3"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561268432_smjjc",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "QD"
+        },
+        "to": {
+          "instId": "comp_1796561236518_pae20",
+          "pinId": "l4"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561272361_90ft1",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "QE"
+        },
+        "to": {
+          "instId": "comp_1796561236518_pae20",
+          "pinId": "l5"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 411,
+            "y": 375
+          },
+          {
+            "x": 640,
+            "y": 375
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561275476_53mq6",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "QF"
+        },
+        "to": {
+          "instId": "comp_1796561236518_pae20",
+          "pinId": "l6"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 428,
+            "y": 390
+          },
+          {
+            "x": 655,
+            "y": 390
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561278106_ve1su",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "QG"
+        },
+        "to": {
+          "instId": "comp_1796561236518_pae20",
+          "pinId": "l7"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 445,
+            "y": 415
+          },
+          {
+            "x": 670,
+            "y": 415
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561281016_h5lfh",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "QH"
+        },
+        "to": {
+          "instId": "comp_1796561236518_pae20",
+          "pinId": "l8"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 462,
+            "y": 440
+          },
+          {
+            "x": 685,
+            "y": 440
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561284856_jf0sa",
+        "from": {
+          "instId": "comp_1796561227559_itx4n",
+          "pinId": "GND2"
+        },
+        "to": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "GND"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 124,
+            "y": 460
+          },
+          {
+            "x": 480,
+            "y": 460
+          },
+          {
+            "x": 480,
+            "y": 330
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561292303_q8b9q",
+        "from": {
+          "instId": "comp_1796561227559_itx4n",
+          "pinId": "GND2"
+        },
+        "to": {
+          "instId": "comp_1796561236518_pae20",
+          "pinId": "gnd"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 124,
+            "y": 460
+          },
+          {
+            "x": 700,
+            "y": 460
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561342298_owhq7",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "RCLK"
+        },
+        "to": {
+          "instId": "comp_1796561227559_itx4n",
+          "pinId": "D4"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 428,
+            "y": 208
+          },
+          {
+            "x": 208,
+            "y": 208
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561360962_8d6ao",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "SRCLK"
+        },
+        "to": {
+          "instId": "comp_1796561227559_itx4n",
+          "pinId": "D3"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 445,
+            "y": 140
+          },
+          {
+            "x": 220,
+            "y": 140
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561371449_9jvm8",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "SER"
+        },
+        "to": {
+          "instId": "comp_1796561227559_itx4n",
+          "pinId": "D2"
+        },
+        "color": "#9C27B0",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561597663_gs8y8",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "OE"
+        },
+        "to": {
+          "instId": "comp_1796561227559_itx4n",
+          "pinId": "GND1"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561705982_z0u7l",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "VCC"
+        },
+        "to": {
+          "instId": "comp_1796561699332_b27sy",
+          "pinId": "vcc"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796561712560_ceymp",
+        "from": {
+          "instId": "comp_1796561709036_bbxt7",
+          "pinId": "gnd"
+        },
+        "to": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "GND"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1796563826791_o78um",
+        "from": {
+          "instId": "comp_1796561218944_4v7ae",
+          "pinId": "SRCLR"
+        },
+        "to": {
+          "instId": "comp_1796561699332_b27sy",
+          "pinId": "vcc"
+        },
+        "color": "#e53935",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ],
+    "annotations": [],
+    "plcProgram": {
+      "mode": "code",
+      "rungs": [
+        {
+          "elements": [
+            {
+              "type": "NO",
+              "input": "I0_0"
+            }
+          ],
+          "output": "Q0_0"
+        }
+      ]
+    }
+  },
+  "files": {
+    "sketch.ino": "#include <ShiftOut.h>\n\nconst int dataPin = 2;  \nconst int latchPin = 4; \nconst int clockPin = 3; \n\nvoid setup() {\n  pinMode(dataPin, OUTPUT);\n  pinMode(clockPin, OUTPUT);\n  pinMode(latchPin, OUTPUT);\n}\n\nvoid loop() {\n  for (int i = 0; i < 256; i++) {\n    digitalWrite(latchPin, LOW);\n    shiftOut(dataPin, clockPin, LSBFIRST, i);\n    digitalWrite(latchPin, HIGH);\n    delay(1000); \n  }\n}"
+  }
+}

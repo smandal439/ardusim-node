@@ -193,9 +193,16 @@ var NetworkPacketBus = (function(global) {
 
         const targetBoardIdx = boards.indexOf(targetInst);
         let targetSim = null;
-        if (targetBoardIdx === 0) targetSim = global.ArduinoSim;
-        else if (targetBoardIdx === 1) targetSim = (global.app && global.app.sim2) || (global.ArduinoSim && global.ArduinoSim.boardIndex === 1 ? global.ArduinoSim : null);
-        else targetSim = global.ArduinoSim;
+        if (targetBoardIdx === 0) {
+          targetSim = global.ArduinoSim;
+        } else if (targetBoardIdx === 1) {
+          targetSim = (global.App && global.App.sim2) ||
+                      (global.app && global.app.sim2) ||
+                      (global.ArduinoSim && global.ArduinoSim.boardIndex === 1 ? global.ArduinoSim : null);
+        } else if (targetBoardIdx >= 2) {
+          targetSim = (global.App && global.App.sims && global.App.sims[targetBoardIdx]) ||
+                      (global.ArduinoSim && global.ArduinoSim.boardIndex === targetBoardIdx ? global.ArduinoSim : null);
+        }
 
         if (targetSim) {
           const pinId = String(target.pinId).toUpperCase();
@@ -275,7 +282,10 @@ var NetworkPacketBus = (function(global) {
 
           if (strData.includes('\n') || strData.includes('\r') || strData.includes('\x1A')) {
             if (!targetInst._atParser && global.ArduinoLibs && global.ArduinoLibs['GSM'] && global.ArduinoLibs['GSM'].runtime) {
-              targetInst._atParser = global.ArduinoLibs['GSM'].runtime(fromSim || {});
+              const simCtx = fromSim && typeof fromSim._serialLog === 'function'
+                ? fromSim
+                : Object.assign({ _serialLog: function() {} }, fromSim || {});
+              targetInst._atParser = global.ArduinoLibs['GSM'].runtime(simCtx);
             }
             if (targetInst._atParser && targetInst._atParser.processStream) {
               const buffered = targetInst._uartRxBuffer.splice(0, targetInst._uartRxBuffer.length).join('');
@@ -363,14 +373,15 @@ var NetworkPacketBus = (function(global) {
       if (proto === 'lora') mediumName = `Sub-1GHz LoRa RF (${meta.frequency ? (meta.frequency / 1e6).toFixed(1) + ' MHz' : '868.0 MHz'})`;
       else if (proto === 'espnow') mediumName = '2.4 GHz 802.11 Wi-Fi Direct (ESP-NOW)';
       else if (proto === 'zigbee') mediumName = '2.4 GHz IEEE 802.15.4 Mesh (Zigbee)';
-      else if (proto === 'can') mediumName = 'CAN 2.0B ISO 11898-2 Differential Bus (500 kbps)';
-      else if (proto === 'ethernet') mediumName = 'IEEE 802.3 100BASE-TX Ethernet (W5500 SPI)';
+      else if (proto === 'can') mediumName = `CAN 2.0B ISO 11898-2 Differential Bus (${meta.baudRate ? Math.round(meta.baudRate / 1000) + ' kbps' : '500 kbps'})`;
+      else if (proto === 'ethernet') mediumName = meta.medium || 'IEEE 802.3 Ethernet (100BASE-TX / 1000BASE-T)';
       else if (proto === 'mqtt') mediumName = 'MQTT v3.1.1 over TCP / WebSocket';
       else if (proto === 'http') mediumName = 'HTTP/1.1 over TCP';
+      else if (proto === 'coap') mediumName = 'CoAP (RFC 7252) over UDP (Port ' + (meta.port || 5683) + ')';
       else if (proto === 'ws') mediumName = 'WebSocket RFC 6455 over TCP (Port ' + (meta.port || 81) + ')';
       else if (proto === 'ble') mediumName = 'Bluetooth 5.0 Low Energy (2.4 GHz GFSK)';
       else if (proto === 'gsm') mediumName = 'Cellular Radio (2G GSM / 4G LTE / 5G NR)';
-      else if (proto === 'uart') mediumName = 'Asynchronous Serial TTL (UART 8-N-1)';
+      else if (proto === 'uart') mediumName = meta.medium || 'Asynchronous Serial TTL (UART 8-N-1)';
 
       // 1. Build Dissector Tree HTML
       let treeHtml = '';
@@ -407,18 +418,20 @@ var NetworkPacketBus = (function(global) {
           <div class="packet-tree-field"><span class="packet-tree-key">RTR:</span><span class="packet-tree-val">${meta.rtr ? 'Remote Transmission Request' : 'Data Frame'}</span></div>
         `;
       } else if (proto === 'espnow') {
+        const ch = Number(meta.channel) || 1;
+        const freqMhz = 2407 + ch * 5;
         protoDetails = `
           <div class="packet-tree-field"><span class="packet-tree-key">Transmitter MAC:</span><span class="packet-tree-val">${pkt.from}</span></div>
           <div class="packet-tree-field"><span class="packet-tree-key">Destination MAC:</span><span class="packet-tree-val">${pkt.to}</span></div>
           <div class="packet-tree-field"><span class="packet-tree-key">Frame Type:</span><span class="packet-tree-val">${pkt.to === 'FF:FF:FF:FF:FF:FF' ? 'Broadcast Action Frame' : 'Unicast Management Action Frame'}</span></div>
-          <div class="packet-tree-field"><span class="packet-tree-key">Channel:</span><span class="packet-tree-val">1 (2.412 GHz)</span></div>
+          <div class="packet-tree-field"><span class="packet-tree-key">Channel:</span><span class="packet-tree-val">${ch} (${(freqMhz / 1000).toFixed(3)} GHz)</span></div>
         `;
       } else if (proto === 'zigbee') {
         protoDetails = `
           <div class="packet-tree-field"><span class="packet-tree-key">PAN Identifier:</span><span class="packet-tree-val">${meta.panId != null ? '0x' + Number(meta.panId).toString(16).toUpperCase() : '0x1234'}</span></div>
           <div class="packet-tree-field"><span class="packet-tree-key">Source Node:</span><span class="packet-tree-val">${pkt.from}</span></div>
           <div class="packet-tree-field"><span class="packet-tree-key">Destination Node:</span><span class="packet-tree-val">${pkt.to}</span></div>
-          <div class="packet-tree-field"><span class="packet-tree-key">802.15.4 Channel:</span><span class="packet-tree-val">${meta.channel || 11} (2.405 GHz)</span></div>
+          <div class="packet-tree-field"><span class="packet-tree-key">802.15.4 Channel:</span><span class="packet-tree-val">${meta.channel || 11} (${(2405 + ((Number(meta.channel) || 11) - 11) * 5) / 1000} GHz)</span></div>
         `;
       } else if (proto === 'ethernet') {
         protoDetails = `
@@ -428,11 +441,19 @@ var NetworkPacketBus = (function(global) {
           ${meta.path ? `<div class="packet-tree-field"><span class="packet-tree-key">HTTP Request:</span><span class="packet-tree-val">${meta.method || 'GET'} ${meta.path}</span></div>` : ''}
         `;
       } else if (proto === 'mqtt') {
+        const qosVal = meta.qos != null ? Number(meta.qos) : 0;
+        const qosLabel = qosVal === 2 ? '2 (Exactly once)' : qosVal === 1 ? '1 (At least once)' : '0 (At most once delivery)';
         protoDetails = `
           <div class="packet-tree-field"><span class="packet-tree-key">Message Type:</span><span class="packet-tree-val">${meta.type || 'PUBLISH'}</span></div>
           <div class="packet-tree-field"><span class="packet-tree-key">Topic Name:</span><span class="packet-tree-val" style="color:#00e5ff;">${meta.topic || 'unknown'}</span></div>
-          <div class="packet-tree-field"><span class="packet-tree-key">QoS Level:</span><span class="packet-tree-val">0 (At most once delivery)</span></div>
-          <div class="packet-tree-field"><span class="packet-tree-key">Retain:</span><span class="packet-tree-val">false</span></div>
+          <div class="packet-tree-field"><span class="packet-tree-key">QoS Level:</span><span class="packet-tree-val">${qosLabel}</span></div>
+          <div class="packet-tree-field"><span class="packet-tree-key">Retain:</span><span class="packet-tree-val">${meta.retain ? 'true' : 'false'}</span></div>
+        `;
+      } else if (proto === 'coap') {
+        protoDetails = `
+          <div class="packet-tree-field"><span class="packet-tree-key">CoAP Method:</span><span class="packet-tree-val">${meta.method || 'GET'}</span></div>
+          <div class="packet-tree-field"><span class="packet-tree-key">URI Path:</span><span class="packet-tree-val" style="color:#00e5ff;">${meta.path || '/'}</span></div>
+          <div class="packet-tree-field"><span class="packet-tree-key">Response Code:</span><span class="packet-tree-val">${meta.code != null ? meta.code : 69}</span></div>
         `;
       } else if (proto === 'http') {
         protoDetails = `
@@ -469,7 +490,7 @@ var NetworkPacketBus = (function(global) {
         protoDetails = `
           <div class="packet-tree-field"><span class="packet-tree-key">Source Pin:</span><span class="packet-tree-val">${pkt.from}</span></div>
           <div class="packet-tree-field"><span class="packet-tree-key">Destination Pin:</span><span class="packet-tree-val">${pkt.to}</span></div>
-          <div class="packet-tree-field"><span class="packet-tree-key">Baud Rate:</span><span class="packet-tree-val">115200 bps</span></div>
+          <div class="packet-tree-field"><span class="packet-tree-key">Baud Rate:</span><span class="packet-tree-val">${meta.baudRate || 115200} bps</span></div>
         `;
       }
 
@@ -563,20 +584,30 @@ var NetworkPacketBus = (function(global) {
           for (let i = 0; i < str.length; i++) payloadBytes.push(str.charCodeAt(i) & 0xFF);
         }
 
-        // Ethernet MAC encapsulation
-        const fromIdx = Number(pkt.fromBoard) || 0;
-        const toIdx = (pkt.toBoard != null && pkt.toBoard !== 'all') ? (Number(pkt.toBoard) || 0) : 0xFF;
+        // Ethernet MAC & IPv4 host mapping (handles both numeric board indexes and string device IDs)
+        const _hostOctet = (ref) => {
+          if (ref === null || ref === undefined || ref === 'all') return 0xFF;
+          if (typeof ref === 'number' && Number.isFinite(ref)) return Math.max(1, (ref + 1) & 0xFF);
+          const s = String(ref).trim();
+          if (/^\d+$/.test(s)) return Math.max(1, (Number(s) + 1) & 0xFF);
+          let h = 0;
+          for (let i = 0; i < s.length; i++) h = ((h * 31) + s.charCodeAt(i)) & 0xFFFF;
+          return 10 + (h % 240);
+        };
+        const fromOctet = _hostOctet(pkt.fromBoard);
+        const isBroadcast = pkt.toBoard === 'all' || pkt.toBoard === 0xFF || pkt.to === 'Broadcast' || pkt.to === 'all';
+        const toOctet = isBroadcast ? 0xFF : _hostOctet(pkt.toBoard);
 
-        const srcMac = [0x02, 0x00, 0x00, 0x00, 0x00, (fromIdx + 1) & 0xFF];
-        const dstMac = (toIdx === 0xFF || pkt.to === 'Broadcast' || pkt.to === 'all')
+        const srcMac = [0x02, 0x00, 0x00, 0x00, 0x00, fromOctet & 0xFF];
+        const dstMac = isBroadcast
           ? [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
-          : [0x02, 0x00, 0x00, 0x00, 0x00, (toIdx + 1) & 0xFF];
+          : [0x02, 0x00, 0x00, 0x00, 0x00, toOctet & 0xFF];
 
         // IPv4 Header configuration
-        const srcIp = [192, 168, 4, Math.max(1, (fromIdx + 1) & 0xFF)];
-        const dstIp = (toIdx === 0xFF || pkt.to === 'Broadcast' || pkt.to === 'all')
+        const srcIp = [192, 168, 4, fromOctet & 0xFF];
+        const dstIp = isBroadcast
           ? [255, 255, 255, 255]
-          : [192, 168, 4, Math.max(1, (toIdx + 1) & 0xFF)];
+          : [192, 168, 4, toOctet & 0xFF];
 
         // Port mapping for native Wireshark dissection
         let srcPort = 19800;
@@ -839,6 +870,7 @@ var NetworkPacketBus = (function(global) {
         can: '#ff9100',
         mqtt: '#ff4081',
         http: '#7c4dff',
+        coap: '#00bfa5',
         ws: '#00b4d8',
         ble: '#2979ff',
         gsm: '#e67e22',

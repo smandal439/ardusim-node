@@ -1,0 +1,147 @@
+{
+  "id": "sw420_vibration_alarm",
+  "name": "SW-420 Vibration & Tilt Alarm",
+  "icon": "📳",
+  "desc": "Detect shock, seismic tremor, or tilt using an SW-420 vibration module and trigger a latching warning LED and piezo alarm.",
+  "tags": [
+    "sensor",
+    "vibration",
+    "sw420",
+    "tilt",
+    "alarm",
+    "arduino"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 140,
+        "y": 140,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "s1",
+        "type": "vibration_sensor",
+        "x": 430,
+        "y": 145,
+        "rotation": 0,
+        "props": {
+          "vibration": 0,
+          "threshold": 40
+        }
+      },
+      {
+        "id": "led1",
+        "type": "led",
+        "x": 445,
+        "y": 35,
+        "rotation": 0,
+        "props": {
+          "color": "#ff3333",
+          "colorName": "Red"
+        }
+      },
+      {
+        "id": "r1",
+        "type": "resistor",
+        "x": 505,
+        "y": 50,
+        "rotation": 0,
+        "props": {
+          "value": 220,
+          "unit": "Ω"
+        }
+      },
+      {
+        "id": "bz1",
+        "type": "buzzer",
+        "x": 525,
+        "y": 155,
+        "rotation": 0,
+        "props": {
+          "frequency": 2300,
+          "mode": "auto"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": { "instId": "b1", "pinId": "5V" },
+        "to": { "instId": "s1", "pinId": "VCC" },
+        "color": "#ef4444",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w2",
+        "from": { "instId": "b1", "pinId": "GND1" },
+        "to": { "instId": "s1", "pinId": "GND" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w3",
+        "from": { "instId": "s1", "pinId": "DO" },
+        "to": { "instId": "b1", "pinId": "D2" },
+        "color": "#f97316",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w4",
+        "from": { "instId": "b1", "pinId": "D12" },
+        "to": { "instId": "led1", "pinId": "anode" },
+        "color": "#ef4444",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w5",
+        "from": { "instId": "led1", "pinId": "cathode" },
+        "to": { "instId": "r1", "pinId": "p1" },
+        "color": "#94a3b8",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w6",
+        "from": { "instId": "r1", "pinId": "p2" },
+        "to": { "instId": "b1", "pinId": "GND2" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w7",
+        "from": { "instId": "b1", "pinId": "D8" },
+        "to": { "instId": "bz1", "pinId": "vcc" },
+        "color": "#f59e0b",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w8",
+        "from": { "instId": "bz1", "pinId": "gnd" },
+        "to": { "instId": "b1", "pinId": "GND3" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ]
+  },
+  "code": "/*\n * SW-420 Vibration & Tilt Security Alarm\n *\n * Move Shake slider >= Thresh (40%) to trigger vibration alarm.\n */\n\nconst int VIB_PIN = 2;\nconst int ALARM_LED = 12;\nconst int BUZZER_PIN = 8;\n\nint shakeEvents = 0;\n\nvoid setup() {\n  Serial.begin(115200);\n  pinMode(VIB_PIN, INPUT);\n  pinMode(ALARM_LED, OUTPUT);\n  pinMode(BUZZER_PIN, OUTPUT);\n  Serial.println(\"SW-420 Vibration Monitor Ready\");\n}\n\nvoid loop() {\n  int hit = digitalRead(VIB_PIN);\n  if (hit == HIGH) {\n    shakeEvents++;\n    digitalWrite(ALARM_LED, HIGH);\n    tone(BUZZER_PIN, 2600, 150);\n    Serial.print(\"VIBRATION ALERT! Event #\");\n    Serial.println(shakeEvents);\n  } else {\n    digitalWrite(ALARM_LED, LOW);\n  }\n  delay(200);\n}\n"
+}

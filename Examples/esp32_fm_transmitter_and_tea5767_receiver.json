@@ -1,0 +1,273 @@
+{
+  "id": "esp32_fm_transmitter_and_tea5767_receiver",
+  "name": "ESP32 FM Transmitter + TEA5767 Receiver",
+  "icon": "📡",
+  "desc": "Broadcast custom FM stations with RDS using an Si4713 FM Transmitter and receive them live on a TEA5767 FM Radio Receiver with SSD1306 OLED and speaker output.",
+  "tags": [
+    "ESP32",
+    "FM",
+    "TRANSMITTER",
+    "SI4713",
+    "TEA5767",
+    "RADIO",
+    "RDS",
+    "I2C",
+    "OLED",
+    "AUDIO"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "esp",
+        "type": "esp32_devkit_v1",
+        "x": 240,
+        "y": 120,
+        "rotation": 0,
+        "props": {
+          "label": "ESP32"
+        }
+      },
+      {
+        "id": "tx1",
+        "type": "fm_transmitter",
+        "x": 500,
+        "y": 65,
+        "rotation": 0,
+        "props": {
+          "label": "FM TX",
+          "frequency": 96.0,
+          "stationName": "Campus FM",
+          "txPower": 115,
+          "txEnabled": 1,
+          "audioMode": "auto"
+        }
+      },
+      {
+        "id": "rx1",
+        "type": "tea5767",
+        "x": 500,
+        "y": 245,
+        "rotation": 0,
+        "props": {
+          "label": "TEA5767 RX",
+          "frequency": 96.0,
+          "mute": 0,
+          "standby": 0,
+          "band": "india_eu"
+        }
+      },
+      {
+        "id": "spk1",
+        "type": "speaker_4ohm",
+        "x": 675,
+        "y": 65,
+        "rotation": 0,
+        "props": {
+          "label": "SPEAKER",
+          "impedance": 4,
+          "power_rating": 3
+        }
+      },
+      {
+        "id": "oled1",
+        "type": "oled_ssd1306",
+        "x": 660,
+        "y": 255,
+        "rotation": 0,
+        "props": {
+          "address": "0x3C",
+          "label": "OLED"
+        }
+      },
+      {
+        "id": "btn_freq",
+        "type": "push_button",
+        "x": 70,
+        "y": 150,
+        "rotation": 0,
+        "props": {
+          "pressed": false,
+          "label": "CH/FREQ",
+          "mode": "momentary"
+        }
+      },
+      {
+        "id": "btn_rf",
+        "type": "push_button",
+        "x": 70,
+        "y": 235,
+        "rotation": 0,
+        "props": {
+          "pressed": false,
+          "label": "RF ON/OFF",
+          "mode": "momentary"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w_tx_vcc",
+        "from": { "instId": "esp", "pinId": "3V3" },
+        "to": { "instId": "tx1", "pinId": "VCC" },
+        "color": "#ef4444",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_tx_gnd",
+        "from": { "instId": "esp", "pinId": "GND2" },
+        "to": { "instId": "tx1", "pinId": "GND" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_tx_sda",
+        "from": { "instId": "esp", "pinId": "D21" },
+        "to": { "instId": "tx1", "pinId": "SDA" },
+        "color": "#22c55e",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_tx_scl",
+        "from": { "instId": "esp", "pinId": "D22" },
+        "to": { "instId": "tx1", "pinId": "SCL" },
+        "color": "#3b82f6",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_rx_vcc",
+        "from": { "instId": "esp", "pinId": "3V3" },
+        "to": { "instId": "rx1", "pinId": "VCC" },
+        "color": "#ef4444",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_rx_gnd",
+        "from": { "instId": "esp", "pinId": "GND2" },
+        "to": { "instId": "rx1", "pinId": "GND" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_rx_sda",
+        "from": { "instId": "esp", "pinId": "D21" },
+        "to": { "instId": "rx1", "pinId": "SDA" },
+        "color": "#22c55e",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_rx_scl",
+        "from": { "instId": "esp", "pinId": "D22" },
+        "to": { "instId": "rx1", "pinId": "SCL" },
+        "color": "#3b82f6",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_oled_vcc",
+        "from": { "instId": "esp", "pinId": "3V3" },
+        "to": { "instId": "oled1", "pinId": "vcc" },
+        "color": "#ef4444",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_oled_gnd",
+        "from": { "instId": "esp", "pinId": "GND2" },
+        "to": { "instId": "oled1", "pinId": "gnd" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_oled_sda",
+        "from": { "instId": "esp", "pinId": "D21" },
+        "to": { "instId": "oled1", "pinId": "sda" },
+        "color": "#22c55e",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_oled_scl",
+        "from": { "instId": "esp", "pinId": "D22" },
+        "to": { "instId": "oled1", "pinId": "scl" },
+        "color": "#3b82f6",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_spk_pos",
+        "from": { "instId": "rx1", "pinId": "L_OUT" },
+        "to": { "instId": "spk1", "pinId": "pos" },
+        "color": "#f59e0b",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_spk_neg",
+        "from": { "instId": "rx1", "pinId": "GND" },
+        "to": { "instId": "spk1", "pinId": "neg" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_btn_freq",
+        "from": { "instId": "esp", "pinId": "D14" },
+        "to": { "instId": "btn_freq", "pinId": "p1" },
+        "color": "#06b6d4",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_btn_freq_gnd",
+        "from": { "instId": "btn_freq", "pinId": "p3" },
+        "to": { "instId": "esp", "pinId": "GND1" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_btn_rf",
+        "from": { "instId": "esp", "pinId": "D27" },
+        "to": { "instId": "btn_rf", "pinId": "p1" },
+        "color": "#f97316",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_btn_rf_gnd",
+        "from": { "instId": "btn_rf", "pinId": "p3" },
+        "to": { "instId": "esp", "pinId": "GND1" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ]
+  },
+  "code": "/*\n * ESP32 FM Transmitter (Si4713) + TEA5767 FM Receiver Link\n *\n * Broadcasts custom FM stations on open Indian FM frequencies using the\n * Si4713 FM Transmitter (0x63) and receives them live on the TEA5767 (0x60).\n *\n * Controls:\n *   D14 button = Cycle broadcast channel (96.0 / 99.5 / 103.3 / 105.5 MHz)\n *   D27 button = Toggle FM Transmitter RF ON / OFF (hear carrier vs static)\n *   Serial     = Send 't' to toggle TX RF, 'n' for next channel, or freq (e.g. 96.0)\n */\n\n#include <Wire.h>\n#include <Adafruit_Si4713.h>\n#include <TEA5767.h>\n#include <Adafruit_SSD1306.h>\n\n#define BTN_FREQ 14\n#define BTN_RF   27\n\nAdafruit_Si4713 tx(-1);\nTEA5767 rx;\nAdafruit_SSD1306 display(128, 64, &Wire, -1);\n\nconst int NUM_CHANNELS = 4;\nconst float TX_FREQS[] = { 96.0, 99.5, 103.3, 105.5 };\nconst char* TX_NAMES[] = { \"Campus FM 96.0\", \"Hostel Beats\", \"Tech Radio 103\", \"Night Vibes\" };\n\nint chIdx = 0;\nbool rfOn = true;\nfloat currentFreq = 96.0;\n\nbool lastFreqBtn = HIGH;\nbool lastRfBtn = HIGH;\nunsigned long lastPressMs = 0;\nbool hasPressed = false;\n\nvoid updateOLED() {\n  int sig = rx.getSignalLevel();\n  bool st = rx.isStereo();\n\n  display.clearDisplay();\n  display.setTextColor(SSD1306_WHITE);\n  display.setTextSize(1);\n  display.setCursor(0, 0);\n  display.print(rfOn ? \"TX: ON AIR\" : \"TX: RF OFF\");\n  display.setCursor(98, 0);\n  display.print(st ? \"ST\" : \"MO\");\n\n  display.setTextSize(2);\n  display.setCursor(0, 15);\n  display.print(currentFreq, 1);\n  display.setTextSize(1);\n  display.setCursor(76, 21);\n  display.print(\"MHz\");\n\n  display.setCursor(0, 38);\n  display.print(rx.getStationName());\n\n  display.drawRect(0, 52, 92, 10, SSD1306_WHITE);\n  int barW = (sig * 88) / 15;\n  if (barW > 0) display.fillRect(2, 54, barW, 6, SSD1306_WHITE);\n  display.setCursor(96, 53);\n  display.print(\"S:\");\n  display.print(sig);\n  display.display();\n}\n\nvoid applyChannel(int idx) {\n  chIdx = (idx + NUM_CHANNELS) % NUM_CHANNELS;\n  currentFreq = TX_FREQS[chIdx];\n  tx.tuneFM(currentFreq * 100);\n  tx.setRDSstation(TX_NAMES[chIdx]);\n  rx.setFrequency(currentFreq);\n\n  Serial.print(\"[TX->RX] \");\n  Serial.print(currentFreq, 1);\n  Serial.print(\" MHz | RDS: \");\n  Serial.print(TX_NAMES[chIdx]);\n  Serial.print(\" | RX Signal: \");\n  Serial.print(rx.getSignalLevel());\n  Serial.print(\"/15 | \");\n  Serial.println(rx.isStereo() ? \"STEREO\" : \"MONO\");\n  updateOLED();\n}\n\nvoid toggleRF() {\n  rfOn = !rfOn;\n  tx.setTXpower(rfOn ? 115 : 0);\n  Serial.print(rfOn ? \"[TX] RF ON AIR | RX: \" : \"[TX] RF OFF | RX: \");\n  Serial.print(rx.getStationName());\n  Serial.print(\" | Signal: \");\n  Serial.print(rx.getSignalLevel());\n  Serial.println(\"/15\");\n  updateOLED();\n}\n\nvoid setup() {\n  Serial.begin(115200);\n  Wire.begin(21, 22);\n  pinMode(BTN_FREQ, INPUT_PULLUP);\n  pinMode(BTN_RF, INPUT_PULLUP);\n\n  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);\n  tx.begin();\n  tx.setTXpower(115);\n  tx.beginRDS();\n  rx.begin();\n\n  Serial.println(\"=== ESP32 FM Transmitter + TEA5767 Receiver ===\");\n  applyChannel(0);\n}\n\nvoid loop() {\n  unsigned long now = millis();\n  bool fb = digitalRead(BTN_FREQ);\n  bool rb = digitalRead(BTN_RF);\n\n  if (!hasPressed || now - lastPressMs > 180) {\n    if (fb == LOW && lastFreqBtn == HIGH) {\n      hasPressed = true;\n      lastPressMs = now;\n      applyChannel(chIdx + 1);\n    } else if (rb == LOW && lastRfBtn == HIGH) {\n      hasPressed = true;\n      lastPressMs = now;\n      toggleRF();\n    }\n  }\n  lastFreqBtn = fb;\n  lastRfBtn = rb;\n\n  if (Serial.available()) {\n    String cmd = Serial.readStringUntil('\\n');\n    cmd.trim();\n    if (cmd == \"n\") applyChannel(chIdx + 1);\n    else if (cmd == \"t\") toggleRF();\n    else {\n      float f = cmd.toFloat();\n      if (f >= 76.0 && f <= 108.0) {\n        currentFreq = f;\n        tx.tuneFM(f * 100);\n        rx.setFrequency(f);\n        updateOLED();\n      }\n    }\n  }\n  delay(40);\n}\n"
+}

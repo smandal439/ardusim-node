@@ -29,25 +29,62 @@ window.ArduinoLibs['Intel8085'] = {
     var cpu = null;
     var serialBuf = '';
     var lastSync = [-1, -1, -1];
+    var cachedBoardId = null;
+    var cachedBoardType = null;
+    var cachedPortPins = null;
+    var PORT_NAMES = ['PA', 'PB', 'PC'];
+    function ensurePortPinCache(b) {
+      if (cachedBoardId === b.id && cachedBoardType === b.type && cachedPortPins) return cachedPortPins;
+      var defs = window.ArduinoComponents && window.ArduinoComponents.COMPONENT_DEFS;
+      if (!defs || !defs[b.type]) return null;
+      var pinSet = new Set(defs[b.type].pins.map(function(p) { return p.id; }));
+      var table = [];
+      for (var p = 0; p < 3; p++) {
+        var row = [];
+        for (var i = 0; i < 8; i++) {
+          var pid = PORT_NAMES[p] + '.' + i;
+          row.push(pinSet.has(pid) ? pid : null);
+        }
+        table.push(row);
+      }
+      cachedBoardId = b.id;
+      cachedBoardType = b.type;
+      cachedPortPins = table;
+      return table;
+    }
     function syncPort(port, val) {
       if (port < 0 || port > 2) return;      // only PA/PB/PC drive board pins
-      if (val === lastSync[port]) return;
+      var prev = lastSync[port];
+      if (val === prev) return;
       lastSync[port] = val;
-      var b = window.CircuitCanvas.getBoardInst();
+      var cc = window.CircuitCanvas;
+      if (!cc) return;
+      var b = cc.getBoardInst();
       if (!b) return;
-      var defs = window.ArduinoComponents.COMPONENT_DEFS;
-      if (!defs || !defs[b.type]) return;
-      var portNames = ['PA', 'PB', 'PC'];
-      var pins = portNames[port] + '.';
+      var pinTable = ensurePortPinCache(b);
+      if (!pinTable) return;
+      var row = pinTable[port];
+      var diff = prev < 0 ? 0xFF : (val ^ prev);
       var base = 200 + port * 10;
-      for (var i = 0; i < 8; i++) {
-        var pid = pins + i;
-          var pin = defs[b.type].pins.find(function(p) { return p.id === pid; });
-          if (pin) {
-            var nv = (val >> i) & 1;
-            window.CircuitCanvas._writeDigitalOutput(b.id, pid, nv);
-            if (self._emitPinChange) self._emitPinChange('pin_' + (base + i), nv ? 255 : 0);
-          }}
+      cc._batchPortSync = true;
+      try {
+        for (var i = 0; i < 8; i++) {
+          if (!((diff >> i) & 1)) continue;
+          var pid = row[i];
+          if (pid) cc._writeDigitalOutput(b.id, pid, (val >> i) & 1);
+        }
+        if (typeof cc._flushSubframeDACs === 'function') {
+          cc._flushSubframeDACs();
+        }
+      } finally {
+        cc._batchPortSync = false;
+      }
+      if (self._emitPinChange) {
+        for (var j = 0; j < 8; j++) {
+          if (!((diff >> j) & 1) || !row[j]) continue;
+          self._emitPinChange('pin_' + (base + j), ((val >> j) & 1) ? 255 : 0);
+        }
+      }
     }
     /* The emulator invokes _portReadCb with a single argument (the port
        number) and expects a whole byte back. A second argument is only

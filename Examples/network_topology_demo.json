@@ -1,0 +1,355 @@
+{
+  "id": "network_topology_demo",
+  "name": "Network Lab: Server, Router, Switch, Hub & PCs",
+  "icon": "🌐",
+  "desc": "Complete Layer-1/2/3/7 network demonstration combining a 4-Port Hub, 5-Port L2 Switch, dual L3 Routers with DHCP/NAT, LAN & Remote HTTP/JSON Servers, three Workstation PCs, and an Arduino Uno + W5500 Ethernet client. Double-click any network device to open its live console (Ping, HTTP GET, MAC Table, DHCP Leases, or Web Browser).",
+  "tags": [
+    "network",
+    "server",
+    "router",
+    "switch",
+    "hub",
+    "pc",
+    "dhcp",
+    "ethernet",
+    "w5500",
+    "http",
+    "lan",
+    "wan",
+    "intermediate"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "uno",
+        "type": "arduino_uno",
+        "x": 60,
+        "y": 50,
+        "props": {
+          "label": "Arduino Uno (Client)"
+        },
+        "rotation": 0
+      },
+      {
+        "id": "eth1",
+        "type": "w5500_module",
+        "x": 340,
+        "y": 75,
+        "props": {
+          "label": "W5500 Ethernet",
+          "ipAddress": "192.168.1.177",
+          "gateway": "192.168.1.1",
+          "subnet": "255.255.255.0",
+          "dns": "192.168.1.1",
+          "mac": "DE:AD:BE:EF:10:01",
+          "cableConnected": true
+        },
+        "rotation": 0
+      },
+      {
+        "id": "hub1",
+        "type": "network_hub",
+        "x": 90,
+        "y": 255,
+        "props": {
+          "label": "Lab Hub (L1)",
+          "powered": true
+        },
+        "rotation": 0
+      },
+      {
+        "id": "sw1",
+        "type": "network_switch",
+        "x": 330,
+        "y": 250,
+        "props": {
+          "label": "Core Switch (L2)",
+          "powered": true
+        },
+        "rotation": 0
+      },
+      {
+        "id": "r1",
+        "type": "network_router",
+        "x": 550,
+        "y": 240,
+        "props": {
+          "label": "LAN Router (DHCP)",
+          "lanIp": "192.168.1.1",
+          "lanSubnet": "255.255.255.0",
+          "wanIp": "10.0.0.1",
+          "wanSubnet": "255.255.255.0",
+          "wanGateway": "10.0.0.2",
+          "dhcpEnabled": true,
+          "dhcpStart": "192.168.1.100",
+          "dhcpEnd": "192.168.1.200",
+          "natEnabled": true,
+          "mac": "02:00:52:00:00:01",
+          "powered": true
+        },
+        "rotation": 0
+      },
+      {
+        "id": "r2",
+        "type": "network_router",
+        "x": 770,
+        "y": 240,
+        "props": {
+          "label": "Remote WAN Router",
+          "lanIp": "172.16.0.1",
+          "lanSubnet": "255.255.255.0",
+          "wanIp": "10.0.0.2",
+          "wanSubnet": "255.255.255.0",
+          "wanGateway": "10.0.0.1",
+          "dhcpEnabled": false,
+          "dhcpStart": "172.16.0.100",
+          "dhcpEnd": "172.16.0.200",
+          "natEnabled": false,
+          "mac": "02:00:52:00:00:02",
+          "powered": true
+        },
+        "rotation": 0
+      },
+      {
+        "id": "pc2",
+        "type": "network_pc",
+        "x": 30,
+        "y": 415,
+        "props": {
+          "label": "PC-2 (Hub)",
+          "hostname": "PC-2",
+          "ipAddress": "192.168.1.51",
+          "subnet": "255.255.255.0",
+          "gateway": "192.168.1.1",
+          "targetIp": "192.168.1.10",
+          "targetPort": 80,
+          "targetPath": "/",
+          "mac": "02:00:50:00:00:51",
+          "powered": true
+        },
+        "rotation": 0
+      },
+      {
+        "id": "pc3",
+        "type": "network_pc",
+        "x": 165,
+        "y": 415,
+        "props": {
+          "label": "PC-3 (Hub)",
+          "hostname": "PC-3",
+          "ipAddress": "192.168.1.52",
+          "subnet": "255.255.255.0",
+          "gateway": "192.168.1.1",
+          "targetIp": "192.168.1.10",
+          "targetPort": 80,
+          "targetPath": "/api/status",
+          "mac": "02:00:50:00:00:52",
+          "powered": true
+        },
+        "rotation": 0
+      },
+      {
+        "id": "pc1",
+        "type": "network_pc",
+        "x": 315,
+        "y": 415,
+        "props": {
+          "label": "PC-1 (Switch)",
+          "hostname": "PC-1",
+          "ipAddress": "192.168.1.50",
+          "subnet": "255.255.255.0",
+          "gateway": "192.168.1.1",
+          "targetIp": "172.16.0.10",
+          "targetPort": 80,
+          "targetPath": "/",
+          "mac": "02:00:50:00:00:50",
+          "powered": true
+        },
+        "rotation": 0
+      },
+      {
+        "id": "srv_lan",
+        "type": "network_server",
+        "x": 465,
+        "y": 415,
+        "props": {
+          "label": "LAN Web Server",
+          "hostname": "server1.lan",
+          "ipAddress": "192.168.1.10",
+          "subnet": "255.255.255.0",
+          "gateway": "192.168.1.1",
+          "port": 80,
+          "serverMode": "HTTP",
+          "responseBody": "Welcome to ArduSim Local LAN Server (192.168.1.10)!",
+          "mac": "02:00:53:00:00:10",
+          "powered": true
+        },
+        "rotation": 0
+      },
+      {
+        "id": "srv_wan",
+        "type": "network_server",
+        "x": 790,
+        "y": 415,
+        "props": {
+          "label": "Remote API Server",
+          "hostname": "cloud.lan",
+          "ipAddress": "172.16.0.10",
+          "subnet": "255.255.255.0",
+          "gateway": "172.16.0.1",
+          "port": 80,
+          "serverMode": "JSON_API",
+          "responseBody": "{\"service\":\"ArduSim Cloud API\",\"subnet\":\"172.16.0.0/24\",\"status\":\"online\"}",
+          "mac": "02:00:53:00:00:20",
+          "powered": true
+        },
+        "rotation": 0
+      }
+    ],
+    "wires": [
+      {
+        "id": "w_eth_vcc",
+        "from": { "instId": "uno", "pinId": "5V" },
+        "to": { "instId": "eth1", "pinId": "VCC" },
+        "color": "#ef4444",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_eth_gnd",
+        "from": { "instId": "uno", "pinId": "GND1" },
+        "to": { "instId": "eth1", "pinId": "GND" },
+        "color": "#1f2937",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_eth_cs",
+        "from": { "instId": "uno", "pinId": "D10" },
+        "to": { "instId": "eth1", "pinId": "CS" },
+        "color": "#f59e0b",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_eth_mosi",
+        "from": { "instId": "uno", "pinId": "D11" },
+        "to": { "instId": "eth1", "pinId": "MOSI" },
+        "color": "#3b82f6",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_eth_miso",
+        "from": { "instId": "uno", "pinId": "D12" },
+        "to": { "instId": "eth1", "pinId": "MISO" },
+        "color": "#10b981",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_eth_sck",
+        "from": { "instId": "uno", "pinId": "D13" },
+        "to": { "instId": "eth1", "pinId": "SCK" },
+        "color": "#8b5cf6",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_lan_pc2_hub",
+        "from": { "instId": "pc2", "pinId": "ETH0" },
+        "to": { "instId": "hub1", "pinId": "PORT1" },
+        "color": "#fbbf24",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_lan_pc3_hub",
+        "from": { "instId": "pc3", "pinId": "ETH0" },
+        "to": { "instId": "hub1", "pinId": "PORT2" },
+        "color": "#fbbf24",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_lan_hub_sw",
+        "from": { "instId": "hub1", "pinId": "PORT4" },
+        "to": { "instId": "sw1", "pinId": "PORT2" },
+        "color": "#06b6d4",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_lan_pc1_sw",
+        "from": { "instId": "pc1", "pinId": "ETH0" },
+        "to": { "instId": "sw1", "pinId": "PORT1" },
+        "color": "#38bdf8",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_lan_srv_sw",
+        "from": { "instId": "srv_lan", "pinId": "ETH0" },
+        "to": { "instId": "sw1", "pinId": "PORT3" },
+        "color": "#34d399",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_lan_sw_r1",
+        "from": { "instId": "sw1", "pinId": "UPLINK" },
+        "to": { "instId": "r1", "pinId": "LAN1" },
+        "color": "#a78bfa",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_wan_r1_r2",
+        "from": { "instId": "r1", "pinId": "WAN" },
+        "to": { "instId": "r2", "pinId": "WAN" },
+        "color": "#f97316",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_wan_r2_srv",
+        "from": { "instId": "r2", "pinId": "LAN1" },
+        "to": { "instId": "srv_wan", "pinId": "ETH0" },
+        "color": "#34d399",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ],
+    "annotations": [
+      {
+        "id": "ann_net_tip",
+        "text": "Tip: Double-click any PC, Switch, Hub, Router, or Server to open its live Console (Ping / HTTP / MAC Table / DHCP).",
+        "x": 60,
+        "y": 530,
+        "color": "#38bdf8"
+      },
+      {
+        "id": "ann_net_wan",
+        "text": "WAN Link: 10.0.0.0/24  |  Remote Subnet: 172.16.0.0/24",
+        "x": 585,
+        "y": 210,
+        "color": "#fbbf24"
+      }
+    ]
+  },
+  "code": "/*\n * Network Lab Demo: Server, Router (DHCP/NAT), L2 Switch, L1 Hub & PCs\n *\n * 1. Click Run — Arduino Uno + W5500 acquires a DHCP IP from the LAN Router.\n * 2. The sketch queries both the local LAN Server (192.168.1.10)\n *    and the remote WAN Server (172.16.0.10).\n * 3. Double-click PC-1 / PC-2 to Ping or HTTP GET across the Hub, Switch, and Routers,\n *    double-click Core Switch to inspect its learned MAC table, or open\n *    http://192.168.1.10/ in the built-in Web Browser tab!\n */\n\n#include <SPI.h>\n#include <Ethernet.h>\n\nbyte mac[] = { 0xDE, 0xAD, 0xBE, 0xEF, 0x10, 0x01 };\nEthernetClient client;\n\nvoid queryServer(const char* host, const char* path) {\n  Serial.print(\"\\n[HTTP] Connecting to \");\n  Serial.print(host);\n  Serial.println(path);\n\n  if (client.connect(host, 80)) {\n    client.print(\"GET \");\n    client.print(path);\n    client.println(\" HTTP/1.1\");\n    client.print(\"Host: \");\n    client.println(host);\n    client.println(\"Connection: close\");\n    client.println();\n\n    while (client.available()) {\n      char c = client.read();\n      Serial.write(c);\n    }\n    Serial.println();\n    client.stop();\n  } else {\n    Serial.println(\"[HTTP] Connection failed\");\n  }\n}\n\nvoid setup() {\n  Serial.begin(9600);\n  Serial.println(\"=== ArduSim Network Lab (DHCP + Multi-Subnet Client) ===\");\n\n  Ethernet.init(10);\n  if (Ethernet.begin(mac) == 0) {\n    Serial.println(\"DHCP failed!\");\n    while (true) delay(100);\n  }\n\n  Serial.print(\"Assigned IP:  \");\n  Serial.println(Ethernet.localIP());\n  Serial.print(\"Gateway IP:   \");\n  Serial.println(Ethernet.gatewayIP());\n  Serial.print(\"Subnet Mask:  \");\n  Serial.println(Ethernet.subnetMask());\n\n  queryServer(\"192.168.1.10\", \"/api/status\");\n  queryServer(\"172.16.0.10\", \"/\");\n}\n\nvoid loop() {\n  delay(5000);\n  queryServer(\"192.168.1.10\", \"/api/status\");\n}\n"
+}

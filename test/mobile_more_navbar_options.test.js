@@ -285,4 +285,97 @@ describe('Mobile View Navbar Removal & More Sheet Options', () => {
       delete global.document;
     });
   });
+
+  describe('Default Circuit Focus mode on mobile view', () => {
+    function loadAppWithEnv({ isMobileStart }) {
+      const classes = new Set();
+      const bodyClassList = {
+        add: (...c) => c.forEach(cls => classes.add(cls)),
+        remove: (...c) => c.forEach(cls => classes.delete(cls)),
+        toggle: (cls, force) => (force ? classes.add(cls) : classes.delete(cls)),
+        contains: (cls) => classes.has(cls),
+      };
+      const tileClasses = { 'view-circuit': new Set(), 'layout-default': new Set() };
+      const mobileTiles = Object.entries(tileClasses).map(([act, set]) => ({
+        dataset: { moreAction: act },
+        addEventListener: () => {},
+        classList: {
+          toggle: (cls, force) => (force ? set.add(cls) : set.delete(cls)),
+          contains: (cls) => set.has(cls),
+        },
+      }));
+      const resizeHandlers = [];
+      let isMobile = isMobileStart;
+
+      const win = {
+        matchMedia: () => ({ matches: isMobile }),
+        addEventListener: (ev, fn) => { if (ev === 'resize') resizeHandlers.push(fn); },
+      };
+      const doc = {
+        readyState: 'loading',
+        body: { classList: bodyClassList, style: {} },
+        getElementById: () => null,
+        querySelector: () => null,
+        querySelectorAll: (sel) => (sel.includes('mobile-more-btn') ? mobileTiles : []),
+        addEventListener: () => {},
+      };
+
+      const App = new Function(
+        'window', 'document', 'setTimeout', 'clearTimeout',
+        `${appJs}\nreturn App;`,
+      )(win, doc, () => 1, () => {});
+
+      const app = new App();
+      app.canvas = { _resize: vi.fn(), render: vi.fn() };
+      app._restoreResizedLayout = vi.fn();
+      return {
+        app,
+        bodyClassList,
+        tileClasses,
+        setMobileViewport(next) {
+          isMobile = next;
+          resizeHandlers.forEach(fn => fn());
+        },
+      };
+    }
+
+    it('opens Circuit Focus mode by default when initialized on mobile', () => {
+      const { app, bodyClassList, tileClasses } = loadAppWithEnv({ isMobileStart: true });
+      app._initMobile();
+
+      expect(app._activeView).toBe('circuit');
+      expect(bodyClassList.contains('view-circuit')).toBe(true);
+      expect(tileClasses['view-circuit'].has('active')).toBe(true);
+      expect(app.canvas._resize).toHaveBeenCalled();
+      expect(app.canvas.render).toHaveBeenCalled();
+    });
+
+    it('does not force Circuit Focus mode on desktop viewports', () => {
+      const { app, bodyClassList } = loadAppWithEnv({ isMobileStart: false });
+      app._initMobile();
+
+      expect(app._activeView).toBeNull();
+      expect(bodyClassList.contains('view-circuit')).toBe(false);
+    });
+
+    it('restores desktop layout when resizing from mobile default Circuit Focus to desktop', () => {
+      const { app, bodyClassList, setMobileViewport } = loadAppWithEnv({ isMobileStart: true });
+      app._initMobile();
+      expect(bodyClassList.contains('view-circuit')).toBe(true);
+
+      setMobileViewport(false);
+      expect(app._activeView).toBeNull();
+      expect(bodyClassList.contains('view-circuit')).toBe(false);
+
+      setMobileViewport(true);
+      expect(app._activeView).toBe('circuit');
+      expect(bodyClassList.contains('view-circuit')).toBe(true);
+    });
+
+    it('keeps mobile bottom-nav clearance in CSS even when body.view-circuit is active', () => {
+      expect(styleCss).toMatch(/@media\s*\(max-width:\s*768px\)[\s\S]*body\.view-circuit\s+\.main-layout[\s\S]*bottom:\s*52px\s*!important/);
+      expect(styleCss).toMatch(/@media\s*\(max-width:\s*480px\)[\s\S]*body\.view-circuit\s+\.main-layout[\s\S]*bottom:\s*48px\s*!important/);
+      expect(styleCss).toContain('.mob-tile-btn.active');
+    });
+  });
 });

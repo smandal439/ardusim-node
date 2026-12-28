@@ -1415,6 +1415,11 @@ window.MicroPython = (function () {
       sim._uartChannels['pin_' + this._rxPin] = this;
       sim._uartChannels[this._id] = this;
 
+      const parsedBaud = Number(this._baudrate);
+      if (Number.isFinite(parsedBaud) && parsedBaud > 0 && (this._id === 0 || sim.serialBaud == null)) {
+        sim.serialBaud = Math.round(parsedBaud);
+      }
+
       if (sim._serialLog) {
         sim._serialLog(`[Pico UART${this._id}] Initialized at ${this._baudrate} baud (TX=GP${this._txPin}, RX=GP${this._rxPin})\n`, 'system');
       }
@@ -1695,11 +1700,11 @@ window.MicroPython = (function () {
       return Math.max(-95, Math.min(-30, Math.round(rssi)));
     }
 
-    function _clientIpFromGateway(gw) {
-      if (!gw || typeof gw !== 'string') return '192.168.4.105';
+    function _clientIpFromGateway(gw, boardIndex) {
+      if (!gw || typeof gw !== 'string') return '192.168.4.' + (105 + (Number(boardIndex) || 0));
       const parts = gw.split('.');
-      if (parts.length !== 4) return '192.168.4.105';
-      parts[3] = '105';
+      if (parts.length !== 4) return '192.168.4.' + (105 + (Number(boardIndex) || 0));
+      parts[3] = String(105 + (Number(boardIndex) || 0));
       return parts.join('.');
     }
 
@@ -1794,8 +1799,9 @@ window.MicroPython = (function () {
           }
 
           // Hotspot found and credentials matched!
+          const bIdx = (sim && sim.boardIndex) || 0;
           const gw = (hotspot.props && hotspot.props.ipAddress) || '192.168.4.1';
-          const clientIP = _clientIpFromGateway(gw);
+          const clientIP = _clientIpFromGateway(gw, bIdx);
           this._ip = clientIP;
           this._gateway = gw;
           this._subnet = '255.255.255.0';
@@ -1823,7 +1829,8 @@ window.MicroPython = (function () {
           }
 
           if (hotspot._state && hotspot._state.clients) {
-            hotspot._state.clients.set('pico2w', { ip: clientIP, rssi: this._rssi, time: Date.now() });
+            const clientKey = bIdx === 0 ? 'pico2w' : ('pico2w_' + bIdx);
+            hotspot._state.clients.set(clientKey, { ip: clientIP, rssi: this._rssi, time: Date.now() });
             if (typeof hotspot._state.lastTxTime !== 'undefined') hotspot._state.lastTxTime = Date.now();
           }
         }, connectDelay);
@@ -1836,7 +1843,8 @@ window.MicroPython = (function () {
           this._connectTimer = null;
         }
         if (this._connectedHotspot && this._connectedHotspot._state && this._connectedHotspot._state.clients) {
-          this._connectedHotspot._state.clients.delete('pico2w');
+          const bIdx = (sim && sim.boardIndex) || 0;
+          this._connectedHotspot._state.clients.delete(bIdx === 0 ? 'pico2w' : ('pico2w_' + bIdx));
         }
         this._connectedHotspot = null;
         this._rssi = 0;

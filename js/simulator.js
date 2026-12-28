@@ -16,7 +16,9 @@ class ArduinoSimulator {
     this.boardIndex = 0; // 0 = primary, 1 = secondary (for dual-board)
     this.pinStates = {}; // pinKey -> value (0-255, or 0/1)
     this.pinModes = {}; this._dacVoltages = {}; // pinKey -> INPUT/OUTPUT/INPUT_PULLUP
-    this.serialBaud = 9600;
+    this._hmiOverrides = {};
+    this._plcBridge = null;
+    this.serialBaud = null;
     this.serialInputBuffer = [];
     this._loopAbortController = null;
     this._loopPromise = null;
@@ -34,6 +36,13 @@ class ArduinoSimulator {
     this._toneTimers = {};
     this._activeTones = {};
     this._masterGainNode = null;
+    this._radioAudio = null;
+    this._radioAudioUrl = null;
+    this._radioAudioActive = false;
+    this._radioPendingUrl = null;
+    this._radioFailedUrls = new Set();
+    this._radioStopTimer = null;
+    this._radioPaused = false;
     this._userGestureAttached = false;
     let savedVol = 0.3;
     let savedMuted = false;
@@ -87,10 +96,29 @@ class ArduinoSimulator {
     this._interrupts = {};
     // Previous pin values for edge detection in interrupt firing
     this._prevPinValues = {};
+    // Interrupt critical-section state (noInterrupts / interrupts)
+    this._interruptsEnabled = true;
+    this._pendingInterrupts = [];
+    // Exact timestamp override (ms) while executing a scheduled edge ISR
+    this._isrSimTimeOverride = null;
+    // Analytic edge-scheduler state for periodic sources (e.g. Function Generator)
+    this._fgEdgeState = {};
+    this._pumpingEdges = false;
+    this._managedEdgePins = null;
+    this._lastCanvasEdgeMs = 0;
+    // Interactive debugger state
+    this._breakpoints = new Set();
+    this._debugMode = false;
+    this._dbgStepPending = false;
+    this._dbgPausedLine = null;
+    this._dbgPauseResolve = null;
+    this._dbgLastLocals = {};
+    this.onDebugPause = null;
+    this.onDebugResume = null;
   }
 
   _isEsp32Family() {
-    return this.board === 'esp32_devkit_v1' || this.board === 'esp32_s3' || this.board === 'esp32_c3';
+    return this.board === 'esp32_devkit_v1' || this.board === 'esp32_s3' || this.board === 'esp32_c3' || this.board === 'esp32_cam';
   }
 
   _warnEsp32Pin(pin, operation, mode) {
@@ -200,6 +228,27 @@ class ArduinoSimulator {
         active[name] = lib;
         continue;
       }
+      // Board-specific register/HAL plugins have empty `includes` so sketches
+      // don't need `#include <stm32f7xx_hal.h>` / `#include <lpc214x.h>`,
+      // but their board-wide C-to-JS rules (e.g. stripping `(uint8_t *)` casts
+      // or rewriting register names) must not run on unrelated boards like ESP32.
+      if (name === 'STM32F746') {
+        if (this.board === 'stm32f746_disco' ||
+            sketchIncludes.has('stm32f7xx_hal.h') ||
+            sketchIncludes.has('stm32f7xx.h') ||
+            sketchIncludes.has('STM32Ethernet.h')) {
+          active[name] = lib;
+        }
+        continue;
+      }
+      if (name === 'LPC2148') {
+        if (this.board === 'lpc2148' ||
+            sketchIncludes.has('lpc214x.h') ||
+            sketchIncludes.has('lpc21xx.h')) {
+          active[name] = lib;
+        }
+        continue;
+      }
       // Plugins with no includes array (or empty) are always active
       if (!lib.includes || lib.includes.length === 0) {
         active[name] = lib;
@@ -232,8 +281,17 @@ class ArduinoSimulator {
     // Remove comments temporarily for processing, then restore
     // Actually keep comments // they're valid JS too
 
-    // 1. Handle #define macros (simple value replacement)
+    // 0. Join C line continuations (backslash-newline) for preprocessor directives
+    js = js.replace(/\\[ \t]*\r?\n/g, ' ');
+
+    // 1. Handle #define macros (both function-like and object-like)
     const defines = {};
+    const fnMacros = {};
+    js = js.replace(/^[ \t]*#define\s+(\w+)\s*\(([^)]*)\)\s+(.+?)[ \t]*(?:\/\/.*)?$/gm, (_, name, paramsRaw, body) => {
+      const params = paramsRaw.split(',').map(p => p.trim()).filter(Boolean);
+      fnMacros[name] = { params, body: body.trim() };
+      return `/* #define ${name}(${paramsRaw}) ${body} */`;
+    });
     js = js.replace(/^[ \t]*#define\s+(\w+)\s+(.+?)[ \t]*(?:\/\/.*)?$/gm, (_, name, value) => {
       defines[name] = value.trim();
       return `/* #define ${name} ${value} */`;
@@ -260,14 +318,82 @@ class ArduinoSimulator {
       return '`__ARDUSIM_RAWSTR_' + idx + '__`';
     });
 
-    // 3. Apply #define substitutions (simple word replacement)
-    //    Skip function-like macros (e.g. #define FOO(x) ...) but allow
-    //    parenthesized constants (e.g. #define SEALEVELPRESSURE_HPA (1013.25)).
+    // 3. Apply #define substitutions (function-like first, then object-like)
+    for (const [mName, mDef] of Object.entries(fnMacros)) {
+      const callRe = new RegExp(`\\b${mName}\\s*\\(`, 'g');
+      let out = '';
+      let lastIdx = 0;
+      let m;
+      while ((m = callRe.exec(js)) !== null) {
+        const argStart = m.index + m[0].length;
+        let depth = 1, p = argStart, inStr = null;
+        const args = [];
+        let curArgStart = argStart;
+        while (p < js.length && depth > 0) {
+          const ch = js[p];
+          if (inStr) {
+            if (ch === '\\') { p += 2; continue; }
+            if (ch === inStr) inStr = null;
+          } else if (ch === '"' || ch === "'" || ch === '`') {
+            inStr = ch;
+          } else if (ch === '(') {
+            depth++;
+          } else if (ch === ')') {
+            depth--;
+            if (depth === 0) {
+              args.push(js.slice(curArgStart, p).trim());
+              p++;
+              break;
+            }
+          } else if (ch === ',' && depth === 1) {
+            args.push(js.slice(curArgStart, p).trim());
+            curArgStart = p + 1;
+          }
+          p++;
+        }
+        if (depth === 0) {
+          let expanded = mDef.body;
+          mDef.params.forEach((param, idx) => {
+            const val = args[idx] !== undefined ? args[idx] : '';
+            expanded = expanded.replace(new RegExp(`\\b${param}\\b`, 'g'), () => `(${val})`);
+          });
+          out += js.slice(lastIdx, m.index) + `(${expanded})`;
+          lastIdx = p;
+          callRe.lastIndex = p;
+        }
+      }
+      if (lastIdx > 0) {
+        js = out + js.slice(lastIdx);
+      }
+    }
     for (const [name, value] of Object.entries(defines)) {
       if (!/^[A-Za-z_]\w*$/.test(name)) continue;
       if (/^\w+\s*\(/.test(value)) continue; // function-like macro // leave untouched
       js = js.replace(new RegExp(`\\b${name}\\b`, 'g'), () => value);
     }
+
+    // 3.5. Normalize C++ constexpr, static_cast/reinterpret_cast, and enums
+    js = js.replace(/\bconstexpr\s+/g, 'const ');
+    js = js.replace(/\b(?:static_cast|reinterpret_cast|const_cast)\s*<[^>]+>\s*\(/g, '(');
+    js = js.replace(/\b(?:typedef\s+)?enum(?:\s+\w+)?\s*\{([\s\S]*?)\}(?:\s*\w+)?\s*;/g, (_, body) => {
+      let nextVal = 0;
+      const decls = [];
+      for (const rawItem of body.split(',')) {
+        const item = rawItem.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+        if (!item) continue;
+        const eqIdx = item.indexOf('=');
+        if (eqIdx >= 0) {
+          const k = item.slice(0, eqIdx).trim();
+          const v = item.slice(eqIdx + 1).trim();
+          const parsed = Number(v);
+          if (Number.isFinite(parsed)) nextVal = parsed + 1;
+          decls.push(`const ${k} = ${v};`);
+        } else {
+          decls.push(`const ${item} = ${nextVal++};`);
+        }
+      }
+      return decls.join(' ');
+    });
 
     // 4. Replace function declarations (return type + name + params + brace)
     const userFnNames = new Set();
@@ -333,15 +459,20 @@ class ArduinoSimulator {
       js = _avrRestore(t, _prot.store);
     }
 
-    // 4a. Pre-scan: track integer-typed and char-typed variables BEFORE type stripping.
+    // 4a. Pre-scan: track integer-typed, float-typed, and char-typed variables BEFORE type stripping.
     const _intTypes = /^(?:unsigned\s+(?:long\s+|int\s+|short\s+|char\s+)|long\s+(?:long\s+|int\s+|long\s+)?|signed\s+(?:long\s+|int\s+|short\s+|char\s+)?|int|short|byte|char|uint8_t|uint16_t|uint32_t|int8_t|int16_t|int32_t|size_t|ssize_t)$/;
+    const _floatTypes = /^(?:float|double|long\s+double)$/;
     const _intVarNames = new Set();
+    const _floatVarNames = new Set();
     const _charVarNames = new Set();
     js.replace(
-      new RegExp(`\\b(?:const\\s+)?(${_typePat})\\s+(\\w+)\\s*(?=[=;])`, 'gm'),
+      new RegExp(`\\b(?:(?:volatile|const|static)\\s+)*(${_typePat})\\s+(\\w+)\\s*(?=[=;,)])`, 'gm'),
       (_, type, name) => {
         const normalizedType = type.trim().replace(/\s+/g, ' ');
-        if (_intTypes.test(normalizedType)) {
+        if (_floatTypes.test(normalizedType)) {
+          _floatVarNames.add(name);
+          _intVarNames.delete(name);
+        } else if (_intTypes.test(normalizedType) && !_floatVarNames.has(name)) {
           _intVarNames.add(name);
         }
         if (/^(?:char|signed\s+char|unsigned\s+char)$/.test(normalizedType)) {
@@ -353,8 +484,154 @@ class ArduinoSimulator {
     // Also capture variables from `for (int i = ...)` loops
     js.replace(
       /for\s*\(\s*(?:int|long|short|unsigned|byte|char)\s+(\w+)/g,
-      (_, name) => { _intVarNames.add(name); return _; }
+      (_, name) => { if (!_floatVarNames.has(name)) _intVarNames.add(name); return _; }
     );
+    // Helper: split a parameter list on top-level commas
+    const _splitTopLevelArgs = (argStr) => {
+      const out = [];
+      let depth = 0, start = 0, inStr = null;
+      for (let i = 0; i < argStr.length; i++) {
+        const ch = argStr[i];
+        if (inStr) {
+          if (ch === '\\') { i++; continue; }
+          if (ch === inStr) inStr = null;
+          continue;
+        }
+        if (ch === '"' || ch === '\'' || ch === '`') { inStr = ch; continue; }
+        if (ch === '(' || ch === '[' || ch === '{') depth++;
+        else if (ch === ')' || ch === ']' || ch === '}') depth--;
+        else if (ch === ',' && depth === 0) {
+          out.push(argStr.slice(start, i));
+          start = i + 1;
+        }
+      }
+      if (argStr.slice(start).trim().length > 0 || out.length > 0) {
+        out.push(argStr.slice(start));
+      }
+      return out;
+    };
+    // Helper: find matching closing brace index starting just after opening '{'
+    const _findMatchingBrace = (src, openBodyStart) => {
+      let depth = 1, p = openBodyStart, inStr = null;
+      while (p < src.length && depth > 0) {
+        const ch = src[p];
+        const next = src[p + 1];
+        if (inStr) {
+          if (ch === '\\') { p += 2; continue; }
+          if (ch === inStr) inStr = null;
+          p++;
+          continue;
+        }
+        if (ch === '/' && next === '/') {
+          const nl = src.indexOf('\n', p + 2);
+          p = nl === -1 ? src.length : nl + 1;
+          continue;
+        }
+        if (ch === '/' && next === '*') {
+          const end = src.indexOf('*/', p + 2);
+          p = end === -1 ? src.length : end + 2;
+          continue;
+        }
+        if (ch === '"' || ch === '\'' || ch === '`') { inStr = ch; p++; continue; }
+        if (ch === '{') depth++;
+        else if (ch === '}') depth--;
+        p++;
+      }
+      return depth === 0 ? p - 1 : -1;
+    };
+    // Helper: rewrite bare identifiers outside strings, comments, and property accesses (.id)
+    const _rewriteIdentifiersOutsideStrings = (src, replacer) => {
+      let out = '', i = 0, inStr = null;
+      while (i < src.length) {
+        const ch = src[i];
+        const next = src[i + 1];
+        if (inStr) {
+          out += ch;
+          if (ch === '\\' && i + 1 < src.length) { out += src[i + 1]; i += 2; continue; }
+          if (ch === inStr) inStr = null;
+          i++;
+          continue;
+        }
+        if (ch === '/' && next === '/') {
+          const nl = src.indexOf('\n', i + 2);
+          const end = nl === -1 ? src.length : nl;
+          out += src.slice(i, end);
+          i = end;
+          continue;
+        }
+        if (ch === '/' && next === '*') {
+          const end = src.indexOf('*/', i + 2);
+          const stop = end === -1 ? src.length : end + 2;
+          out += src.slice(i, stop);
+          i = stop;
+          continue;
+        }
+        if (ch === '"' || ch === '\'' || ch === '`') { inStr = ch; out += ch; i++; continue; }
+        if (/[A-Za-z_]/.test(ch)) {
+          let j = i + 1;
+          while (j < src.length && /\w/.test(src[j])) j++;
+          const word = src.slice(i, j);
+          const prevNonWs = out.trimEnd().slice(-1);
+          out += (prevNonWs === '.') ? word : replacer(word);
+          i = j;
+          continue;
+        }
+        out += ch;
+        i++;
+      }
+      return out;
+    };
+    // Helper: strip C++ numeric literal suffixes outside strings & comments
+    const _stripNumericSuffixes = (src) => {
+      let out = '', i = 0, inStr = null;
+      while (i < src.length) {
+        const ch = src[i];
+        const next = src[i + 1];
+        if (inStr) {
+          out += ch;
+          if (ch === '\\' && i + 1 < src.length) { out += src[i + 1]; i += 2; continue; }
+          if (ch === inStr) inStr = null;
+          i++;
+          continue;
+        }
+        if (ch === '/' && next === '/') {
+          const nl = src.indexOf('\n', i + 2);
+          const end = nl === -1 ? src.length : nl;
+          out += src.slice(i, end);
+          i = end;
+          continue;
+        }
+        if (ch === '/' && next === '*') {
+          const end = src.indexOf('*/', i + 2);
+          const stop = end === -1 ? src.length : end + 2;
+          out += src.slice(i, stop);
+          i = stop;
+          continue;
+        }
+        if (ch === '"' || ch === '\'' || ch === '`') { inStr = ch; out += ch; i++; continue; }
+        const prev = i > 0 ? src[i - 1] : '';
+        if (/\d/.test(ch) && !/[A-Za-z0-9_$]/.test(prev)) {
+          const slice = src.slice(i);
+          // Hex/binary/octal/decimal integer with U/L/UL/LU/LL/ULL/LLU suffix
+          const intM = slice.match(/^(?:0[xX][0-9a-fA-F]+|0[bB][01]+|\d+)(?:ULL|LLU|UL|LU|LL|U|L)\b/i);
+          if (intM) {
+            out += intM[0].replace(/(?:ULL|LLU|UL|LU|LL|U|L)$/i, '');
+            i += intM[0].length;
+            continue;
+          }
+          // Decimal float with trailing f/F suffix (e.g. 1.5f, 1e-3f)
+          const fltM = slice.match(/^(?:\d+\.\d*|\d+[eE][+-]?\d+)(?:[eE][+-]?\d+)?[fF]\b/);
+          if (fltM) {
+            out += fltM[0].slice(0, -1);
+            i += fltM[0].length;
+            continue;
+          }
+        }
+        out += ch;
+        i++;
+      }
+      return out;
+    };
 
     // 4a2. Inside integer-return-type functions, replace `return a/b;` with `return _idiv(a,b);`
     //      Uses the original code (before type stripping) so we can see the return type.
@@ -394,16 +671,54 @@ class ArduinoSimulator {
     );
     js = js.replace(/\bRTC_DATA_ATTR\s+/g, '');
 
-    js = js.replace(
-      new RegExp(`\\b(?:void|int|float|double|long|unsigned|unsigned\\s+long|unsigned\\s+int|unsigned\\s+char|byte|boolean|bool|char\\s*\\*?|String|uint8_t|uint16_t|uint32_t|int8_t|int16_t|int32_t)\\s+(\\w+)\\s*\\(([^)]*)\\)\\s*\\{`, 'g'),
-      (match, name, params) => {
+    const userFnRefParams = new Map();
+    const _scalarRefRe = /^(?:(?:volatile|const)\s+)*(?:unsigned\s+(?:long\s+|int\s+|short\s+|char\s+)|long\s+(?:long\s+|int\s+)?|signed\s+(?:long\s+|int\s+|short\s+|char\s+)?|int|short|byte|char|bool|boolean|float|double|uint8_t|uint16_t|uint32_t|int8_t|int16_t|int32_t|size_t|ssize_t)\s*&\s*(\w+)$/;
+    const _fnDeclRe = new RegExp(`\\b(?:void|int|float|double|long|unsigned|unsigned\\s+long|unsigned\\s+int|unsigned\\s+char|byte|boolean|bool|char\\s*\\*?|String|uint8_t|uint16_t|uint32_t|int8_t|int16_t|int32_t)\\s+(\\w+)\\s*\\(([^)]*)\\)\\s*\\{`, 'g');
+    {
+      let _fnOut = '';
+      let _lastFnEnd = 0;
+      let _fm;
+      while ((_fm = _fnDeclRe.exec(js)) !== null) {
+        const [fullMatch, name, params] = _fm;
         userFnNames.add(name);
-        const cleanParams = params.replace(
-          new RegExp(`\\b(?:const\\s+)?(?:unsigned\\s+)?(?:${_typePat})\\s*[&*]?\\s*`, 'g'), ''
-        );
-        return `async function ${name}(${cleanParams}) {`;
+        const paramList = params.trim() ? _splitTopLevelArgs(params) : [];
+        const refMap = {};
+        const refMeta = [];
+        const cleanParts = paramList.map((rawParam, idx) => {
+          const p = rawParam.trim();
+          const rm = p.match(_scalarRefRe);
+          if (rm) {
+            const pName = rm[1];
+            const boxName = `__ref_${pName}`;
+            refMap[pName] = `${boxName}.v`;
+            refMeta.push({ index: idx, name: pName });
+            return boxName;
+          }
+          return p.replace(
+            new RegExp(`\\b(?:(?:volatile|const)\\s+)*(?:unsigned\\s+)?(?:${_typePat})\\s*[&*]?\\s*`, 'g'), ''
+          ).trim();
+        });
+        const cleanParams = cleanParts.join(', ');
+        const bodyStart = _fm.index + fullMatch.length;
+        _fnOut += js.slice(_lastFnEnd, _fm.index);
+        _fnOut += `async function ${name}(${cleanParams}) {`;
+        if (refMeta.length > 0) {
+          userFnRefParams.set(name, refMeta);
+          const bodyClose = _findMatchingBrace(js, bodyStart);
+          if (bodyClose !== -1) {
+            const rawBody = js.slice(bodyStart, bodyClose);
+            const rewrittenBody = _rewriteIdentifiersOutsideStrings(rawBody, (w) => refMap[w] || w);
+            _fnOut += rewrittenBody;
+            _lastFnEnd = bodyClose;
+            _fnDeclRe.lastIndex = bodyClose + 1;
+            continue;
+          }
+        }
+        _lastFnEnd = bodyStart;
       }
-    );
+      _fnOut += js.slice(_lastFnEnd);
+      js = _fnOut;
+    }
 
     // 4b. Plugin-specific transpile rules (BEFORE variable declarations)
     //     so plugin rules like esp_now_peer_info_t can match before TypeScript stripping
@@ -471,7 +786,7 @@ class ArduinoSimulator {
     // WebServer server(80);  ->  let server = new WebServer(80);
     // Adafruit_SSD1306 display(128, 64, &Wire, -1);  ->  let display = new Adafruit_SSD1306(128, 64, Wire, -1);
     // Adafruit_ILI9341 tft(CS, DC, MOSI, SCK, RESET);  ->  let tft = new Adafruit_ILI9341(CS, DC, MOSI, SCK, RESET);
-    js = js.replace(/\b(Servo|LiquidCrystal|LiquidCrystal_I2C|WiFiClient|PubSubClient|WebServer|EthernetServer|EthernetClient|EthernetUDP|STM32Server|STM32Client|STM32UDP|IPAddress|Adafruit_SSD1306|Adafruit_ILI9341|SimpleBME280|Adafruit_VL53L0X|DHT|Stepper)[ \t]+(\w+)[ \t]*(?:\(([^)]*)\))?[ \t]*;/g, 'let $2 = new $1($3)');
+    js = js.replace(/\b(Servo|LiquidCrystal|LiquidCrystal_I2C|WiFiClient|WiFiServer|PubSubClient|WebServer|EthernetServer|EthernetClient|EthernetUDP|STM32Server|STM32Client|STM32UDP|IPAddress|Adafruit_SSD1306|Adafruit_ILI9341|SimpleBME280|Adafruit_VL53L0X|DHT|Stepper)[ \t]+(\w+)[ \t]*(?:\(([^)]*)\))?[ \t]*;/g, 'let $2 = new $1($3)');
     // Adafruit_VL53L0X lox = Adafruit_VL53L0X();  ->  let lox = new Adafruit_VL53L0X();
     js = js.replace(/\b(Adafruit_VL53L0X)\s+(\w+)\s*=\s*\1\s*\(([^)]*)\)\s*;?/g, function (_, t, n, a) { return 'let ' + n + ' = new ' + t + '(' + a + ');'; });
 
@@ -492,12 +807,14 @@ class ArduinoSimulator {
     }
 
     // 5. Handle variable declarations (not already transformed)
-    // Convert C-style (char) casts: (char)x -> String.fromCharCode(x)
-    js = js.replace(/\(char\)\s*([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+(?:\([^)]*\))?)?)/g, 'String.fromCharCode($1)');
+    // Convert C-style (char) casts: (char)x -> _toChar(x) (handles numeric byte codes and string chars like payload[i])
+    js = js.replace(/\(char\)\s*(\([^)]+\)|[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+|\([^)]*\)|\[[^\]]+\])*)/g, '_toChar($1)');
     // Strip C-style casts: (unsigned char)1 -> 1, (long)expr -> expr
     js = js.replace(new RegExp(`\\((?:unsigned\\s+char|unsigned\\s+long|unsigned\\s+int|unsigned\\s+short|unsigned|long\\s+long|long|int|short|byte|float|double)\\)\\s*(?=[a-zA-Z0-9_\\(])`, 'g'), '');
     // unsigned char x; -> let x;  (MUST be before plain char rule)
     js = js.replace(/\bunsigned\s+char\s+(\w+)(?=\s*[=;,\[\)])/g, 'let $1');
+    // Uninitialized Arduino String varName; -> let varName = ""; (C++ default-constructs empty String)
+    js = js.replace(/\bString\s+(\w+)\s*;/g, 'let $1 = "";');
     // Type var = ...; -> let var = ...; (using centralized types)
     js = js.replace(new RegExp(`\\b(?:unsigned\\s+)?(?:${_typePat})\\s+(\\w+)(?=\\s*[=;,\\[\\)])`, 'g'), 'let $1');
     // char x = 'a'; -> let x = 'a';
@@ -530,6 +847,26 @@ class ArduinoSimulator {
 
     // C++ pointer dereference: stream->method() -> stream.method()
     js = js.replace(/->/g, '.');
+    // Convert &ref args in I2S calls before generic & stripping
+    js = js.replace(/(await\s+)?(_a\.i2s(?:Write|Read))\s*\(([^)]*)\)/g, (_, awaitPrefix, fn, args) => {
+      let refCount = 0;
+      const refNames = [];
+      const newArgs = args.replace(/&\s*(\w+)/g, (m, refName) => {
+        refCount++;
+        const rn = '__i2sRef' + refCount;
+        refNames.push({ ref: rn, var: refName });
+        return rn;
+      });
+      let prefix = '';
+      for (const r of refNames) {
+        prefix += 'var ' + r.ref + '={val:0};';
+      }
+      let result = (awaitPrefix || '') + fn + '(' + newArgs + ')';
+      for (const r of refNames) {
+        result += ';' + r.var + '=' + r.ref + '.val';
+      }
+      return prefix + result;
+    });
     // C++ address-of in function args: func(&var) -> func(var)
     js = js.replace(/([,(]\s*)&(\w+)/g, '$1$2');
     // Re-clean const after pointer rule may have introduced 'const var'
@@ -570,7 +907,7 @@ class ArduinoSimulator {
     js = js.replace(/\b(?:extern\s+)?EspClass\s+ESP\s*;/g, '/* EspClass ESP; */');
     // PascalCaseTypeName varName; -> var varName = {};  (catches struct/class instances like DataPacket myData;)
     js = js.replace(/\b([A-Z]\w+)[ \t]+(\w+)[ \t]*;/g, function (match, typeName, varName) {
-      if (/^(Serial|Wire|SPI|WiFi|WiFiClient|EEPROM|Stream|Print|HardwareSerial|Serial1|Serial2|EspClass)$/.test(typeName)) return match;
+      if (/^(Serial|Wire|SPI|WiFi|WiFiClient|WiFiServer|EEPROM|Stream|Print|HardwareSerial|Serial1|Serial2|EspClass)$/.test(typeName)) return match;
       if (/^(If|Else|For|While|Do|Switch|Case|Return|Function|Var|Let|Const|Import|Export|New|Delete|Try|Catch|Finally|Throw|Async|Await|Yield|Static|Super|With|Debugger|In|Of|This|Void|Typeof|Instanceof|Null|Undefined|True|False|Break|Continue|Default)$/.test(typeName)) return match;
       return 'var ' + varName + ' = {};';
     });
@@ -578,7 +915,7 @@ class ArduinoSimulator {
     // Generic fallback: any PascalCase identifier used as constructor
     js = js.replace(/\b([A-Z][A-Za-z0-9_]{2,})[ \t]+(\w+)[ \t]*(?:\(([^)]*)\))?[ \t]*;/g, function (match, cls, name, args) {
       // Skip already-handled known types and JS keywords
-      if (/^(Servo|LiquidCrystal|WiFiClient|PubSubClient|WebServer|Serial|String|Array|Object|Math|Date|RegExp|Error|Promise|Map|Set|JSON|Number|Boolean|Function|true|false|null|undefined|NaN|Infinity)$/.test(cls)) return match;
+      if (/^(Servo|LiquidCrystal|WiFiClient|WiFiServer|PubSubClient|WebServer|Serial|String|Array|Object|Math|Date|RegExp|Error|Promise|Map|Set|JSON|Number|Boolean|Function|true|false|null|undefined|NaN|Infinity)$/.test(cls)) return match;
       return `var ${name} = new ${cls}(${args || ''})`;
     });
 
@@ -607,6 +944,8 @@ class ArduinoSimulator {
 
     // 7. Boolean literals
     js = js.replace(/\btrue\b/g, 'true');
+    // Strip C/C++ integer/float literal suffixes (e.g. 4294967295UL -> 4294967295, 1.5f -> 1.5)
+    js = _stripNumericSuffixes(js);
     // sizeof(expr) -> expr.length (simplified // works for arrays/buffers)
     js = js.replace(/\bsizeof\s*\((\w+)\)/g, '$1.length');
     // Arduino String .c_str() -> already a JS string, just strip
@@ -615,14 +954,16 @@ class ArduinoSimulator {
 
     // 7b. C++ integer division: wrap division with _idiv() for tracked int variables.
     //     In C++, `int / int` truncates toward zero; JS floating-point division does not.
-    //     We replace `/` with `_idiv()` in assignments and common expression contexts
-    //     where the left-hand side or operands are known integer-typed variables.
+    //     Only wrap when operands are truly integer-typed (never when either operand is a
+    //     tracked float/double variable or a float literal).
     if (_intVarNames.size > 0) {
+      const _isIntLit = (t) => /^(?:\d+|0[xX][0-9a-fA-F]+|0[bB][01]+)$/.test(t);
+      const _isIntOperand = (t) => _isIntLit(t) || (_intVarNames.has(t) && !_floatVarNames.has(t));
       // Build a pattern that matches any tracked integer variable name
       const _intVarPat = Array.from(_intVarNames).map(v => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
       // Token: a variable name (word chars) or a numeric literal (possibly with scientific notation)
       const _tok = `(?:${_intVarPat}|\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?|\\w+)`;
-      // Match: let/var varName = expr / expr;  (initialization)
+      // Match: let/var varName = expr / expr;  (initialization to tracked int variable)
       js = js.replace(
         new RegExp(`\\b(let|var)\\s+(${_intVarPat})\\s*=\\s*(${_tok})\\s*/\\s*(${_tok})\\s*;`, 'g'),
         '$1 $2 = _idiv($3, $4);'
@@ -633,13 +974,14 @@ class ArduinoSimulator {
         '$1 = _idiv($2, $3);'
       );
       // Match: standalone expr / expr inside parentheses: (a / b) or func(a / b)
-      // Skip if either operand is a float literal (contains '.') — C++ does
-      // floating-point division when any operand is float, not integer division.
+      // Only wrap when BOTH operands are known integers (literal or tracked int var).
       js = js.replace(
         new RegExp(`\\((${_tok})\\s*/\\s*(${_tok})\\)`, 'g'),
         (match, a, b) => {
-          if (a.includes('.') || b.includes('.')) return match;
-          return `(_idiv(${a}, ${b}))`;
+          if (_isIntOperand(a) && _isIntOperand(b)) {
+            return `(_idiv(${a}, ${b}))`;
+          }
+          return match;
         }
       );
     }
@@ -717,6 +1059,17 @@ class ArduinoSimulator {
       js = js.replace(/\bA3\b/g, '3');
       js = js.replace(/\bA4\b/g, '4');
       js = js.replace(/\bA5\b/g, '5');
+    } else if (this.board === 'esp32_cam') {
+      // AI-Thinker ESP32-CAM: Flash LED on GPIO4
+      js = js.replace(/\bLED_BUILTIN\b/g, '4');
+      js = js.replace(/\bBUILTIN_LED\b/g, '4');
+      js = js.replace(/\bFLASH_LED_PIN\b/g, '4');
+      js = js.replace(/\bA0\b/g, '36');
+      js = js.replace(/\bA1\b/g, '39');
+      js = js.replace(/\bA2\b/g, '34');
+      js = js.replace(/\bA3\b/g, '35');
+      js = js.replace(/\bA4\b/g, '32');
+      js = js.replace(/\bA5\b/g, '33');
     } else if (this.board === 'stm32f746_disco') {
       // STM32F746G-DISCO: LED on D13 (PI1); analog pins A0-A5 map to
       // Arduino pin numbers 14-19 (matching the D/A numbering scheme).
@@ -821,6 +1174,7 @@ class ArduinoSimulator {
     const API = _isStm32 ? [
       ['delay', '_a.delay'],
       ['delayMicroseconds', '_a.delayMicroseconds'],
+      ['yield', '_a.yield'],
       ['millis', '_a.millis'],
       ['micros', '_a.micros'],
       ['min', '_a.min'],
@@ -830,19 +1184,23 @@ class ArduinoSimulator {
       ['random', '_a.random'],
       ['randomSeed', '_a.randomSeed'],
       ['snprintf', '_a.snprintf'],
+      ['strlen', '_a.strlen'],
     ] : [
       ['delay', '_a.delay'],
       ['delayMicroseconds', '_a.delayMicroseconds'],
+      ['yield', '_a.yield'],
       ['pinMode', '_a.pinMode'],
       ['digitalWrite', '_a.digitalWrite'],
       ['digitalRead', '_a.digitalRead'],
       ['analogWrite', '_a.analogWrite'],
       ['analogRead', '_a.analogRead'],
+      ['analogReference', '_a.analogReference'],
       ['millis', '_a.millis'],
       ['micros', '_a.micros'],
       ['tone', '_a.tone'],
       ['noTone', '_a.noTone'],
       ['pulseIn', '_a.pulseIn'],
+      ['pulseInLong', '_a.pulseInLong'],
       ['attachInterrupt', '_a.attachInterrupt'],
       ['detachInterrupt', '_a.detachInterrupt'],
       ['noInterrupts', '_a.noInterrupts'],
@@ -918,15 +1276,57 @@ class ArduinoSimulator {
       ['esp_task_wdt_deinit', '_a.esp_task_wdt_deinit'],
       // C standard library
       ['snprintf', '_a.snprintf'],
+      ['strlen', '_a.strlen'],
     ];
 
     for (const [orig, mapped] of API) {
       js = js.replace(new RegExp(`\\b${orig}\\b(?=\\s*\\()`, 'g'), mapped);
     }
 
+    // Arduino bitSet / bitClear / bitWrite mutate their first lvalue argument in place
+    for (const _bFn of ['bitSet', 'bitClear', 'bitWrite']) {
+      const _marker = `_a.${_bFn}(`;
+      let _searchFrom = 0;
+      while (true) {
+        const _idx = js.indexOf(_marker, _searchFrom);
+        if (_idx < 0) break;
+        const _argsStart = _idx + _marker.length;
+        let _depth = 1, _p = _argsStart, _firstComma = -1;
+        let _inStr = null;
+        while (_p < js.length && _depth > 0) {
+          const _ch = js[_p];
+          if (_inStr) {
+            if (_ch === '\\') { _p += 2; continue; }
+            if (_ch === _inStr) _inStr = null;
+          } else if (_ch === '"' || _ch === "'" || _ch === '`') {
+            _inStr = _ch;
+          } else if (_ch === '(' || _ch === '[') {
+            _depth++;
+          } else if (_ch === ')' || _ch === ']') {
+            _depth--;
+          } else if (_ch === ',' && _depth === 1 && _firstComma < 0) {
+            _firstComma = _p;
+          }
+          _p++;
+        }
+        if (_depth === 0 && _firstComma > _argsStart) {
+          const _lval = js.slice(_argsStart, _firstComma).trim();
+          if (/^[A-Za-z_]\w*(?:\s*\[[^\]]+\])?$/.test(_lval)) {
+            const _callEnd = _p;
+            const _origCall = js.slice(_idx, _callEnd);
+            const _wrapped = `(${_lval} = ${_origCall})`;
+            js = js.slice(0, _idx) + _wrapped + js.slice(_callEnd);
+            _searchFrom = _idx + _wrapped.length;
+            continue;
+          }
+        }
+        _searchFrom = _argsStart;
+      }
+    }
+
     // Convert &ref args in I2S calls to reference objects: &bytesWritten -> __i2sRef1
     // then read back after: bytesWritten = __i2sRef1.val
-    js = js.replace(/(await\s+)?(_a\.i2s\w+)\s*\(([^)]*)\)/g, (_, awaitPrefix, fn, args) => {
+    js = js.replace(/(await\s+)?(_a\.i2s(?:Write|Read))\s*\(([^)]*)\)/g, (_, awaitPrefix, fn, args) => {
       let refCount = 0;
       const refNames = [];
       const newArgs = args.replace(/&\s*(\w+)/g, (m, refName) => {
@@ -949,7 +1349,9 @@ class ArduinoSimulator {
     // Make delay async
     js = js.replace(/_a\.delay\s*\(/g, 'await _a.delay(');
     js = js.replace(/_a\.delayMicroseconds\s*\(/g, 'await _a.delayMicroseconds(');
+    js = js.replace(/_a\.yield\s*\(/g, 'await _a.yield(');
     js = js.replace(/_a\.pulseIn\s*\(/g, 'await _a.pulseIn(');
+    js = js.replace(/_a\.pulseInLong\s*\(/g, 'await _a.pulseInLong(');
 
     // Stepper.step() is blocking on real hardware // await the animated motion
     js = js.replace(/(?<!await\s)_a\.stepperStep\s*\(/g, 'await _a.stepperStep(');
@@ -959,13 +1361,89 @@ class ArduinoSimulator {
     js = js.replace(/(?<!await\s)_a\.tb6600Step\s*\(/g, 'await _a.tb6600Step(');
     js = js.replace(/(?<!await\s)_a\.ledcFade\s*\(/g, 'await _a.ledcFade(');
 
-    // Auto-await calls to user-defined functions (they were transpiled to `async`,
-    // so an unawaited call would assign a Promise instead of the returned value).
+    // Wrap scalar pass-by-reference arguments at call sites in lightweight getter/setter boxes
+    for (const [fnName, refMeta] of userFnRefParams.entries()) {
+      const refIdxSet = new Set(refMeta.map(r => r.index));
+      const callRe = new RegExp(`(?<!function\\s)(?<![\\w.])\\b${fnName}\\s*\\(`, 'g');
+      let out = '', last = 0, cm;
+      while ((cm = callRe.exec(js)) !== null) {
+        const argStart = cm.index + cm[0].length;
+        let depth = 1, p = argStart, inStr = null;
+        while (p < js.length && depth > 0) {
+          const ch = js[p];
+          if (inStr) {
+            if (ch === '\\') { p += 2; continue; }
+            if (ch === inStr) inStr = null;
+            p++;
+            continue;
+          }
+          if (ch === '"' || ch === '\'' || ch === '`') { inStr = ch; p++; continue; }
+          if (ch === '(' || ch === '[' || ch === '{') depth++;
+          else if (ch === ')' || ch === ']' || ch === '}') depth--;
+          p++;
+        }
+        if (depth !== 0) break;
+        const rawArgs = js.slice(argStart, p - 1);
+        const args = _splitTopLevelArgs(rawArgs);
+        const wrappedArgs = args.map((arg, idx) => {
+          if (!refIdxSet.has(idx)) return arg;
+          const t = arg.trim();
+          const refForward = t.match(/^(__ref_\w+)\.v$/);
+          if (refForward) return refForward[1];
+          if (/^[A-Za-z_]\w*$/.test(t)) {
+            return `{ get v() { return ${t}; }, set v(_v) { ${t} = _v; } }`;
+          }
+          return `{ get v() { return (${t}); }, set v(_v) {} }`;
+        });
+        out += js.slice(last, argStart) + wrappedArgs.join(', ') + ')';
+        last = p;
+        callRe.lastIndex = p;
+      }
+      out += js.slice(last);
+      js = out;
+    }
+
+    // Keep pure helper functions & ISRs synchronous so calls inside ISRs don't split across microtasks.
+    // Only functions that contain `await` (or transitively call an async function) stay `async`.
+    const _fnBodies = new Map();
     for (const name of userFnNames) {
-      js = js.replace(
-        new RegExp(`(?<!function\\s)(?<!await\\s)(?<![\\w.])\\b${name}\\s*\\(`, 'g'),
-        `await ${name}(`
-      );
+      const m = js.match(new RegExp(`\\basync\\s+function\\s+${name}\\s*\\([^)]*\\)\\s*\\{`));
+      if (!m) continue;
+      const bStart = m.index + m[0].length;
+      const bEnd = _findMatchingBrace(js, bStart);
+      if (bEnd !== -1) _fnBodies.set(name, js.slice(bStart, bEnd));
+    }
+    const asyncFnNames = new Set(['setup', 'loop']);
+    for (const [name, body] of _fnBodies.entries()) {
+      if (/\bawait\b/.test(body)) asyncFnNames.add(name);
+    }
+    let _asyncChanged = true;
+    while (_asyncChanged) {
+      _asyncChanged = false;
+      for (const [name, body] of _fnBodies.entries()) {
+        if (asyncFnNames.has(name)) continue;
+        for (const aName of asyncFnNames) {
+          if (aName === name) continue;
+          if (new RegExp(`(?<![\\w.])\\b${aName}\\s*\\(`).test(body)) {
+            asyncFnNames.add(name);
+            _asyncChanged = true;
+            break;
+          }
+        }
+      }
+    }
+    for (const name of userFnNames) {
+      if (!asyncFnNames.has(name)) {
+        js = js.replace(
+          new RegExp(`\\basync\\s+(function\\s+${name}\\s*\\()`),
+          '$1'
+        );
+      } else {
+        js = js.replace(
+          new RegExp(`(?<!function\\s)(?<!await\\s)(?<![\\w.])\\b${name}\\s*\\(`, 'g'),
+          `await ${name}(`
+        );
+      }
     }
 
     // Remove C++ type casts like (int), (float), etc.
@@ -1025,7 +1503,153 @@ class ArduinoSimulator {
       js += '\n' + _rtcVars.map(n => `_a._rtcRegister("${n}", function(){ return ${n}; });`).join('\n');
     }
 
+    if (this._debugMode || (this._breakpoints && this._breakpoints.size > 0)) {
+      js = this._instrumentDebugJs(js);
+    }
+
     return js;
+  }
+
+  /* -------------- INTERACTIVE DEBUGGER INSTRUMENTATION -------------- */
+  _extractDeclaredDebugVars(js) {
+    const vars = new Set();
+    const reserved = new Set([
+      'setup', 'loop', '_a', '_s', 'await', 'async', 'function', 'return',
+      'var', 'let', 'const', 'if', 'else', 'for', 'while', 'do', 'switch',
+      'case', 'default', 'break', 'continue', 'try', 'catch', 'finally',
+      'throw', 'new', 'typeof', 'instanceof', 'void', 'true', 'false', 'null',
+      'undefined', 'this', 'Math', 'String', 'Number', 'Boolean', 'Array', 'Object',
+      '_idiv', '_toChar', 'Serial', 'Wire', 'SPI', 'ESP', 'WiFi',
+    ]);
+    // Match `let x`, `var x`, `const x`
+    let m;
+    const varDeclRe = /\b(?:let|var|const)\s+([A-Za-z_]\w*)/g;
+    while ((m = varDeclRe.exec(js)) !== null) {
+      if (!reserved.has(m[1]) && !m[1].startsWith('__')) vars.add(m[1]);
+    }
+    // Match `function name(p1, p2)` parameters
+    const fnParamRe = /\bfunction\s+[A-Za-z_]\w*\s*\(([^)]*)\)/g;
+    while ((m = fnParamRe.exec(js)) !== null) {
+      const params = m[1].split(',').map(p => p.trim().split('=')[0].trim()).filter(Boolean);
+      for (const p of params) {
+        if (/^[A-Za-z_]\w*$/.test(p) && !reserved.has(p) && !p.startsWith('__')) vars.add(p);
+      }
+    }
+    return Array.from(vars).slice(0, 48);
+  }
+
+  _instrumentDebugJs(js) {
+    const vars = this._extractDeclaredDebugVars(js);
+    const snapExpr = vars.length > 0
+      ? `()=>{const _s={};${vars.map(v => `try{if(typeof ${v}!=='function')_s.${v}=${v};}catch(_){}`).join('')}return _s;}`
+      : '()=>({})';
+
+    const lines = js.split('\n');
+    const out = [];
+    const braceStack = []; // entries: 'fn' | 'block' | 'obj'
+    let fnDepth = null;
+    let parenDepth = 0;
+    let inBlockComment = false;
+    let prevCodeEnd = '';
+    let prevWasControlNoBrace = false;
+
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
+      const lineNum = i + 1;
+      const trimmed = rawLine.trim();
+
+      const canInstrument =
+        fnDepth !== null &&
+        braceStack.length > 0 &&
+        braceStack[braceStack.length - 1] !== 'obj' &&
+        parenDepth === 0 &&
+        !inBlockComment &&
+        !prevWasControlNoBrace &&
+        (prevCodeEnd === '' || prevCodeEnd === ';' || prevCodeEnd === '{' || prevCodeEnd === '}' || prevCodeEnd === ':') &&
+        trimmed.length > 0 &&
+        !trimmed.startsWith('//') &&
+        !trimmed.startsWith('/*') &&
+        !trimmed.startsWith('*') &&
+        !/^(?:\}|else\b|catch\b|finally\b|while\b|case\b|default\s*:|\.|,|\)|\]|\bfunction\b|\basync\s+function\b)/.test(trimmed);
+
+      if (canInstrument) {
+        const indentMatch = rawLine.match(/^\s*/);
+        const indent = indentMatch ? indentMatch[0] : '';
+        const codePart = rawLine.slice(indent.length);
+        out.push(`${indent}if(_a._dbgShouldPause(${lineNum}))await _a._dbgPause(${lineNum},${snapExpr});${codePart}`);
+      } else {
+        out.push(rawLine);
+      }
+
+      // Scan tokens on rawLine cleanly to update braceStack, parenDepth, inBlockComment, and trailing char
+      let lineTrailing = '';
+      let cleanLine = '';
+      let inStr = null;
+      for (let j = 0; j < rawLine.length; j++) {
+        const ch = rawLine[j];
+        const next = rawLine[j + 1];
+
+        if (inBlockComment) {
+          if (ch === '*' && next === '/') {
+            inBlockComment = false;
+            j++;
+          }
+          continue;
+        }
+        if (inStr) {
+          if (ch === '\\') { j++; continue; }
+          if (ch === inStr) inStr = null;
+          continue;
+        }
+        if (ch === '/' && next === '/') break;
+        if (ch === '/' && next === '*') {
+          inBlockComment = true;
+          j++;
+          continue;
+        }
+        if (ch === '"' || ch === "'" || ch === '`') {
+          inStr = ch;
+          cleanLine += ch;
+          lineTrailing = ch;
+          continue;
+        }
+
+        cleanLine += ch;
+        if (!/\s/.test(ch)) lineTrailing = ch;
+
+        if (ch === '(') parenDepth++;
+        else if (ch === ')') parenDepth = Math.max(0, parenDepth - 1);
+        else if (ch === '{') {
+          const beforeBrace = cleanLine.slice(0, -1).trimEnd();
+          const isFnStart = /\b(?:async\s+)?function\b[^;]*$/.test(beforeBrace) && /\)\s*$/.test(beforeBrace);
+          const isObjLit = /(?:=|:|,|\(|\[|\breturn|\?)\s*$/.test(beforeBrace) && !/\b(?:case\s+[^:]+|default)\s*:$/.test(beforeBrace);
+          if (isFnStart) {
+            braceStack.push('fn');
+            if (fnDepth === null) fnDepth = braceStack.length;
+          } else {
+            braceStack.push(isObjLit ? 'obj' : 'block');
+          }
+        } else if (ch === '}') {
+          if (braceStack.length > 0) {
+            braceStack.pop();
+            if (fnDepth !== null && braceStack.length < fnDepth) {
+              fnDepth = null;
+            }
+          }
+        }
+      }
+
+      const cleanTrim = cleanLine.trim();
+      if (cleanTrim) {
+        prevCodeEnd = lineTrailing;
+        // Detect brace-less single-line control headers like `if (x)` or `else` or `for (...)`
+        const opensBlock = lineTrailing === '{';
+        const isControlHeader = /^(?:\}\s*)?(?:if|for|while)\s*\([\s\S]*\)$/.test(cleanTrim) || /^(?:\}\s*)?else$/.test(cleanTrim);
+        prevWasControlNoBrace = !opensBlock && isControlHeader;
+      }
+    }
+
+    return out.join('\n');
   }
 
   /* -------------- EXECUTION CONTEXT -------------- */
@@ -1043,6 +1667,35 @@ class ArduinoSimulator {
 
     const result = {
       _a: {
+        _dbgShouldPause(line) {
+          return Boolean(self.isRunning && (self._dbgStepPending || self._breakpoints?.has(line)));
+        },
+        async _dbgPause(line, snapFn) {
+          if (!self.isRunning) return;
+          self._dbgStepPending = false;
+          self._dbgPausedLine = line;
+          self.isPaused = true;
+          try {
+            self._dbgLastLocals = typeof snapFn === 'function' ? (snapFn() || {}) : {};
+          } catch (_) {
+            self._dbgLastLocals = {};
+          }
+          if (typeof self.onDebugPause === 'function') {
+            self.onDebugPause({
+              line,
+              locals: { ...self._dbgLastLocals },
+              loopCount: self._loopCount,
+              simTime: self.simTime,
+            });
+          }
+          await new Promise(resolve => {
+            self._dbgPauseResolve = resolve;
+          });
+          self._dbgPausedLine = null;
+          if (!self.isRunning) {
+            throw new Error('SIMULATION_STOPPED');
+          }
+        },
         /* AVR registers -- DDRx sets direction (and re-applies the PORTx latch),
            PORTx drives output bits / enables pull-ups on input bits, PINx reads */
         avrWriteDdr(port, val) {
@@ -1110,6 +1763,9 @@ class ArduinoSimulator {
         },
         digitalRead(pin) {
           const key = `pin_${pin}`;
+          if (self._hmiOverrides && self._hmiOverrides[key] !== undefined) {
+            return self._hmiOverrides[key] > 0 ? 1 : 0;
+          }
 
           if (pin === 'PI11' || pin === 'USER_BTN' || key === 'pin_PI11' || key === 'pin_USER_BTN') {
             const canvas = window.CircuitCanvas;
@@ -1200,10 +1856,41 @@ class ArduinoSimulator {
           }
 
           const state = self.pinStates[key];
-          if (self.pinModes[key] === 'INPUT_PULLUP') {
-            return state !== undefined ? state : 1;
+          if (state !== undefined) {
+            return state > 0 ? 1 : 0;
           }
-          return state || 0;
+
+          // Live canvas net fallback (e.g. setup() or reads before the next frame)
+          if (canvas && typeof canvas._tracePinNet === 'function' && typeof canvas._pinToNumber === 'function') {
+            const board = typeof canvas.getBoardInstByIndex === 'function'
+              ? canvas.getBoardInstByIndex(self.boardIndex)
+              : (typeof canvas.getBoardInst === 'function' ? canvas.getBoardInst() : null);
+            if (board) {
+              const def = (window.ArduinoComponents && window.ArduinoComponents.COMPONENT_DEFS || {})[board.type];
+              const pinNum = Number(pin);
+              const pinDef = def && Array.isArray(def.pins)
+                ? def.pins.find(p => p.type !== 'power' && p.type !== 'gnd' && canvas._pinToNumber(p.id) === pinNum)
+                : null;
+              const wt = pinDef && typeof canvas._getWireTarget === 'function'
+                ? canvas._getWireTarget(board.id, pinDef.id)
+                : null;
+              if (wt && wt.inst) {
+                const net = canvas._tracePinNet(wt.inst.id, wt.pinId);
+                const maxV = (board.type === 'arduino_uno' || board.type === 'arduino_nano') ? 5.0 : 3.3;
+                if (net && Array.isArray(net.sources) && net.sources.some(s => s.pinNum !== pinNum && s.voltage >= maxV / 2)) {
+                  return 1;
+                }
+                if (net && Array.isArray(net.grounds) && net.grounds.some(g => g.pinNum !== pinNum)) {
+                  return 0;
+                }
+              }
+            }
+          }
+
+          if (self.pinModes[key] === 'INPUT_PULLUP') {
+            return 1;
+          }
+          return 0;
         },
         analogWrite(pin, val) {
           const check = self._warnEsp32Pin(pin, 'analogWrite');
@@ -1221,6 +1908,9 @@ class ArduinoSimulator {
           if (!self.pinModes[key]) {
             self.pinModes[key] = 'INPUT';
           }
+          if (self._hmiOverrides && self._hmiOverrides[key] !== undefined) {
+            return Math.max(0, Math.min(1023, Math.round(Number(self._hmiOverrides[key]) || 0)));
+          }
           const pinNum = Number(pin);
           const canvas = window.CircuitCanvas;
 
@@ -1237,10 +1927,13 @@ class ArduinoSimulator {
               if (board.type === 'arduino_uno') {
                 const unoMap = { 14: 'A0', 15: 'A1', 16: 'A2', 17: 'A3', 18: 'A4', 19: 'A5' };
                 label = unoMap[pinNum] || null;
+              } else if (board.type === 'industrial_plc') {
+                const plcAnalogMap = { 14: 'AI0_0', 15: 'AI0_1', 16: 'AI0_2', 17: 'AI0_3' };
+                label = plcAnalogMap[pinNum] || null;
               } else if (board.type === 'arduino_nano') {
                 const nanoMap = { 14: 'A0', 15: 'A1', 16: 'A2', 17: 'A3', 18: 'A4', 19: 'A5', 20: 'A6', 21: 'A7' };
                 label = nanoMap[pinNum] || null;
-              } else if (board.type === 'esp32_devkit_v1' || board.type === 'esp32_s3' || board.type === 'esp32_c3') {
+              } else if (board.type === 'esp32_devkit_v1' || board.type === 'esp32_s3' || board.type === 'esp32_c3' || board.type === 'esp32_cam') {
                 if (board.type === 'esp32_devkit_v1') {
                   const espMap = {
                     36: 'VP', 39: 'VN', 34: 'D34', 35: 'D35', 32: 'D32', 33: 'D33',
@@ -1333,7 +2026,9 @@ class ArduinoSimulator {
           ms = Number(ms);
           if (!Number.isFinite(ms) || ms < 0) ms = 0;
           const realMs = ms / self.speed;
+          const prevSimTime = self.simTime;
           self.simTime += ms;
+          self._pumpExternalEdges(prevSimTime, self.simTime);
           self._iterSinceDelay = 0;
           await self._delayPromise(realMs);
         },
@@ -1342,12 +2037,23 @@ class ArduinoSimulator {
           if (!Number.isFinite(us) || us < 0) us = 0;
           const ms = us / 1000;
           const realMs = ms / self.speed;
+          const prevSimTime = self.simTime;
           self.simTime += ms;
+          self._pumpExternalEdges(prevSimTime, self.simTime);
           self._iterSinceDelay = 0;
           await self._delayPromise(realMs);
         },
-        millis() { return self.simTime; },
-        micros() { return self.simTime * 1000; },
+        millis() {
+          return self._isrSimTimeOverride !== null ? self._isrSimTimeOverride : self.simTime;
+        },
+        micros() {
+          const t = self._isrSimTimeOverride !== null ? self._isrSimTimeOverride : self.simTime;
+          return t * 1000;
+        },
+        async yield() {
+          self._iterSinceDelay = 0;
+          await self._delayPromise(0);
+        },
 
         /* NTP // returns current UTC epoch seconds from the browser clock */
         ntpEpoch() { return Math.floor(Date.now() / 1000); },
@@ -1454,9 +2160,15 @@ class ArduinoSimulator {
 
           return Math.round((self.simTime - startMs) * 1000);
         },
+        async pulseInLong(pin, val, timeout) {
+          return this.pulseIn(pin, val, timeout);
+        },
 
         /* C++ integer division: truncates toward zero, matching int/int in C++ */
         _idiv(a, b) { return Math.trunc(a / b); },
+
+        /* C++ (char) cast: pass through string characters (e.g. payload[i]) or convert numeric byte codes */
+        _toChar(v) { return typeof v === 'string' ? v : String.fromCharCode(v); },
 
         /* Interrupts */
         attachInterrupt(num, fn, mode) {
@@ -1513,7 +2225,15 @@ class ArduinoSimulator {
           });
           if (typeof buf === 'object' && buf !== null) {
             if (Array.isArray(buf)) {
-              var writeLen = Math.min(str.length, (size || buf.length) - 1);
+              var maxLen = size ? Math.max(0, size - 1) : str.length;
+              var writeLen = Math.min(str.length, maxLen);
+              var outStr = str.slice(0, writeLen);
+              Object.defineProperty(buf, 'toString', {
+                value: function () { return outStr; },
+                configurable: true,
+                enumerable: false,
+                writable: true,
+              });
               for (var j = 0; j < writeLen; j++) buf[j] = str[j];
               buf[writeLen] = '\0';
             } else {
@@ -1521,6 +2241,18 @@ class ArduinoSimulator {
             }
           }
           return str.length;
+        },
+
+        /* strlen(str) // C standard library string length */
+        strlen(s) {
+          if (s == null) return 0;
+          if (Array.isArray(s)) {
+            for (var i = 0; i < s.length; i++) {
+              if (s[i] === '\0' || s[i] === 0 || s[i] === undefined || s[i] === null) return i;
+            }
+            return s.length;
+          }
+          return String(s).length;
         },
 
         /* ---------- ESP32 // LEDC PWM ---------- */
@@ -1755,8 +2487,14 @@ class ArduinoSimulator {
           return 25.0 + (self._wifiConnected ? 12.0 : 0.0);
         },
         digitalPinToInterrupt(pin) { return Number(pin); },
-        noInterrupts() { /* no-op in simulation */ },
-        interrupts() { /* no-op in simulation */ },
+        analogReference(type) { self._analogReference = type; },
+        noInterrupts() {
+          self._interruptsEnabled = false;
+        },
+        interrupts() {
+          self._interruptsEnabled = true;
+          self._flushPendingInterrupts();
+        },
         /* ADC / DAC resolution & attenuation */
         analogReadResolution(bits) {
           const b = Math.round(Number(bits) || 12);
@@ -2034,7 +2772,7 @@ class ArduinoSimulator {
         esp_getCpuFreqMHz() { return self.board === 'esp32_c3' ? 160 : 240; },
         esp_getCycleCount() { const mhz = self.board === 'esp32_c3' ? 160000 : 240000; return (Math.floor((self.simTime || 0) * mhz) >>> 0); },
         esp_getFlashChipSize() { return self.board === 'esp32_s3' ? 8388608 : 4194304; },
-        esp_getPsramSize() { return self.board === 'esp32_s3' ? 8388608 : 0; },
+        esp_getPsramSize() { return self.board === 'esp32_s3' ? 8388608 : (self.board === 'esp32_cam' ? 4194304 : 0); },
         esp_getFlashChipSpeed() { return 80000000; },
         esp_getFlashChipMode() { return 0; },
         esp_getSdkVersion() { return 'v4.4.4'; },
@@ -2092,18 +2830,20 @@ class ArduinoSimulator {
 
       /* Global constants */
       HIGH: 1, LOW: 0,
+      DEFAULT: 1, INTERNAL: 3, INTERNAL1V1: 2, INTERNAL2V56: 3, EXTERNAL: 0,
       INPUT: 'INPUT', OUTPUT: 'OUTPUT', INPUT_PULLUP: 'INPUT_PULLUP', INPUT_PULLDOWN: 'INPUT_PULLDOWN',
       RISING: 'RISING', FALLING: 'FALLING', CHANGE: 'CHANGE',
-      A0: this.board === 'esp32_devkit_v1' ? 36 : this.board === 'esp32_s3' ? 1 : this.board === 'esp32_c3' ? 0 : 14,
-      A1: this.board === 'esp32_devkit_v1' ? 39 : this.board === 'esp32_s3' ? 2 : this.board === 'esp32_c3' ? 1 : 15,
-      A2: this.board === 'esp32_devkit_v1' ? 34 : this.board === 'esp32_s3' ? 4 : this.board === 'esp32_c3' ? 2 : 16,
-      A3: this.board === 'esp32_devkit_v1' ? 35 : this.board === 'esp32_s3' ? 5 : this.board === 'esp32_c3' ? 3 : 17,
-      A4: this.board === 'esp32_devkit_v1' ? 32 : this.board === 'esp32_s3' ? 6 : this.board === 'esp32_c3' ? 4 : 18,
-      A5: this.board === 'esp32_devkit_v1' ? 33 : this.board === 'esp32_s3' ? 7 : this.board === 'esp32_c3' ? 5 : 19,
+      A0: this.board === 'esp32_devkit_v1' || this.board === 'esp32_cam' ? 36 : this.board === 'esp32_s3' ? 1 : this.board === 'esp32_c3' ? 0 : 14,
+      A1: this.board === 'esp32_devkit_v1' || this.board === 'esp32_cam' ? 39 : this.board === 'esp32_s3' ? 2 : this.board === 'esp32_c3' ? 1 : 15,
+      A2: this.board === 'esp32_devkit_v1' || this.board === 'esp32_cam' ? 34 : this.board === 'esp32_s3' ? 4 : this.board === 'esp32_c3' ? 2 : 16,
+      A3: this.board === 'esp32_devkit_v1' || this.board === 'esp32_cam' ? 35 : this.board === 'esp32_s3' ? 5 : this.board === 'esp32_c3' ? 3 : 17,
+      A4: this.board === 'esp32_devkit_v1' || this.board === 'esp32_cam' ? 32 : this.board === 'esp32_s3' ? 6 : this.board === 'esp32_c3' ? 4 : 18,
+      A5: this.board === 'esp32_devkit_v1' || this.board === 'esp32_cam' ? 33 : this.board === 'esp32_s3' ? 7 : this.board === 'esp32_c3' ? 5 : 19,
       // Nano-only analog pins (ADC6/ADC7, no digital I/O on real hardware)
       ...(this.board === 'arduino_nano' ? { A6: 20, A7: 21 } : {}),
-      LED_BUILTIN: this.board === 'esp32_devkit_v1' ? 2 : this.board === 'esp32_s3' ? 48 : this.board === 'esp32_c3' ? 8 : 13,
-      BUILTIN_LED: this.board === 'esp32_devkit_v1' ? 2 : this.board === 'esp32_s3' ? 48 : this.board === 'esp32_c3' ? 8 : 13,
+      LED_BUILTIN: this.board === 'esp32_devkit_v1' ? 2 : this.board === 'esp32_s3' ? 48 : this.board === 'esp32_c3' ? 8 : this.board === 'esp32_cam' ? 4 : 13,
+      BUILTIN_LED: this.board === 'esp32_devkit_v1' ? 2 : this.board === 'esp32_s3' ? 48 : this.board === 'esp32_c3' ? 8 : this.board === 'esp32_cam' ? 4 : 13,
+      ...(this.board === 'esp32_cam' ? { FLASH_LED_PIN: 4 } : {}),
       ...(this.board === 'esp32_s3' ? { RGB_BUILTIN: 48 } : {}),
       ...(this._isEsp32Family() ? {
         T0: 4, T1: 0, T2: 2, T3: 15, T4: 13, T5: 12, T6: 14, T7: 27, T8: 33, T9: 32,
@@ -2119,6 +2859,7 @@ class ArduinoSimulator {
       HTTP_CODE_OK: 200, HTTP_CODE_NOT_FOUND: 404,
       portMAX_DELAY: 0xFFFFFFFF,
       // NULL is provided by js/libraries/math.js plugin
+      nullptr: null,
       // ESP32 I2S driver constants
       I2S_NUM_0: 0, I2S_NUM_1: 1,
       I2S_MODE_MASTER: 1, I2S_MODE_SLAVE: 2,
@@ -2225,7 +2966,7 @@ class ArduinoSimulator {
           }
           for (let i = 0; i < canvas.components.length; i++) {
             const c = canvas.components[i];
-            if (c.type === 'esp32_devkit_v1' || c.type === 'esp32_s3' || c.type === 'esp32_c3' || c.type === 'pico2w') {
+            if (c.type === 'esp32_devkit_v1' || c.type === 'esp32_s3' || c.type === 'esp32_c3' || c.type === 'esp32_cam' || c.type === 'pico2w') {
               const cw = c.width || (c.type === 'pico2w' ? 130 : 120);
               const ch = c.height || (c.type === 'pico2w' ? 280 : 120);
               return { x: c.x + cw / 2, y: c.y + ch / 2 };
@@ -2393,8 +3134,6 @@ class ArduinoSimulator {
          default), so you can watch the messages in MQTTX / any MQTT client.
          If no real broker can be reached, a local in-page broker is used as a
          fallback so the pub/sub demo still works offline. */
-      WiFiClient: function () { return { connected() { return true; }, available() { return 0; }, readBytes() { return 0; } }; },
-
       PubSubClient: function () {
         const broker = (self._mqtt = self._mqtt || { subs: new Map(), connected: false });
         // Unique per-session suffix so a shared public broker doesn't clash
@@ -2411,8 +3150,13 @@ class ArduinoSimulator {
         let cb = null;
         let real = null;       // real MQTT.js client
         let realReady = false; // real broker connected
+        let localBrokerInst = null; // local network_server in MQTT_BROKER mode
         let activeClientId = `ArduSim_${session.slice(0, 8)}`;
+        let bufferSize = 256;
+        let keepAliveSec = 15;
+        let willConfig = null;
         const pendingSubs = new Set();
+        const clientSubs = new Set();
         let customHost = null;
         let customPort = null;
 
@@ -2477,8 +3221,13 @@ class ArduinoSimulator {
             real.on('connect', () => {
               realReady = true;
               self._serialLog(`[MQTT] Live broker connected (${url}) as "${clientId}"\n`, 'system');
-              self._serialLog(`[MQTT] Watch it in MQTTX -> subscribe to: ${ns('ardusim/temp')} (and ${ns('ardusim/led')})\n`, 'system');
-              for (const t of pendingSubs) real.subscribe(t);
+              const subTopics = Array.from(new Set([...Array.from(clientSubs).map(ns), ...pendingSubs]));
+              if (subTopics.length > 0) {
+                self._serialLog(`[MQTT] Watch/Control in MQTTX -> subscribed topic(s): ${subTopics.join(', ')}\n`, 'system');
+              } else {
+                self._serialLog(`[MQTT] MQTTX session suffix: /${session} (append to topics, e.g. <topic>/${session})\n`, 'system');
+              }
+              for (const t of subTopics) real.subscribe(t);
               pendingSubs.clear();
             });
             real.on('message', (topic, payload) => {
@@ -2510,11 +3259,48 @@ class ArduinoSimulator {
             self._serialLog(`[MQTT] Broker ${host}:${port}\n`, 'system');
           },
           setCallback(callback) { cb = callback; },
-          connect(id) {
+          setBufferSize(size) { bufferSize = Math.max(64, Number(size) || 256); return true; },
+          getBufferSize() { return bufferSize; },
+          setKeepAlive(sec) { keepAliveSec = Math.max(1, Number(sec) || 15); },
+          state() { return connected ? 0 : -1; },
+          connect(id, _user, _pass, willTopic, willQos, willRetain, willMessage) {
             const clientId = id || `ArduSim_${Math.random().toString(36).slice(2, 18)}`;
             activeClientId = clientId;
+            if (willTopic) {
+              willConfig = {
+                topic: String(willTopic),
+                qos: Number(willQos) || 0,
+                retain: !!willRetain,
+                message: String(willMessage != null ? willMessage : ''),
+              };
+            } else {
+              willConfig = null;
+            }
             connected = true;
             broker.connected = true;
+            const topo = (typeof window !== 'undefined') ? window.NetworkTopology : null;
+            localBrokerInst = (topo && typeof topo.findMqttBroker === 'function')
+              ? topo.findMqttBroker(customHost, customPort)
+              : null;
+            if (localBrokerInst) {
+              const bIp = topo.getDeviceIp(localBrokerInst);
+              const bPort = topo.getEffectiveServerPort(localBrokerInst);
+              topo.mqttConnect(localBrokerInst, clientId, deliver, { boardIndex: self.boardIndex || 0 });
+              self._mqttOpen.push({
+                end(force) {
+                  if (force && willConfig) {
+                    topo.mqttPublish(localBrokerInst, clientId, willConfig.topic, willConfig.message, {
+                      retain: willConfig.retain,
+                      qos: willConfig.qos,
+                      fromBoard: self.boardIndex || 0,
+                    });
+                  }
+                  topo.mqttDisconnect(localBrokerInst, clientId);
+                }
+              });
+              self._serialLog(`[MQTT] Connected to local Network Server broker (${bIp}:${bPort}) as "${clientId}"\n`, 'system');
+              return true;
+            }
             self._serialLog(`[MQTT] Connecting as "${clientId}"...\n`, 'system');
             tryRealConnect(clientId);
             return true;
@@ -2522,32 +3308,61 @@ class ArduinoSimulator {
           disconnect() {
             connected = false;
             broker.connected = false;
+            willConfig = null; // Clean disconnect suppresses LWT
+            if (localBrokerInst && typeof window !== 'undefined' && window.NetworkTopology) {
+              window.NetworkTopology.mqttDisconnect(localBrokerInst, activeClientId);
+              localBrokerInst = null;
+            }
             if (real) {
               try { real.end(true); } catch (e) { /* noop */ }
               real = null;
             }
+            for (const [t, listeners] of broker.subs.entries()) {
+              listeners.delete(deliver);
+              if (listeners.size === 0) broker.subs.delete(t);
+            }
+            clientSubs.clear();
+            pendingSubs.clear();
             realReady = false;
             self._serialLog('[MQTT] Disconnected\n', 'system');
           },
           connected() { return connected; },
-          subscribe(topic) {
+          subscribe(topic, qos) {
             const t = String(topic);
+            const q = Number(qos) || 0;
+            if (localBrokerInst && typeof window !== 'undefined' && window.NetworkTopology) {
+              window.NetworkTopology.mqttSubscribe(localBrokerInst, activeClientId, t, deliver);
+              self._serialLog(`[MQTT] Subscribed "${t}" (QoS ${q})\n`, 'system');
+              return true;
+            }
             if (!broker.subs.has(t)) broker.subs.set(t, new Set());
             broker.subs.get(t).add(deliver);
-            self._serialLog(`[MQTT] Subscribed "${t}"\n`, 'system');
+            clientSubs.add(t);
             if (real) {
-              if (realReady) real.subscribe(ns(t));
+              self._serialLog(`[MQTT] Subscribed "${t}" (MQTTX topic: ${ns(t)})\n`, 'system');
+              if (realReady) real.subscribe(ns(t), { qos: q });
               else pendingSubs.add(ns(t));
+            } else {
+              self._serialLog(`[MQTT] Subscribed "${t}"\n`, 'system');
             }
             return true;
           },
           unsubscribe(topic) {
             const t = String(topic);
-            if (broker.subs.has(t)) broker.subs.get(t).delete(deliver);
+            if (localBrokerInst && typeof window !== 'undefined' && window.NetworkTopology) {
+              window.NetworkTopology.mqttUnsubscribe(localBrokerInst, activeClientId, t);
+              return true;
+            }
+            clientSubs.delete(t);
+            pendingSubs.delete(ns(t));
+            if (broker.subs.has(t)) {
+              broker.subs.get(t).delete(deliver);
+              if (broker.subs.get(t).size === 0) broker.subs.delete(t);
+            }
             if (real && realReady) real.unsubscribe(ns(t));
             return true;
           },
-          publish(topic, payload) {
+          publish(topic, payload, retained) {
             const t = String(topic);
             let msg;
             if (Array.isArray(payload)) {
@@ -2557,6 +3372,14 @@ class ArduinoSimulator {
               msg = String(payload);
             }
             self._serialLog(`[MQTT] Publish "${t}" -> ${msg}\n`, 'system');
+            if (localBrokerInst && typeof window !== 'undefined' && window.NetworkTopology) {
+              window.NetworkTopology.mqttPublish(localBrokerInst, activeClientId, t, msg, {
+                retain: !!retained,
+                qos: 0,
+                fromBoard: self.boardIndex || 0,
+              });
+              return true;
+            }
             if (typeof window !== 'undefined' && window.NetworkPacketBus) {
               window.NetworkPacketBus.logPacket({
                 protocol: 'mqtt',
@@ -2567,12 +3390,12 @@ class ArduinoSimulator {
                 payload: msg,
                 len: msg.length,
                 status: 'OK',
-                meta: { topic: t, type: 'PUBLISH' }
+                meta: { topic: t, type: 'PUBLISH', qos: 0, retain: !!retained }
               });
             }
             if (real) {
               try {
-                real.publish(ns(t), msg, { qos: 0, retain: false });
+                real.publish(ns(t), msg, { qos: 0, retain: !!retained });
               } catch (e) { /* noop */ }
             }
             // Local delivery: while the live broker is connected the message also
@@ -2638,9 +3461,16 @@ class ArduinoSimulator {
       }
     }
 
-    // Expose _idiv as a top-level function for integer division (C++ int / int -> truncation)
+    // Fallback WiFiClient stub when WiFi library plugin is not loaded
+    if (!('WiFiClient' in result)) {
+      result.WiFiClient = function () { return { connected() { return true; }, available() { return 0; }, readBytes() { return 0; } }; };
+    }
+
+    // Expose _idiv and _toChar as top-level functions for transpiled C++ semantics
     result._idiv = result._a._idiv;
+    result._toChar = result._a._toChar;
     self._a = result._a;
+    self._readPinDigital = (pin) => result._a.digitalRead(pin);
 
     return result;
   }
@@ -2764,10 +3594,25 @@ class ArduinoSimulator {
         ? `, _stm32Callbacks: { ${_stm32CbNames.join(', ')} }`
         : '';
 
+      // Capture PLC internal markers (_plcM0_0..7), registers (_plcRegR0..3), and analog output (_plcAQ6)
+      const _plcMarkerVars = Array.from(new Set(
+        Array.from(js.matchAll(/^\s*(?:let|var)\s+(_plcM0_[0-7])\b/gm), m => m[1])
+      ));
+      const _plcRegVars = Array.from(new Set(
+        Array.from(js.matchAll(/^\s*(?:let|var)\s+(_plcRegR[0-3])\b/gm), m => m[1])
+      ));
+      const _plcAllVars = [..._plcMarkerVars, ..._plcRegVars];
+      const _plcBridgeCode = _plcAllVars.length
+        ? `, _plcBridge: { get: () => ({ ${_plcAllVars.join(', ')} }), set: (name, val) => { ${[
+          ..._plcMarkerVars.map(v => `if (name === '${v}') { ${v} = Boolean(val); return true; }`),
+          ..._plcRegVars.map(v => `if (name === '${v}') { ${v} = Math.trunc(Number(val) || 0); return true; }`),
+        ].join(' ')} return false; } }`
+        : '';
+
       // Wrap the sketch in a block so user `let`/`const` names may shadow the
       // injected context params (e.g. a sketch declaring its own HIGH/A0).
       // The `return` lives inside the same block, so setup/loop stay in scope.
-      const body = `{\n${js}\n\nif(typeof setup === "undefined") throw new Error("Missing setup() function. Every Arduino sketch needs a setup() function."); if(typeof loop === "undefined") throw new Error("Missing loop() function. Every Arduino sketch needs a loop() function."); return { setup, loop${_stm32CbCode} };\n}`;
+      const body = `{\n${js}\n\nif(typeof setup === "undefined") throw new Error("Missing setup() function. Every Arduino sketch needs a setup() function."); if(typeof loop === "undefined") throw new Error("Missing loop() function. Every Arduino sketch needs a loop() function."); return { setup, loop${_stm32CbCode}${_plcBridgeCode} };\n}`;
 
       // Try to build the function // will throw on syntax errors
       // codeql[js/code-injection] Intended behaviour: the Arduino sketch the user
@@ -2795,8 +3640,11 @@ class ArduinoSimulator {
     if (this.isRunning) this.stop();
     if (typeof code !== 'string') code = '';
     this.simTime = 0;
+    this.serialBaud = null;
     this.pinStates = {};
     this.pinModes = {}; this._dacVoltages = {};
+    this._hmiOverrides = {};
+    this._plcBridge = null;
     this._dacPins = {};
     this._esp32PinWarnings = new Set();
     this._adcResolution = null;
@@ -2814,6 +3662,19 @@ class ArduinoSimulator {
     this._lcdCursor = { col: 0, row: 0 };
     this._mqtt = { subs: new Map(), connected: false };
     this._wifiConnected = false;
+    this._wifiClientIP = null;
+    this._wifiSSID = null;
+    this._wifiSoftAP = false;
+    this._wifiBeginAttempted = false;
+    this._wifiNet = null;
+    if (typeof window !== 'undefined' && window._wifiBus && window._wifiBus.servers) {
+      for (const key of Object.keys(window._wifiBus.servers)) {
+        const srv = window._wifiBus.servers[key];
+        if (srv && srv._sim === this) {
+          delete window._wifiBus.servers[key];
+        }
+      }
+    }
     this._uartChannels = {};
     this._startRealTime = Date.now();
     this._fpsFrames = 0;
@@ -2824,6 +3685,11 @@ class ArduinoSimulator {
     this._resetAdaptiveLoopState();
     this._interrupts = {};
     this._prevPinValues = {};
+    this._interruptsEnabled = true;
+    this._pendingInterrupts = [];
+    this._isrSimTimeOverride = null;
+    this._fgEdgeState = {};
+    this._lastCanvasEdgeMs = 0;
     this._stm32Callbacks = {};
     this._stm32_onSerialInput = null;
     this._stm32_onPinChange = null;
@@ -2864,6 +3730,9 @@ class ArduinoSimulator {
 
     this.isRunning = true;
     this.isPaused = false;
+    this._dbgStepPending = false;
+    this._dbgPausedLine = null;
+    this._dbgLastLocals = {};
     this._resumeAudio();
     const runId = ++this._runSeq;
 
@@ -2882,9 +3751,9 @@ class ArduinoSimulator {
           }
           let alive = false;
           if (asmRt._pinMonitor) asmRt._pinMonitor();
-          for (let i = 0; i < 5000; i++) {
+          const sliceStart = performance.now(); for (let i = 0; i < 5000; i++) {
             if (!stepFn()) break;
-            alive = true;
+            alive = true; if ((i & 63) === 63 && (performance.now() - sliceStart) >= 8) break;
           }
           this._loopCount++;
           // 8051 runtime advances simTime itself from CPU cycles (emulated ms).
@@ -2954,6 +3823,7 @@ class ArduinoSimulator {
     try {
       let ctx = fn(...vals);
       this._stm32Callbacks = (ctx && ctx._stm32Callbacks) || {};
+      this._plcBridge = (ctx && ctx._plcBridge) || null;
 
       // One iteration per boot. A deep-sleep call aborts the current boot and
       // loops back here after the simulated sleep, like a real reset.
@@ -2990,7 +3860,9 @@ class ArduinoSimulator {
                 this._iterSinceDelay = 0;
                 await new Promise(r => setTimeout(r, 1));
                 const _now = performance.now();
+                const _prev = this.simTime;
                 this.simTime += Math.max(1, Math.round(_now - _lastLoopTime));
+                this._pumpExternalEdges(_prev, this.simTime);
                 _lastLoopTime = _now;
               }
               const delayVersionBeforeLoop = this._delayVersion;
@@ -3005,7 +3877,9 @@ class ArduinoSimulator {
               // Avoid double-counting time already advanced by delay() or another
               // timing helper during this loop.
               if (this.simTime === simTimeBeforeLoop) {
+                const _prev = this.simTime;
                 this.simTime += Math.max(1, Math.round(_now - _lastLoopTime));
+                this._pumpExternalEdges(_prev, this.simTime);
               }
               _lastLoopTime = _now;
             }
@@ -3018,6 +3892,8 @@ class ArduinoSimulator {
         if (this._restartPending) {
           if (!(await this._handleRestart(runId))) break;
           ctx = fn(...vals);
+          this._stm32Callbacks = (ctx && ctx._stm32Callbacks) || {};
+          this._plcBridge = (ctx && ctx._plcBridge) || null;
           continue;
         }
 
@@ -3025,6 +3901,8 @@ class ArduinoSimulator {
         if (!(await this._handleDeepSleepWake(runId))) break;
         // Fresh global state for the next boot — the sketch is re-evaluated
         ctx = fn(...vals);
+        this._stm32Callbacks = (ctx && ctx._stm32Callbacks) || {};
+        this._plcBridge = (ctx && ctx._plcBridge) || null;
       }
     } catch (err) {
       if (err && err.message !== 'SIMULATION_STOPPED') {
@@ -3180,6 +4058,11 @@ class ArduinoSimulator {
     this._iterSinceDelay = 0;
     this._interrupts = {};
     this._prevPinValues = {};
+    this._interruptsEnabled = true;
+    this._pendingInterrupts = [];
+    this._isrSimTimeOverride = null;
+    this._fgEdgeState = {};
+    this._lastCanvasEdgeMs = 0;
     this._resetAdaptiveLoopState();
     this._deepsleepTimerUs = 0;
     this._deepsleepExt0 = null;
@@ -3216,6 +4099,10 @@ class ArduinoSimulator {
     this._interrupts = {};
     this.pinModes = {}; this._dacVoltages = {};
     this._prevPinValues = {};
+    this._interruptsEnabled = true;
+    this._pendingInterrupts = [];
+    this._isrSimTimeOverride = null;
+    this._fgEdgeState = {};
     this._resetAdaptiveLoopState();
     return true;
   }
@@ -3223,13 +4110,21 @@ class ArduinoSimulator {
   /* Start execution of already-compiled code (non-blocking, for dual-board parallel run) */
   _startExecution() {
     if (!this._compiledCtx && !this._assemblyMode && !this._microPythonMode) return;
+    this.serialBaud = null;
     this.sessionId = Math.random().toString(36).slice(2, 18);
     this.isRunning = true;
     this.isPaused = false;
+    this._dbgStepPending = false;
+    this._dbgPausedLine = null;
+    this._dbgLastLocals = {};
     this._resumeAudio();
     const runId = ++this._runSeq;
     this._interrupts = {};
     this._prevPinValues = {};
+    this._interruptsEnabled = true;
+    this._pendingInterrupts = [];
+    this._isrSimTimeOverride = null;
+    this._fgEdgeState = {};
     this._resetAdaptiveLoopState();
 
     // Assembly mode: run CPU step loop instead of setup/loop
@@ -3254,9 +4149,9 @@ class ArduinoSimulator {
             }
             let alive = false;
             if (asmRt._pinMonitor) asmRt._pinMonitor();
-            for (let i = 0; i < 5000; i++) {
+            const sliceStart = performance.now(); for (let i = 0; i < 5000; i++) {
               if (!stepFn()) break;
-              alive = true;
+              alive = true; if ((i & 63) === 63 && (performance.now() - sliceStart) >= 8) break;
             }
             self._loopCount++;
             // 8051 runtime advances simTime itself from CPU cycles (emulated ms).
@@ -3321,6 +4216,10 @@ class ArduinoSimulator {
     const { keys, vals, fn } = this._compiledCtx;
     this._interrupts = {};
     this._prevPinValues = {};
+    this._interruptsEnabled = true;
+    this._pendingInterrupts = [];
+    this._isrSimTimeOverride = null;
+    this._fgEdgeState = {};
     // FreeRTOS dual-core state // ensure initialized for _startExecution path
     this._resetFreertosState();
     this._rtcMemory = {};
@@ -3349,6 +4248,7 @@ class ArduinoSimulator {
       try {
         let ctx = fn(...vals);
         self._stm32Callbacks = (ctx && ctx._stm32Callbacks) || {};
+        self._plcBridge = (ctx && ctx._plcBridge) || null;
 
         // One iteration per boot // deep sleep loops back here after waking
         for (;;) {
@@ -3407,12 +4307,16 @@ class ArduinoSimulator {
           if (self._restartPending) {
             if (!(await self._handleRestart(runId))) break;
             ctx = fn(...vals);
+            self._stm32Callbacks = (ctx && ctx._stm32Callbacks) || {};
+            self._plcBridge = (ctx && ctx._plcBridge) || null;
             continue;
           }
 
           if (!self._deepsleepPending) break;
           if (!(await self._handleDeepSleepWake(runId))) break;
           ctx = fn(...vals);
+          self._stm32Callbacks = (ctx && ctx._stm32Callbacks) || {};
+          self._plcBridge = (ctx && ctx._plcBridge) || null;
         }
       } catch (err) {
         if (err && err.message !== 'SIMULATION_STOPPED') {
@@ -3438,16 +4342,31 @@ class ArduinoSimulator {
   stop() {
     this.isRunning = false;
     this.isPaused = false;
+    this._hmiOverrides = {};
+    this._plcBridge = null;
     this._i2sNextAudioTime = 0;
+    this._i2sVolume = null;
+    this._i2sSampleRate = null;
+    this._i2sChannels = null;
+    this._radioPendingUrl = null;
+    if (this._radioFailedUrls) this._radioFailedUrls.clear();
+    this._stopRadioStream();
     this._runSeq++;
     if (this._fpsInterval) { clearInterval(this._fpsInterval); this._fpsInterval = null; }
     if (this._webRefreshDebounce) { clearTimeout(this._webRefreshDebounce); this._webRefreshDebounce = null; }
+    if (typeof window !== 'undefined' && window.EspCamMedia && typeof window.EspCamMedia.stop === 'function') {
+      window.EspCamMedia.stop();
+    }
     // Close any live MQTT connections
     for (const c of this._mqttOpen) {
       try { c.end(true); } catch (e) { /* noop */ }
     }
     this._mqttOpen = [];
     this._mqtt = { subs: new Map(), connected: false };
+    // Close any simulated UDP sockets owned by this simulator
+    if (typeof window !== 'undefined' && window._udpBus && Array.isArray(window._udpBus.sockets)) {
+      window._udpBus.sockets = window._udpBus.sockets.filter(s => s && s.sim !== this);
+    }
     // Close any simulated WebSocket servers/clients owned by this simulator
     if (typeof window !== 'undefined' && window._wsBus) {
       for (const port of Object.keys(window._wsBus.servers || {})) {
@@ -3473,6 +4392,18 @@ class ArduinoSimulator {
     }
     this._wsBegin = null;
     this._hasActiveWebSocketClient = null;
+    if (this._wifiNet && this._wifiNet.activeServer) {
+      this._wifiNet.activeServer._listening = false;
+    }
+    this._wifiNet = null;
+    if (typeof window !== 'undefined' && window._wifiBus && window._wifiBus.servers) {
+      for (const key of Object.keys(window._wifiBus.servers)) {
+        const srv = window._wifiBus.servers[key];
+        if (srv && srv._sim === this) {
+          delete window._wifiBus.servers[key];
+        }
+      }
+    }
     this._clearEsp32TimersAndWdt();
     // Cancel all pending delays
     for (const d of this._delays) {
@@ -3485,6 +4416,15 @@ class ArduinoSimulator {
       this._resumeResolve = null;
       r();
     }
+    if (this._dbgPauseResolve) {
+      const dr = this._dbgPauseResolve;
+      this._dbgPauseResolve = null;
+      dr();
+    }
+    this._dbgPausedLine = null;
+    this._dbgStepPending = false;
+    this._dbgLastLocals = {};
+    if (typeof this.onDebugResume === 'function') this.onDebugResume();
     this._stopAllTones();
   }
 
@@ -3492,8 +4432,11 @@ class ArduinoSimulator {
     const wasRunning = this.isRunning;
     this.stop();
     this.simTime = 0;
+    this.serialBaud = null;
     this.pinStates = {};
     this.pinModes = {}; this._dacVoltages = {};
+    this._hmiOverrides = {};
+    this._plcBridge = null;
     this._avrState = null;
     this._steppers = {};
     this._tb6600s = {};
@@ -3510,6 +4453,11 @@ class ArduinoSimulator {
     this._resetAdaptiveLoopState();
     this._interrupts = {};
     this._prevPinValues = {};
+    this._interruptsEnabled = true;
+    this._pendingInterrupts = [];
+    this._isrSimTimeOverride = null;
+    this._fgEdgeState = {};
+    this._lastCanvasEdgeMs = 0;
     this._resetFreertosState();
     this._rtcMemory = {};
     this._rtcGetters = {};
@@ -3663,6 +4611,12 @@ class ArduinoSimulator {
   pause() {
     this.isPaused = true;
     // Freeze any in-flight sketch delay so pause takes effect immediately
+    if (typeof window !== 'undefined' && window._tea5767Bus) {
+      for (const id of Object.keys(window._tea5767Bus)) {
+        try { window._tea5767Bus[id]?.pauseAudio?.(); } catch (e) { }
+      }
+    }
+    this._pauseRadioStream();
     const now = Date.now();
     for (const d of this._delays) {
       if (d.frozen) continue;
@@ -3671,11 +4625,22 @@ class ArduinoSimulator {
       d.frozen = true;
       d.duration = remaining;
     }
+    if (typeof window !== 'undefined' && window._dfplayerBus) {
+      for (const id of Object.keys(window._dfplayerBus)) {
+        try { window._dfplayerBus[id]?.pauseAudio?.(); } catch (e) { }
+      }
+    }
   }
 
   resume() {
     this.isPaused = false;
     // Restart any frozen delays with their remaining time
+    if (typeof window !== 'undefined' && window._tea5767Bus) {
+      for (const id of Object.keys(window._tea5767Bus)) {
+        try { window._tea5767Bus[id]?.resumeAudio?.(); } catch (e) { }
+      }
+    }
+    this._resumeRadioStream();
     const now = Date.now();
     for (const d of this._delays) {
       if (!d.frozen) continue;
@@ -3692,6 +4657,105 @@ class ArduinoSimulator {
       this._resumeResolve = null;
       r();
     }
+    if (this._dbgPauseResolve) {
+      const dr = this._dbgPauseResolve;
+      this._dbgPauseResolve = null;
+      dr();
+    }
+    this._dbgPausedLine = null;
+    if (typeof this.onDebugResume === 'function') this.onDebugResume();
+    if (typeof window !== 'undefined' && window._dfplayerBus) {
+      for (const id of Object.keys(window._dfplayerBus)) {
+        try { window._dfplayerBus[id]?.resumeAudio?.(); } catch (e) { }
+      }
+    }
+  }
+
+  /* -------------- INTERACTIVE DEBUGGER CONTROLS -------------- */
+  setDebugMode(enabled) {
+    this._debugMode = Boolean(enabled);
+  }
+
+  setBreakpoints(lines) {
+    this._breakpoints = new Set(
+      (Array.isArray(lines) ? lines : [])
+        .map(n => parseInt(n, 10))
+        .filter(n => Number.isFinite(n) && n > 0)
+    );
+    if (this._breakpoints.size > 0) this._debugMode = true;
+  }
+
+  toggleBreakpoint(line) {
+    const ln = parseInt(line, 10);
+    if (!Number.isFinite(ln) || ln <= 0) return false;
+    if (!this._breakpoints) this._breakpoints = new Set();
+    let active;
+    if (this._breakpoints.has(ln)) {
+      this._breakpoints.delete(ln);
+      active = false;
+    } else {
+      this._breakpoints.add(ln);
+      this._debugMode = true;
+      active = true;
+    }
+    return active;
+  }
+
+  getBreakpoints() {
+    return Array.from(this._breakpoints || []).sort((a, b) => a - b);
+  }
+
+  clearBreakpoints() {
+    if (this._breakpoints) this._breakpoints.clear();
+  }
+
+  stepOver() {
+    if (!this.isRunning) return false;
+    this._dbgStepPending = true;
+    this._dbgPausedLine = null;
+    this.isPaused = false;
+    if (this._dbgPauseResolve) {
+      const dr = this._dbgPauseResolve;
+      this._dbgPauseResolve = null;
+      dr();
+      return true;
+    }
+    if (this._resumeResolve || this._delays?.some(d => d.frozen)) {
+      this.resume();
+      return true;
+    }
+    return true;
+  }
+
+  continueDebug() {
+    this._dbgStepPending = false;
+    this.resume();
+    if (typeof this.onDebugResume === 'function') this.onDebugResume();
+  }
+
+  evaluateWatch(expr, locals = this._dbgLastLocals) {
+    const raw = String(expr || '').trim();
+    if (!raw) return { ok: false, error: 'Empty expression' };
+    try {
+      const scope = {
+        ...(locals || {}),
+        HIGH: 1,
+        LOW: 0,
+        simTime: this.simTime,
+        loopCount: this._loopCount,
+        millis: () => this.simTime,
+        micros: () => this.simTime * 1000,
+        digitalRead: (pin) => (this.pinStates?.[`pin_${pin}`] ? 1 : 0),
+        analogRead: (pin) => Number(this.pinStates?.[`pin_${pin}`] || 0),
+      };
+      const keys = Object.keys(scope).filter(k => /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k));
+      const vals = keys.map(k => scope[k]);
+      const fn = new Function(...keys, `return (${raw});`);
+      const value = fn(...vals);
+      return { ok: true, value };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
   }
 
   setSpeed(s) {
@@ -3700,7 +4764,7 @@ class ArduinoSimulator {
   }
 
   setBoard(board) {
-    this.board = ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051'].includes(board) ? board : 'arduino_uno';
+    this.board = ['arduino_uno', 'esp32_devkit_v1', 'esp32_s3', 'esp32_c3', 'esp32_cam', 'arduino_nano', 'stm32f746_disco', 'lpc2148', 'pico2w', 'teensy41', 'intel_8085', 'intel_8051'].includes(board) ? board : 'arduino_uno';
   }
 
   /* FPS tracking */
@@ -3880,6 +4944,141 @@ class ArduinoSimulator {
     if (this._toneCtx && this._toneCtx.state === 'suspended' && typeof this._toneCtx.resume === 'function') {
       this._toneCtx.resume().catch(() => { });
     }
+    if (this._radioAudio && this._radioAudio.paused && this._radioAudioActive && !this._radioPaused && !this.isPaused) {
+      try {
+        const p = this._radioAudio.play();
+        if (p && typeof p.catch === 'function') p.catch(() => { });
+      } catch (e) { }
+    }
+  }
+
+  _getEffectiveRadioVolume() {
+    if (this.audioMuted) return 0;
+    const master = Number.isFinite(Number(this.audioVolume)) ? Number(this.audioVolume) : 0.3;
+    const i2sVol = (this._i2sVolume != null ? Number(this._i2sVolume) : 80) / 100;
+    return Math.max(0, Math.min(1, master * Math.max(0, Math.min(1, i2sVol))));
+  }
+
+  _updateRadioStreamVolume() {
+    if (this._radioAudio) {
+      try {
+        this._radioAudio.volume = this._getEffectiveRadioVolume();
+      } catch (e) { }
+    }
+  }
+
+  _clearRadioStopTimer() {
+    if (this._radioStopTimer) {
+      clearTimeout(this._radioStopTimer);
+      this._radioStopTimer = null;
+    }
+  }
+
+  _startRadioStream(url) {
+    if (!url || typeof window === 'undefined' || typeof Audio !== 'function') return false;
+    if (this._radioFailedUrls && this._radioFailedUrls.has(url)) return false;
+
+    this._clearRadioStopTimer();
+    this._radioPaused = false;
+
+    if (this._radioAudio && this._radioAudioUrl === url) {
+      this._radioAudioActive = true;
+      this._updateRadioStreamVolume();
+      if (this._radioAudio.paused && !this.isPaused) {
+        try {
+          const p = this._radioAudio.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch((err) => {
+              if (err && err.name !== 'AbortError' && err.name !== 'NotAllowedError') {
+                this._radioFailedUrls.add(url);
+                this._stopRadioStream();
+              }
+            });
+          }
+        } catch (e) { }
+      }
+      return true;
+    }
+
+    this._stopRadioStream();
+    try {
+      const audio = new Audio();
+      audio.preload = 'none';
+      audio.volume = this._getEffectiveRadioVolume();
+      audio.src = url;
+
+      this._radioAudio = audio;
+      this._radioAudioUrl = url;
+      this._radioAudioActive = true;
+
+      audio.addEventListener('error', () => {
+        if (this._radioAudio !== audio) return;
+        this._radioFailedUrls.add(url);
+        this._stopRadioStream();
+      });
+
+      if (!this.isPaused) {
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch((err) => {
+            if (this._radioAudio !== audio) return;
+            if (err && err.name === 'NotAllowedError') {
+              this._attachUserGestureUnlock();
+              return;
+            }
+            if (err && err.name !== 'AbortError') {
+              this._radioFailedUrls.add(url);
+              this._stopRadioStream();
+            }
+          });
+        }
+      }
+      return true;
+    } catch (e) {
+      this._radioFailedUrls.add(url);
+      this._stopRadioStream();
+      return false;
+    }
+  }
+
+  _scheduleRadioStreamStop(delayMs = 2500) {
+    this._clearRadioStopTimer();
+    if (!this._radioAudio) return;
+    this._radioStopTimer = setTimeout(() => {
+      this._radioStopTimer = null;
+      this._stopRadioStream();
+    }, Math.max(0, Number(delayMs) || 0));
+  }
+
+  _pauseRadioStream() {
+    this._radioPaused = true;
+    if (this._radioAudio && !this._radioAudio.paused) {
+      try { this._radioAudio.pause(); } catch (e) { }
+    }
+  }
+
+  _resumeRadioStream() {
+    this._radioPaused = false;
+    if (this._radioAudio && this._radioAudioActive && this._radioAudio.paused) {
+      this._updateRadioStreamVolume();
+      try {
+        const p = this._radioAudio.play();
+        if (p && typeof p.catch === 'function') p.catch(() => { });
+      } catch (e) { }
+    }
+  }
+
+  _stopRadioStream() {
+    this._clearRadioStopTimer();
+    this._radioAudioActive = false;
+    this._radioPaused = false;
+    this._radioAudioUrl = null;
+    if (this._radioAudio) {
+      const audio = this._radioAudio;
+      this._radioAudio = null;
+      try { audio.pause(); } catch (e) { }
+      try { audio.removeAttribute('src'); audio.load(); } catch (e) { }
+    }
   }
 
   setAudioVolume(vol) {
@@ -3897,6 +5096,7 @@ class ArduinoSimulator {
         this._masterGainNode.gain.value = target;
       }
     }
+    this._updateRadioStreamVolume();
     this._emitEvent('audio_volume_change', { volume: vol, muted: this.audioMuted });
   }
 
@@ -3914,6 +5114,7 @@ class ArduinoSimulator {
         this._masterGainNode.gain.value = target;
       }
     }
+    this._updateRadioStreamVolume();
     this._emitEvent('audio_mute_change', { muted: this.audioMuted, volume: this.audioVolume });
   }
 
@@ -3973,9 +5174,9 @@ class ArduinoSimulator {
       const vol = (opts && opts.volume != null) ? opts.volume : 1.0;
       const now = ctx.currentTime;
       if (!this._i2sNextAudioTime || this._i2sNextAudioTime < now) {
-        this._i2sNextAudioTime = now + 0.02;
+        this._i2sNextAudioTime = now + 0.025;
       }
-      if (this._i2sNextAudioTime - now > 0.5) return;
+      if (this._i2sNextAudioTime - now > 0.8) return;
 
       const source = ctx.createBufferSource();
       source.buffer = audioBuffer;
@@ -4068,6 +5269,17 @@ class ArduinoSimulator {
   }
 
   _stopAllTones() {
+    if (typeof window !== 'undefined' && window._fmTransmitterBus) {
+      for (const id of Object.keys(window._fmTransmitterBus)) {
+        try { window._fmTransmitterBus[id]?.stopTx?.(); } catch (e) { }
+      }
+    }
+    this._stopRadioStream();
+    if (typeof window !== 'undefined' && window._tea5767Bus) {
+      for (const id of Object.keys(window._tea5767Bus)) {
+        try { window._tea5767Bus[id]?.stopAudio?.(); } catch (e) { }
+      }
+    }
     if (this._toneTimers) {
       for (const tKey of Object.keys(this._toneTimers)) {
         try { clearTimeout(this._toneTimers[tKey]); } catch (e) { }
@@ -4079,6 +5291,20 @@ class ArduinoSimulator {
     }
     this._toneOscillators = {};
     this._activeTones = {};
+    if (typeof window !== 'undefined' && window._dfplayerBus) {
+      for (const id of Object.keys(window._dfplayerBus)) {
+        try { window._dfplayerBus[id]?.stopAudio?.(); } catch (e) { }
+      }
+    }
+    const canvas = typeof window !== 'undefined' ? window.CircuitCanvas : null;
+    if (canvas && Array.isArray(canvas.components)) {
+      for (const inst of canvas.components) {
+        if (inst && inst.runtimeState && inst.runtimeState._activeToneStarted) {
+          inst.runtimeState._activeToneStarted = false;
+          inst.runtimeState._activeToneFreq = 0;
+        }
+      }
+    }
   }
 
   /* -------------- INTERNALS -------------- */
@@ -4087,7 +5313,280 @@ class ArduinoSimulator {
     if (this.onSerial) this.onSerial(text, type);
   }
 
-  _emitPinChange(key, val) {
+  _invokeIsr(fn, edgeTimeMs = null) {
+    const prevOverride = this._isrSimTimeOverride;
+    if (edgeTimeMs !== null && edgeTimeMs !== undefined) {
+      this._isrSimTimeOverride = edgeTimeMs;
+    }
+    try {
+      fn();
+    } catch (e) {
+      /* ISR errors are silent */
+    } finally {
+      this._isrSimTimeOverride = prevOverride;
+    }
+  }
+
+  _flushPendingInterrupts() {
+    if (!this._pendingInterrupts || this._pendingInterrupts.length === 0) return;
+    while (this._interruptsEnabled && this._pendingInterrupts.length > 0) {
+      const item = this._pendingInterrupts.shift();
+      if (item && typeof item.fn === 'function') {
+        this._invokeIsr(item.fn, item.timeMs);
+      }
+    }
+  }
+
+  /**
+   * Compute analytic threshold-crossing edges for a Function Generator channel
+   * over the simulation time interval (tStartMs, tEndMs] in ascending order.
+   * Returns { edges: [{ timeMs, level }], finalLevel, sig } or null if unsupported.
+   */
+  _computeFuncGenEdges(inst, channel, tStartMs, tEndMs, threshV, maxEdges = 250) {
+    if (!inst || !(tEndMs > tStartMs)) return null;
+    const rs = inst.runtimeState || {};
+    const props = inst.props || {};
+    const P = (field, def) => (rs[field] !== undefined ? rs[field] : (props[field] ?? def));
+    const fgBool = (v) => {
+      if (typeof v === 'string') {
+        const n = v.trim().toLowerCase();
+        if (['', '0', 'false', 'off', 'no'].includes(n)) return false;
+        if (['1', 'true', 'on', 'yes'].includes(n)) return true;
+      }
+      return Boolean(v);
+    };
+    const fgNum = (v, def, min, max) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
+    };
+
+    const powered = fgBool(P('powered', 1));
+    const en = fgBool(P(`${channel}_en`, 1));
+    if (!powered || !en) return null;
+
+    const modMode = P(`${channel}_mod`, 'none');
+    if (modMode !== 'none') return null;
+
+    const wave = P(`${channel}_wave`, channel === 'ch1' ? 'sine' : 'square') || 'sine';
+    let freq = fgNum(P(`${channel}_freq`), channel === 'ch1' ? 440 : 880, 0, 10000000);
+    const amp = fgNum(P(`${channel}_amp`), channel === 'ch1' ? 5.0 : 3.0, 0, 10);
+    const offset = fgNum(P(`${channel}_offset`), 0, -5, 5);
+    let phaseDeg = fgNum(P(`${channel}_phase`), channel === 'ch1' ? 0 : 90, 0, 360);
+    const duty = fgNum(P(`${channel}_duty`), 50, 1, 99) / 100;
+
+    const syncMode = P('ch_sync', 'off');
+    if (channel === 'ch2') {
+      const ch1Freq = fgNum(P('ch1_freq'), 440, 0, 10000000);
+      const ch1Phase = fgNum(P('ch1_phase'), 0, 0, 360);
+      if (syncMode === 'freq_track') {
+        freq = ch1Freq;
+      } else if (syncMode === 'phase_sync') {
+        freq = ch1Freq;
+        phaseDeg = (ch1Phase + phaseDeg) % 360;
+      }
+    }
+    if (!(freq > 0) || !(amp > 0)) return null;
+
+    const loadMode = P('load_imp', 'highz');
+    const loadScale = String(loadMode).toLowerCase().includes('50') ? 0.5 : 1.0;
+    const halfAmp = amp / 2.0;
+    const yNorm = (threshV / loadScale - offset) / halfAmp;
+    const sig = `${wave}|${freq}|${amp}|${offset}|${phaseDeg}|${duty}|${loadScale}|${threshV}`;
+
+    const effPhase = phaseDeg / 360.0;
+    const t0 = tStartMs / 1000.0;
+    const t1 = tEndMs / 1000.0;
+    const normTau = (tau) => ((tau % 1.0) + 1.0) % 1.0;
+
+    // Crossings within one normalized cycle tau in [0, 1)
+    let risingTau = null;
+    let fallingTau = null;
+    let isHighAt = null;
+
+    if (wave === 'square' || wave === 'pulse') {
+      if (yNorm > -1.0 && yNorm <= 1.0) {
+        risingTau = 0.0;
+        fallingTau = duty;
+        isHighAt = (tau) => tau < duty;
+      } else {
+        return { edges: [], finalLevel: yNorm <= -1.0 ? 1 : 0, sig };
+      }
+    } else if (wave === 'sine') {
+      if (yNorm > -1.0 && yNorm < 1.0) {
+        const alpha = Math.asin(yNorm) / (2.0 * Math.PI);
+        risingTau = normTau(alpha);
+        fallingTau = normTau(0.5 - alpha);
+        isHighAt = (tau) => Math.sin(2.0 * Math.PI * tau) >= yNorm;
+      } else {
+        return { edges: [], finalLevel: yNorm <= -1.0 ? 1 : 0, sig };
+      }
+    } else if (wave === 'triangle') {
+      if (yNorm > -1.0 && yNorm < 1.0) {
+        risingTau = ((yNorm + 1.0) / 2.0) * duty;
+        fallingTau = duty + ((1.0 - yNorm) / 2.0) * (1.0 - duty);
+        isHighAt = (tau) => {
+          const val = tau < duty ? -1.0 + 2.0 * (tau / duty) : 1.0 - 2.0 * ((tau - duty) / (1.0 - duty));
+          return val >= yNorm;
+        };
+      } else {
+        return { edges: [], finalLevel: yNorm <= -1.0 ? 1 : 0, sig };
+      }
+    } else if (wave === 'sawtooth') {
+      if (yNorm > -1.0 && yNorm < 1.0) {
+        risingTau = (yNorm + 1.0) / 2.0;
+        fallingTau = 0.0;
+        isHighAt = (tau) => (2.0 * tau - 1.0) >= yNorm;
+      } else {
+        return { edges: [], finalLevel: yNorm <= -1.0 ? 1 : 0, sig };
+      }
+    } else if (wave === 'ramp_down') {
+      if (yNorm > -1.0 && yNorm < 1.0) {
+        risingTau = 0.0;
+        fallingTau = (1.0 - yNorm) / 2.0;
+        isHighAt = (tau) => (1.0 - 2.0 * tau) >= yNorm;
+      } else {
+        return { edges: [], finalLevel: yNorm <= -1.0 ? 1 : 0, sig };
+      }
+    } else {
+      return null;
+    }
+
+    const kStart = Math.floor(t0 * freq + effPhase) - 1;
+    const kEnd = Math.ceil(t1 * freq + effPhase) + 1;
+    const finalLevel = isHighAt(normTau(t1 * freq + effPhase)) ? 1 : 0;
+
+    // Guard against huge edge counts (e.g. MHz wave during delay(1000))
+    const estimatedCycles = kEnd - kStart;
+    if (estimatedCycles * 2 > maxEdges * 4) {
+      return { edges: [], finalLevel, sig, skipped: true };
+    }
+
+    const edges = [];
+    for (let k = kStart; k <= kEnd; k++) {
+      const tRise = ((k + risingTau - effPhase) / freq) * 1000.0;
+      if (tRise > tStartMs + 1e-9 && tRise <= tEndMs + 1e-9) {
+        edges.push({ timeMs: Math.min(tEndMs, tRise), level: 1 });
+      }
+      const tFall = ((k + fallingTau - effPhase) / freq) * 1000.0;
+      if (tFall > tStartMs + 1e-9 && tFall <= tEndMs + 1e-9) {
+        edges.push({ timeMs: Math.min(tEndMs, tFall), level: 0 });
+      }
+      if (edges.length >= maxEdges) break;
+    }
+    return { edges, finalLevel, sig };
+  }
+
+  /**
+   * Scan any Function Generator channels wired to INPUT pins with active
+   * attachInterrupt() handlers and fire their exact rising/falling edges
+   * chronologically over (tStartMs, tEndMs].
+   * Returns a Set of pinKeys (e.g. 'pin_17') managed by the edge scheduler.
+   */
+  _pumpExternalEdges(tStartMs, tEndMs) {
+    if (this._pumpingEdges) return this._managedEdgePins || new Set();
+    const managedPins = new Set();
+    if (!this.isRunning || !this._interrupts) return managedPins;
+    const irqPins = Object.keys(this._interrupts);
+    if (irqPins.length === 0) return managedPins;
+
+    const canvas = (typeof window !== 'undefined') ? window.CircuitCanvas : null;
+    if (!canvas || !Array.isArray(canvas.components) || !canvas.engine?.pinToNet) return managedPins;
+
+    const compById = new Map(canvas.components.map(c => [c.id, c]));
+    const boardInsts = canvas.components.filter(c => {
+      const s = typeof canvas._getSimForInst === 'function' ? canvas._getSimForInst(c) : null;
+      return s === this;
+    });
+    if (boardInsts.length === 0) return managedPins;
+
+    this._pumpingEdges = true;
+    try {
+      if (!this._fgEdgeState) this._fgEdgeState = {};
+      const scheduled = [];
+      const finalLevels = [];
+
+      for (const board of boardInsts) {
+        const is3v3 = (
+          board.type === 'esp32_devkit_v1' || board.type === 'esp32_s3' ||
+          board.type === 'esp32_c3' || board.type === 'esp32_cam' ||
+          board.type === 'stm32f746_disco' || board.type === 'lpc2148' ||
+          board.type === 'pico2w' || board.type === 'teensy41'
+        );
+        const threshV = (is3v3 ? 3.3 : 5.0) / 2.0;
+
+        for (const [pinKey, net] of canvas.engine.pinToNet) {
+          if (!pinKey.startsWith(board.id + ':')) continue;
+          const pinId = pinKey.slice(board.id.length + 1);
+          const pinNum = typeof canvas._pinToNumber === 'function' ? canvas._pinToNumber(pinId) : null;
+          if (pinNum == null || !this._interrupts[pinNum]) continue;
+          const key = `pin_${pinNum}`;
+          const mode = this.pinModes?.[key];
+          if (mode !== 'INPUT' && mode !== 'INPUT_PULLUP' && mode !== 'INPUT_PULLDOWN') continue;
+
+          let fgInst = null;
+          let fgChannel = null;
+          for (const p of (net.pins ? net.pins.values() : [])) {
+            if (p.pinId !== 'ch1_out' && p.pinId !== 'ch2_out') continue;
+            const comp = compById.get(p.instId);
+            if (comp && comp.type === 'func_gen') {
+              fgInst = comp;
+              fgChannel = p.pinId === 'ch2_out' ? 'ch2' : 'ch1';
+              break;
+            }
+          }
+          if (!fgInst) continue;
+
+          const stateKey = `${fgInst.id}:${fgChannel}:${pinNum}`;
+          const prevState = this._fgEdgeState[stateKey];
+          const scanStart = (prevState && Number.isFinite(prevState.lastMs) && tEndMs >= prevState.lastMs)
+            ? prevState.lastMs
+            : tStartMs;
+          if (!(tEndMs > scanStart)) {
+            managedPins.add(key);
+            continue;
+          }
+
+          const res = this._computeFuncGenEdges(fgInst, fgChannel, scanStart, tEndMs, threshV);
+          if (!res) continue;
+
+          managedPins.add(key);
+          const prevSig = prevState?.sig;
+          if (prevSig && prevSig !== res.sig) {
+            // Parameters changed mid-run: reset watermark to avoid burst of bogus edges
+            this._fgEdgeState[stateKey] = { lastMs: tEndMs, sig: res.sig };
+            finalLevels.push({ key, pinNum, level: res.finalLevel });
+            continue;
+          }
+          this._fgEdgeState[stateKey] = { lastMs: tEndMs, sig: res.sig };
+          for (const e of res.edges) {
+            scheduled.push({ timeMs: e.timeMs, pinNum, key, level: e.level });
+          }
+          finalLevels.push({ key, pinNum, level: res.finalLevel });
+        }
+      }
+
+      this._managedEdgePins = managedPins;
+
+      if (scheduled.length > 0) {
+        scheduled.sort((a, b) => (a.timeMs - b.timeMs) || (a.pinNum - b.pinNum));
+        for (const e of scheduled) {
+          this.pinStates[e.key] = e.level;
+          this._emitPinChange(e.key, e.level, e.timeMs);
+        }
+      }
+      for (const f of finalLevels) {
+        if (this.pinStates[f.key] !== f.level) {
+          this.pinStates[f.key] = f.level;
+          this._prevPinValues[f.key] = f.level;
+        }
+      }
+      return managedPins;
+    } finally {
+      this._pumpingEdges = false;
+    }
+  }
+
+  _emitPinChange(key, val, edgeTimeMs = null) {
     // Reset tight-iter counter whenever a pin changes (means the sketch is doing work)
     this._iterSinceDelay = 0;
     if (!Object.is(this._lastEmittedPinValues[key], val)) {
@@ -4114,7 +5613,17 @@ class ArduinoSimulator {
           shouldFire = prev === 0 && next !== 0;
         }
         if (shouldFire) {
-          try { irq.fn(); } catch (e) { /* ISR errors are silent */ }
+          if (this._interruptsEnabled === false) {
+            if (!this._pendingInterrupts) this._pendingInterrupts = [];
+            if (this._pendingInterrupts.length < 256) {
+              this._pendingInterrupts.push({
+                fn: irq.fn,
+                timeMs: edgeTimeMs !== null ? edgeTimeMs : this.simTime,
+              });
+            }
+          } else {
+            this._invokeIsr(irq.fn, edgeTimeMs);
+          }
         }
       }
     }
@@ -4187,7 +5696,7 @@ class ArduinoSimulator {
     //    net, so both ends of a wire always agree regardless of which pin
     //    the reader starts from (fixes vantage-point asymmetry).
     const engine = window.CircuitCanvas && window.CircuitCanvas.engine;
-    if (engine && typeof engine.getNetForPin === 'function') {
+    if (engine && engine._solved && typeof engine.getNetForPin === 'function') {
       const net = engine.getNetForPin(inst.id, pinId);
       if (net) {
         if (net.sources.length > 0) {
@@ -4287,7 +5796,27 @@ class ArduinoSimulator {
           if (far.pinId === 'ch1_out') return rs.ch1_voltage || 0;
           if (far.pinId === 'ch2_out') return rs.ch2_voltage || 0;
         }
-        // Power rails / battery
+        // TEA5767 FM Radio analog audio output
+        if (other.type === 'tea5767') {
+          const rs = other.runtimeState || {};
+          if (far.pinId === 'L_OUT') return rs.lOut || 0;
+          if (far.pinId === 'R_OUT') return rs.rOut || 0;
+        }
+        // DFPlayer Mini DAC audio output
+        if (other.type === 'dfplayer_mini') {
+          const rs = other.runtimeState || {};
+          if (far.pinId === 'dac_l') return rs.dacL || 0;
+          if (far.pinId === 'dac_r') return rs.dacR || 0;
+        }
+        // Power rails / battery / board power & ground pins
+        if (other.type === 'power_5v') return 5;
+        if (other.type === 'power_gnd') return 0;
+        if (far.pinId === 'GND' || far.pinId === 'GND1' || far.pinId === 'GND2' || far.pinId === 'GND3' || far.pinId === 'GND4' || far.pinId === 'GND5' || far.pinId === 'GND6' || far.pinId === 'GND7' || far.pinId === 'GND_D' || far.pinId === 'AGND') return 0;
+        if (far.pinId === '3V3' || far.pinId === '3.3V' || far.pinId === 'V33') return 3.3;
+        if (far.pinId === '5V' || far.pinId === 'VIN' || far.pinId === 'VBUS' || far.pinId === 'VSYS') return 5;
+        if (far.pinId === 'VCC' && (other.type === 'arduino_uno' || other.type === 'arduino_nano' || other.type === 'esp32_devkit_v1' || other.type === 'esp32_s3' || other.type === 'esp32_c3' || other.type === 'esp32_cam' || other.type === 'pico2w' || other.type === 'teensy41' || other.type === 'stm32f746_disco' || other.type === 'lpc2148' || other.type === 'intel_8085' || other.type === 'intel_8051')) {
+          return (other.type === 'arduino_uno' || other.type === 'arduino_nano' || other.type === 'intel_8085' || other.type === 'intel_8051') ? 5 : 3.3;
+        }
         if (other.type === 'power_5v') return 5;
         if (other.type === 'power_gnd') return 0;
         // Logic input tag acting as a wired source
@@ -4296,8 +5825,8 @@ class ArduinoSimulator {
           if (far.pinId === 'neg') return 0;
           return Number(other.runtimeState?.voltage ?? other.props?.voltage ?? 3.7);
         }
-        // Resistors pass the far-side voltage through
-        if (other.type === 'resistor') {
+        // Resistors and inductors pass the far-side voltage through
+        if (other.type === 'resistor' || other.type === 'inductor') {
           const v = resolve(other.id, far.pinId === 'p1' ? 'p2' : 'p1');
           if (v !== null) return v;
           continue;
@@ -4418,50 +5947,54 @@ window.loadExamplesFromFiles = async function () {
     '74hc04_hex_inverter', '74hc08_quad_and', '74hc138_3to8_decoder', '74hc139_dual_2to4_decoder', '74hc148_8to3_priority_encoder', '74hc14_hex_schmitt_inverter',
     '74hc151_8to1_multiplexer', '74hc164_8bit_sipo_shift_register', '74hc165_8bit_piso_shift_register', '74hc193_4bit_up_down_counter', '74hc245_octal_bus_transceiver', '74hc283_4bit_adder',
     '74hc32_quad_or', '74hc4017_decade_counter', '74hc595_shift_register', '74hc74_dual_d_flip_flop', '74hc85_4bit_comparator', '74hc86_quad_xor',
-    '8051_1khz_squarewave', '8051_adc0804_voltmeter', '8051_addition', '8051_all_led_on', '8051_array_maximum', '8051_copy_block',
-    '8051_dac0808_waveform', '8051_logical_and_operation', '8051_logical_not_complement_operation', '8051_logical_or_operation', '8051_logical_xor_operation', '8051_port_control',
-    '8085_16bit_multiplication', '8085_2s_complement', '8085_8bit_addition', '8085_all_led_on', '8085_bitwise_and', '8085_block_data_transfer',
-    '8085_data_exchange', '8085_exchange_memory', '8085_fibonacci', '8085_load_add', '8085_load_copy', '8085_sorting_ascending',
-    '8085_sorting_descending', '8255_ppi_8085_bus', '8255_ppi_led_demo', 'add_2_number', 'arduino_ethernet_web_server', 'arduino_mcp3008_spi_adc',
-    'arduino_mcp4725_i2c_dac', 'battery_in_series', 'battery_led', 'battery_percentage_esp32', 'bh1750_light_sensor', 'bjt_transistor_characteristics_experiment',
-    'blink', 'bluetooth_serial_bridge', 'button_input', 'buzzer_melody', 'can_bus_bidirectional', 'ccs811_air_quality_sensor',
-    'cd4066_quad_bilateral_switch', 'coap_client', 'coap_dip_switch_to_8_led', 'coap_simple_server', 'continuous_rotation_servo_control_by_pot', 'counter',
-    'dht11_temperature_humidity', 'dip_switch_and_led_array', 'dip_switch_binary', 'ds3231_rtc_clock', 'ds3231_rtc_clock_2', 'ds3231_rtc_clock_sync_with_ntp',
-    'dual_core_mqtt', 'esp32_blink', 'esp32_bmp280_weather_monitor', 'esp32_deep_sleep_timer', 'esp32_dual_core_blink', 'esp32_fade',
-    'esp32_freertos_queue', 'esp32_gpio_control', 'esp32_gpio_control_dashboard', 'esp32_hub75_matrixpaneli2s_dma', 'esp32_i2s_local_radio_player', 'esp32_i2s_online_radio_player',
-    'esp32_mqtt_pub_sub', 'esp32_ntp_clock_lcd', 'esp32_preferences_settings', 'esp32_sd_songs_player', 'esp32_server', 'esp32_web_server',
-    'esp32_websocket_server', 'esp_now_dip_switch_to_8_led', 'esp_now_sender_with_receiver', 'espnow_led_control', 'espnow_receiver', 'espnow_sender',
-    'ethernet_test_teensy', 'fade_led_pwm', 'flex_sensor_bending_measurement', 'full_wave_bridge_rectifier', 'gps_neo_6m_8m_tracker', 'gps_nmea_serial_monitor',
-    'gsm_4g_http', 'gsm_mqtt_pub_sub', 'gsm_sms', 'gsm_ussd', 'half_wave_rectifier', 'hc05_bluetooth_led',
-    'hc_05_bluetooth_led_control2', 'hc_05_bluetooth_led_control3', 'http_slider_pwm_led', 'hx711_load_cell_with_lcd_display', 'i8051_c_blink', 'i8051_c_timer0_isr',
-    'ili9341', 'ina219_solar_tracker', 'intel_8051_blink', 'intel_8051_counter', 'intel_8051_multiply_2_numbers', 'intel_8051_multiply_from_memory',
-    'intel_8051_serial_hello', 'intel_8051_timer0_interrupt', 'intel_8085_blink', 'intel_8085_counter', 'intel_8085_serial_hello', 'interrupts_test',
-    'interrupts_test copy', 'inverting_amplifier', 'ir_dfplayer_remote', 'ir_obstacle_sensor_led_alert', 'ir_remote_decode', 'ir_remote_decoder',
-    'ir_remote_lcd', 'jk_flip_flop_test', 'joystick_led', 'keypad_interfacing', 'l298n_dc_motor', 'lcd',
-    'lcd_hello_world', 'lcd_i2c', 'lcd_i2c_display_20x4', 'lcd_print_remotely', 'ldr_lamp', 'led_array_blink_pattern',
-    'led_control_using_w5500', 'li_ion_battery_led', 'lm35_temperature', 'lm35_temperature_sensor', 'logic_analyzer_test', 'lora_sender_receiver',
+    '74hc_595_shift_resister', '8051_1khz_squarewave', '8051_adc0804_voltmeter', '8051_addition', '8051_all_led_on', '8051_array_maximum',
+    '8051_copy_block', '8051_dac0808_sine_wave', '8051_dac0808_square_wave', '8051_dac0808_triangular_waveform_generator', '8051_dac0808_waveform', '8051_logical_and_operation',
+    '8051_logical_not_complement_operation', '8051_logical_or_operation', '8051_logical_xor_operation', '8051_port_control', '8085_16bit_multiplication', '8085_2s_complement',
+    '8085_8bit_addition', '8085_all_led_on', '8085_bitwise_and', '8085_block_data_transfer', '8085_data_exchange', '8085_exchange_memory',
+    '8085_fibonacci', '8085_load_add', '8085_load_copy', '8085_sorting_ascending', '8085_sorting_descending', '8255_ppi_8085_bus',
+    '8255_ppi_led_demo', 'acs712_current_sensor', 'add_2_number', 'arduino_ethernet_web_server', 'arduino_mcp3008_spi_adc', 'arduino_mcp4725_i2c_dac',
+    'battery_in_series', 'battery_led', 'battery_percentage_esp32', 'bh1750_light_sensor', 'bjt_transistor_characteristics_experiment', 'blink',
+    'bluetooth_serial_bridge', 'button_input', 'buzzer_melody', 'can_bus_bidirectional', 'ccs811_air_quality_sensor', 'cd4066_quad_bilateral_switch',
+    'coap_client', 'coap_dip_switch_to_8_led', 'coap_simple_server', 'continuous_rotation_servo_control_by_pot', 'counter', 'dht11_temperature_humidity',
+    'dip_switch_and_led_array', 'dip_switch_binary', 'ds3231_rtc_clock', 'ds3231_rtc_clock_2', 'ds3231_rtc_clock_sync_with_ntp', 'dual_core_mqtt',
+    'esp32_blink', 'esp32_bmp280_weather_monitor', 'esp32_cam_webserver', 'esp32_deep_sleep_timer', 'esp32_dual_core_blink', 'esp32_fade',
+    'esp32_fm_transmitter_and_tea5767_receiver', 'esp32_freertos_queue', 'esp32_gpio_control', 'esp32_gpio_control_dashboard', 'esp32_hub75_matrixpaneli2s_dma', 'esp32_i2s_local_radio_player',
+    'esp32_i2s_online_radio_player', 'esp32_i2s_online_radio_player_2', 'esp32_mqtt_pub_sub', 'esp32_ntp_clock_lcd', 'esp32_preferences_settings', 'esp32_sd_songs_player',
+    'esp32_server', 'esp32_tea5767_indian_fm_radio', 'esp32_web_server', 'esp32_websocket_server', 'esp_now_dip_switch_to_8_led', 'esp_now_sender_with_receiver',
+    'espnow_led_control', 'espnow_receiver', 'espnow_sender', 'ethernet_test_teensy', 'fade_led_pwm', 'flex_sensor_bending_measurement',
+    'full_wave_bridge_rectifier', 'gas_detection_and_notify', 'gps_neo_6m_8m_tracker', 'gps_nmea_serial_monitor', 'gsm_4g_http', 'gsm_mqtt_pub_sub',
+    'gsm_sms', 'gsm_ussd', 'half_wave_rectifier', 'hall_magnetic_sensor', 'hc05_bluetooth_led', 'hc_05_bluetooth_led_control2',
+    'hc_05_bluetooth_led_control3', 'http_slider_pwm_led', 'hx711_load_cell_with_lcd_display', 'i8051_c_blink', 'i8051_c_timer0_isr', 'ili9341',
+    'ina219_solar_tracker', 'intel_8051_blink', 'intel_8051_counter', 'intel_8051_multiply_2_numbers', 'intel_8051_multiply_from_memory', 'intel_8051_serial_hello',
+    'intel_8051_timer0_interrupt', 'intel_8085_blink', 'intel_8085_counter', 'intel_8085_serial_hello', 'interrupts_test', 'interrupts_test copy',
+    'inverting_amplifier', 'ir_dfplayer_remote', 'ir_obstacle_sensor_led_alert', 'ir_remote_decode', 'ir_remote_decoder', 'ir_remote_lcd',
+    'jk_flip_flop_test', 'joystick_led', 'keypad_interfacing', 'l298n_dc_motor', 'lcd', 'lcd_hello_world',
+    'lcd_i2c', 'lcd_i2c_display_20x4', 'lcd_print_remotely', 'ldr_lamp', 'led_array_blink_pattern', 'led_control_using_w5500',
+    'li_ion_battery_led', 'line_follower_car', 'lm35_temperature', 'lm35_temperature_sensor', 'logic_analyzer_test', 'lora_sender_receiver',
     'lora_weather_station_sensor_tx_receiver_display', 'lpc2148_all_leds', 'lpc2148_binary_counter', 'lpc2148_blink', 'lpc2148_button', 'lpc2148_dac_sine',
     'lpc2148_i2c_mpu6050', 'lpc2148_pot_adc', 'lpc2148_pwm_servo', 'lpc2148_rtc_clock', 'lpc2148_serial_echo', 'lpc2148_serial_hello',
     'lpc2148_serial_print', 'lpc2148_spi_max7219', 'lpc2148_timer0_led', 'lpc2148_uart1_echo', 'math_operations', 'max30100_oximeter_sensor',
     'max30102_oximeter_sensor', 'max7219', 'morse', 'morse_code_using_serial_data', 'mpu6050_accelerometer', 'mpu6050_accelerometer_2',
-    'mq135_air_quality_sensor', 'mq2_gas_sensor', 'mq3_alcohol_sensor', 'mq7_co_gas_sensor', 'mqtt_led_control', 'multi_colour_led_blink',
-    'multiplexer_using_74153', 'nano_blink', 'nano_pushbutton_led', 'nano_pwm', 'neopixel_8x8_matrix_rainbow_2', 'neopixel_8x8_matrix_rainbow_3',
-    'neopixel_8x8_matrix_rainbow_4', 'neopixel_color_cycle', 'neopixel_strip_chase', 'neopixel_strip_color_pattern', 'not_gate_test', 'ntc_thermistor_dc_motor',
-    'oled_ssd1306', 'onewire_ds18b20_temperature', 'opamp_741_non_inverting', 'pico2w_blink', 'pico2w_button', 'pico2w_counter',
-    'pico2w_fade', 'pico2w_serial_hello', 'pico2w_wifi_scan', 'pico_2_w_analog_read', 'pico_2_w_rgb_led', 'pico_8led',
-    'pico_micropython_blink', 'pico_micropython_uart', 'pico_micropython_wifi', 'pir_alarm', 'plc_ctu_event_counter', 'plc_series_interlock',
-    'plc_simple_output_control', 'plc_tof_delayed_off', 'plc_ton_delayed_start', 'potentiometer', 'print_binary_data', 'pulse_heartbeat_sensor',
+    'mpu9250_9dof_compass', 'mq135_air_quality_sensor', 'mq2_gas_sensor', 'mq3_alcohol_sensor', 'mq7_co_gas_sensor', 'mqtt_led_control',
+    'multi_colour_led_blink', 'multiplexer_using_74153', 'nano_blink', 'nano_pushbutton_led', 'nano_pwm', 'neopixel_8x8_matrix_rainbow_2',
+    'neopixel_8x8_matrix_rainbow_3', 'neopixel_8x8_matrix_rainbow_4', 'neopixel_color_cycle', 'neopixel_strip_chase', 'neopixel_strip_color_pattern', 'network_topology_demo',
+    'not_gate_test', 'ntc_thermistor_dc_motor', 'oled_ssd1306', 'onewire_ds18b20_temperature', 'opamp_741_non_inverting', 'opamp_741_unity_gain',
+    'pico2w_blink', 'pico2w_button', 'pico2w_counter', 'pico2w_fade', 'pico2w_serial_hello', 'pico2w_wifi_scan',
+    'pico_2_w_analog_read', 'pico_2_w_rgb_led', 'pico_8led', 'pico_micropython_blink', 'pico_micropython_uart', 'pico_micropython_wifi',
+    'pir_alarm', 'plc_analog_tank_level', 'plc_ctu_event_counter', 'plc_motor_latch_seal_in', 'plc_series_interlock', 'plc_simple_output_control',
+    'plc_st_traffic_controller', 'plc_tof_delayed_off', 'plc_ton_delayed_start', 'potentiometer', 'print_binary_data', 'pulse_heartbeat_sensor',
     'r_2r_ladder_dac', 'rainbow_rgb', 'read_rfid_card_raw_data', 'register_based_arduino_code2', 'register_based_arduino_code_1', 'register_based_blink_arduino',
     'relay_control', 'remote_control_leds', 'remote_servo_control', 'rfid_inventory_tracker', 'rgb_matrix_demo', 'rotary_encoder_counter',
     'rotary_encoder_servo', 'seg7_counter', 'serial_peek', 'serial_peek_2', 'serial_plotter', 'serial_plotter_sine_and_triangle',
     'servo_continuous_spin', 'servo_sweep', 'shift_resister_circuit', 'simplebme280_altimeter_on_lcd', 'simplebme280_altitude', 'simplebme280_basic',
-    'ssr_8ch_chaser', 'stepper_motor', 'stm32f746_blink', 'stm32f746_button', 'stm32f746_dac_waveform', 'stm32f746_ethernet_web_server',
-    'stm32f746_exti_interrupt', 'stm32f746_hal_led_blink', 'stm32f746_i2c_mpu6050', 'stm32f746_lcd', 'stm32f746_pot_led', 'stm32f746_register_uart',
-    'stm32f746_rtc_rng', 'stm32f746_touch_gui', 'stm32f746_uart_rx_echo', 'tb6600_stepper', 'tb6600_stepper_motor', 'teensy41_benchmark',
+    'sound_clap_switch_ky037', 'ssr_8ch_chaser', 'stepper_motor', 'stm32f746_blink', 'stm32f746_button', 'stm32f746_dac_waveform',
+    'stm32f746_ethernet_web_server', 'stm32f746_exti_interrupt', 'stm32f746_hal_led_blink', 'stm32f746_i2c_mpu6050', 'stm32f746_lcd', 'stm32f746_pot_led',
+    'stm32f746_register_uart', 'stm32f746_rtc_rng', 'stm32f746_touch_gui', 'stm32f746_uart_rx_echo', 'subcircuit_npn_driver_and_divider', 'subcircuit_r2r_dac_waveform',
+    'sw420_vibration_alarm', 'tb6600_stepper', 'tb6600_stepper_motor', 'tcs34725_rgb_color_sensor', 'tds_water_quality_sensor', 'teensy41_benchmark',
     'teensy41_blink', 'teensy41_button', 'teensy41_ethernet_web_server', 'teensy41_fade_pot', 'teensy41_sd_datalogger', 'tm1637_clock',
-    'traffic_light', 'transistor_characteristics_experiment', 'two_lcd', 'u8g2_oled_example', 'uart_communication', 'ultrasonic_distance_pulsein',
-    'vl53l0x_proximity_sensor', 'water_flow', 'weather_station_multi', 'weather_station_simple', 'weather_station_tft', 'wifi_bssid',
-    'wifi_scan', 'zigbee_8_led_control', 'zigbee_led_control', 'zigbee_sensor_network'
+    'traffic_light', 'transistor_characteristics_experiment', 'ttp223_capacitive_touch', 'two_lcd', 'u8g2_oled_example', 'uart_communication',
+    'ultrasonic_distance_pulsein', 'vl53l0x_proximity_sensor', 'water_flow', 'weather_station_multi', 'weather_station_simple', 'weather_station_tft',
+    'wifi_bssid', 'wifi_scan', 'zigbee_8_led_control', 'zigbee_led_control', 'zigbee_sensor_network'
   ];
 
   const sketches = [];

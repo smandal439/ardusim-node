@@ -9,8 +9,8 @@ window.ArduinoLibs['ESP-NOW'] = {
   includes: ['<esp_now.h>', '<WiFi.h>'],
 
   transpile: [
-    // esp_now_peer_info_t varName; → var varName = { peer_addr: new Uint8Array(6), channel: 0, encrypt: false, lmk: null }
-    [/\besp_now_peer_info_t\s+(\w+)\s*;/g, 'var $1 = { peer_addr: new Uint8Array([0,0,0,0,0,0]), channel: 0, encrypt: false, lmk: null };'],
+    // esp_now_peer_info_t varName; (or = {};) → var varName = { peer_addr: new Uint8Array(6), channel: 0, encrypt: false, lmk: null }
+    [/\besp_now_peer_info_t\s+(\w+)\s*(?:=\s*\{\s*\})?\s*;/g, 'var $1 = { peer_addr: new Uint8Array([0,0,0,0,0,0]), channel: 0, encrypt: false, lmk: null };'],
 
     // esp_now_init() → _a.espnowInit()
     [/\besp_now_init\s*\(\s*\)/g, '_a.espnowInit()'],
@@ -27,10 +27,19 @@ window.ArduinoLibs['ESP-NOW'] = {
     [/\bmemcpy\s*\(\s*(\w+)\.peer_addr\s*,\s*(\w+)\s*,\s*6\s*\)/g, '_a.espnowSetPeerAddr($1, $2)'],
 
     // esp_now_add_peer(&peerInfo) → _a.espnowAddPeer(peerInfo)
-    [/\besp_now_add_peer\s*\(\s*&(\w+)\s*\)/g, '_a.espnowAddPeer($1)'],
+    [/\besp_now_add_peer\s*\(\s*&?\s*(\w+)\s*\)/g, '_a.espnowAddPeer($1)'],
 
-    // esp_now_send(addr, (uint8_t *)&data, sizeof(data)) → _a.espnowSend(addr, data)
-    [/\besp_now_send\s*\(\s*(\w+)\s*,\s*\(uint8_t\s*\*\)\s*&(\w+)\s*,\s*sizeof\s*\(\s*\2\s*\)\s*\)/g,
+    // esp_now_del_peer(addr) → _a.espnowDelPeer(addr)
+    [/\besp_now_del_peer\s*\(\s*([^)]+)\s*\)/g, '_a.espnowDelPeer($1)'],
+
+    // esp_now_is_peer_exist(addr) → _a.espnowIsPeerExist(addr)
+    [/\besp_now_is_peer_exist\s*\(\s*([^)]+)\s*\)/g, '_a.espnowIsPeerExist($1)'],
+
+    // esp_now_deinit() → _a.espnowDeinit()
+    [/\besp_now_deinit\s*\(\s*\)/g, '_a.espnowDeinit()'],
+
+    // esp_now_send(addr, [(const) uint8_t *] [&]data, len) → _a.espnowSend(addr, data)
+    [/\besp_now_send\s*\(\s*([^,]+?)\s*,\s*(?:\(\s*(?:const\s+)?uint8_t\s*\*\s*\)\s*)?&?\s*([^,]+?)\s*,\s*(?:[^()]+|\([^()]*\))+\s*\)/g,
       '_a.espnowSend($1, $2)'],
 
     // esp_err_t varName = ... → var varName = ...
@@ -87,6 +96,7 @@ window.ArduinoLibs['ESP-NOW'] = {
         // Use boardIndex for deterministic MAC (matches WiFi.macAddress())
         _myBoardId = self.boardIndex || 0;
         var mac = '24:0A:C4:11:22:' + (0x33 + _myBoardId).toString(16).toUpperCase().padStart(2, '0');
+        var channel = 1;
         var canvas = window.CircuitCanvas;
         if (canvas) {
           var b = typeof canvas.getBoardInstByIndex === 'function'
@@ -95,10 +105,15 @@ window.ArduinoLibs['ESP-NOW'] = {
           if (b && b.props && b.props.mac) {
             mac = b.props.mac;
           }
+          if (self._wifiSSID && Array.isArray(canvas.components)) {
+            var ap = canvas.components.find(function(c) { return c.type === 'wifi_module' && c.props && c.props.ssid === self._wifiSSID; });
+            if (ap && ap.props && ap.props.channel) channel = Number(ap.props.channel) || 1;
+          }
         }
         bus.boards[_myBoardId] = {
           mac: mac,
           macBytes: mac.split(':').map(function(h) { return parseInt(h, 16) || 0; }),
+          channel: channel,
           recvCb: null,
           sendCb: null,
           peers: {},
@@ -107,6 +122,32 @@ window.ArduinoLibs['ESP-NOW'] = {
         };
         self._serialLog('[ESP-NOW] Initialized. MAC: ' + mac + '\n', 'system');
         return 0;
+      },
+
+      espnowDeinit: function() {
+        if (_myBoardId !== null && bus.boards[_myBoardId]) {
+          delete bus.boards[_myBoardId];
+        }
+        _myBoardId = null;
+        self._serialLog('[ESP-NOW] Deinitialized\n', 'system');
+        return 0;
+      },
+
+      espnowDelPeer: function(addrArray) {
+        var board = _getMyBoard();
+        if (!board) return -1;
+        var targetAddr = _parseMac(addrArray);
+        if (!targetAddr || !board.peers[targetAddr]) return -1;
+        delete board.peers[targetAddr];
+        self._serialLog('[ESP-NOW] Peer removed: ' + targetAddr + '\n', 'system');
+        return 0;
+      },
+
+      espnowIsPeerExist: function(addrArray) {
+        var board = _getMyBoard();
+        if (!board) return false;
+        var targetAddr = _parseMac(addrArray);
+        return !!(targetAddr && board.peers[targetAddr]);
       },
 
       espnowRegisterSendCb: function(cb) {
@@ -183,6 +224,10 @@ window.ArduinoLibs['ESP-NOW'] = {
         // Find target board(s) and deliver
         var delivered = false;
         var resolvedTargetMac = board.macBytes; // fallback to own MAC if target not found
+        var peerCfg = board.peers[targetAddr];
+        var txChannel = (peerCfg && peerCfg.channel) ? Number(peerCfg.channel) : (board.channel || 1);
+        var srcMacArg = board.macBytes.slice();
+        srcMacArg.src_addr = srcMacArg; // Supports both IDF v4 (mac, data, len) & v5 (recv_info.src_addr)
 
         if (targetAddr === 'FF:FF:FF:FF:FF:FF') {
           // Broadcast
@@ -192,7 +237,7 @@ window.ArduinoLibs['ESP-NOW'] = {
               if (b.recvCb && b.simulator) {
                 (function(target) {
                   setTimeout(function() {
-                    try { target.recvCb(board.macBytes, dataObj, payload.length, true); } catch (e) {}
+                    try { Promise.resolve(target.recvCb(srcMacArg, dataObj, payload.length, true)).catch(function() {}); } catch (e) {}
                   }, Math.max(5, 10 / (self.speed || 1)));
                 })(b);
                 delivered = true;
@@ -206,11 +251,15 @@ window.ArduinoLibs['ESP-NOW'] = {
             var targetIdx = parseInt(bid2, 10);
             var legacyMac = 'AA:BB:CC:DD:EE:' + String(targetIdx + 1).padStart(2, '0');
             if (target.mac === targetAddr || legacyMac === targetAddr) {
+              if (peerCfg && peerCfg.channel && target.channel && Number(peerCfg.channel) !== Number(target.channel)) {
+                self._serialLog('[ESP-NOW] Channel mismatch: peer ch ' + peerCfg.channel + ' != target ch ' + target.channel + '\n', 'system');
+                break;
+              }
               resolvedTargetMac = target.macBytes;
               if (target.recvCb && target.simulator) {
                 (function(t) {
                   setTimeout(function() {
-                    try { t.recvCb(board.macBytes, dataObj, payload.length, false); } catch (e) {}
+                    try { Promise.resolve(t.recvCb(srcMacArg, dataObj, payload.length, false)).catch(function() {}); } catch (e) {}
                   }, Math.max(5, 10 / (self.speed || 1)));
                 })(target);
                 delivered = true;
@@ -225,7 +274,7 @@ window.ArduinoLibs['ESP-NOW'] = {
         if (board.sendCb) {
           (function(peerMac, sendStatus) {
             setTimeout(function() {
-              try { board.sendCb(peerMac, sendStatus); } catch (e) {}
+              try { Promise.resolve(board.sendCb(peerMac, sendStatus)).catch(function() {}); } catch (e) {}
             }, Math.max(5, 10 / (self.speed || 1)));
           })(resolvedTargetMac, status);
         }
@@ -239,6 +288,7 @@ window.ArduinoLibs['ESP-NOW'] = {
             len: payload.length,
             status: delivered ? 'OK' : 'FAIL',
             fromBoard: _myBoardId,
+            meta: { channel: txChannel },
           });
         }
 

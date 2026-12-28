@@ -239,4 +239,87 @@ describe('Browser Performance & Lag Reduction Enhancements', () => {
       expect(typeof sm._requestScroll).toBe('function');
     });
   });
+
+  describe('TFT Framebuffer Caching (STM32F746 / ILI9341)', () => {
+    it('caches offscreen ImageData across frames and only re-uploads when _version changes', () => {
+      const baseCode = fs.readFileSync(path.resolve(__dirname, '../js/components/base.js'), 'utf-8');
+      const fn = new Function('window', 'document', baseCode + '; return { drawTftFramebuffer };');
+      const { drawTftFramebuffer } = fn(global.window, global.document);
+
+      let putImageDataCalls = 0;
+      let drawImageCalls = 0;
+      let lastImgData = null;
+
+      const offCtx = {
+        createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData: (img) => { putImageDataCalls++; lastImgData = img; },
+      };
+      const offCanvas = {
+        width: 0,
+        height: 0,
+        getContext: () => offCtx,
+      };
+      global.document.createElement = (tag) => (tag === 'canvas' ? offCanvas : { style: {} });
+
+      const mainCtx = {
+        fillStyle: '',
+        fillRect: () => { fillRectCalls++; },
+        drawImage: () => { drawImageCalls++; },
+      };
+
+      const fbW = 480, fbH = 272;
+      const pixels = new Uint8Array(fbW * fbH * 3);
+      for (let i = 0; i < pixels.length; i += 3) {
+        pixels[i] = 8; pixels[i + 1] = 8; pixels[i + 2] = 16; // 0x0842 fillScreen
+      }
+      // Leave pixel (0, 0) pure black to verify transparent alpha
+      pixels[0] = 0; pixels[1] = 0; pixels[2] = 0;
+
+      const tftBuf = { pixels, _version: 1 };
+
+      // Frame 1: uploads ImageData once and draws via single drawImage
+      drawTftFramebuffer(mainCtx, tftBuf, fbW, fbH, 82, 26, 316, 171);
+      expect(putImageDataCalls).toBe(1);
+      expect(drawImageCalls).toBe(1);
+      expect(fillRectCalls).toBe(0);
+      expect(lastImgData.data[3]).toBe(0);
+      expect(lastImgData.data[4]).toBe(8);
+      expect(lastImgData.data[5]).toBe(8);
+      expect(lastImgData.data[6]).toBe(16);
+      expect(lastImgData.data[7]).toBe(255);
+
+      // Frame 2 & 3 with same _version: skips putImageData, only calls drawImage
+      drawTftFramebuffer(mainCtx, tftBuf, fbW, fbH, 82, 26, 316, 171);
+      drawTftFramebuffer(mainCtx, tftBuf, fbW, fbH, 82, 26, 316, 171);
+      expect(putImageDataCalls).toBe(1);
+      expect(drawImageCalls).toBe(3);
+      expect(fillRectCalls).toBe(0);
+
+      // Frame 4 after _version bump: re-uploads ImageData once
+      tftBuf._version = 2;
+      drawTftFramebuffer(mainCtx, tftBuf, fbW, fbH, 82, 26, 316, 171);
+      expect(putImageDataCalls).toBe(2);
+      expect(drawImageCalls).toBe(4);
+    });
+
+    it('batches horizontal spans in fallback mode instead of per-pixel fillRect calls', () => {
+      const baseCode = fs.readFileSync(path.resolve(__dirname, '../js/components/base.js'), 'utf-8');
+      const fn = new Function('window', 'document', baseCode + '; return { drawTftFramebuffer };');
+      const { drawTftFramebuffer } = fn(global.window, global.document);
+
+      const mainCtx = {
+        fillStyle: '',
+        fillRect: () => { fillRectCalls++; },
+      };
+
+      const fbW = 480, fbH = 272;
+      const pixels = new Uint8Array(fbW * fbH * 3);
+      for (let i = 0; i < pixels.length; i += 3) {
+        pixels[i] = 8; pixels[i + 1] = 8; pixels[i + 2] = 16;
+      }
+      drawTftFramebuffer(mainCtx, { pixels }, fbW, fbH, 82, 26, 316, 171);
+      // 272 row spans instead of 130,560 individual pixel fillRect calls
+      expect(fillRectCalls).toBe(fbH);
+    });
+  });
 });

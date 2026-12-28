@@ -183,10 +183,10 @@ defComp({
       const ch = pinId === 'ch2_out' ? 'ch2' : 'ch1';
       const fgDef = (window.ArduinoComponents && window.ArduinoComponents.COMPONENT_DEFS && window.ArduinoComponents.COMPONENT_DEFS.func_gen)
         || (typeof COMPONENT_DEFS !== 'undefined' && COMPONENT_DEFS.func_gen);
-      let rawOut = 0;
-      if (fgDef && typeof fgDef.evaluateChannel === 'function') {
-        rawOut = fgDef.evaluateChannel(fgInst, ch, sampleT);
-      } else {
+      const evalRawAtTime = (tQuery) => {
+        if (fgDef && typeof fgDef.evaluateChannel === 'function') {
+          return Math.min(10, Math.max(-10, fgDef.evaluateChannel(fgInst, ch, tQuery)));
+        }
         const fgProps = fgInst.props || {};
         const fgRs = fgInst.runtimeState || {};
         const Pfg = (f, def) => (fgRs[f] !== undefined ? fgRs[f] : (fgProps[f] ?? def));
@@ -198,7 +198,7 @@ defComp({
         const phaseDeg = Number(Pfg(isCh1 ? 'ch1_phase' : 'ch2_phase', 0));
         const duty = Number(Pfg(isCh1 ? 'ch1_duty' : 'ch2_duty', 50));
         const phaseRad = phaseDeg * Math.PI / 180;
-        const tau = ((sampleT * freq + phaseRad / (2 * Math.PI)) % 1 + 1) % 1;
+        const tau = ((tQuery * freq + phaseRad / (2 * Math.PI)) % 1 + 1) % 1;
         const dutyFrac = duty / 100;
         let v = 0;
         switch (wave) {
@@ -213,17 +213,18 @@ defComp({
             v = pat[bIdx] === '1' ? 1 : -1;
             break;
           }
-          case 'noise':    v = Math.sin(sampleT * freq * 137.5) * 0.7 + Math.sin(sampleT * freq * 239.1) * 0.3; break;
+          case 'noise':    v = Math.sin(tQuery * freq * 137.5) * 0.7 + Math.sin(tQuery * freq * 239.1) * 0.3; break;
           case 'dc':       v = 0; break;
           default:         v = Math.sin(2 * Math.PI * tau); break;
         }
         const loadMode = Pfg('load_imp', 'highz');
         const loadScale = String(loadMode).toLowerCase().includes('50') ? 0.5 : 1.0;
-        rawOut = (offset + v * (amp / 2.0)) * loadScale;
-      }
-      const clamped = Number.isFinite(rawOut) ? Math.min(10, Math.max(-10, rawOut)) : 0;
+        const out = (offset + v * (amp / 2.0)) * loadScale;
+        return Number.isFinite(out) ? Math.min(10, Math.max(-10, out)) : 0;
+      };
+      const clamped = evalRawAtTime(sampleT);
       if (typeof fgConn.transform === 'function') {
-        return fgConn.transform(clamped);
+        return fgConn.transform(clamped, sampleT, evalRawAtTime);
       }
       return clamped;
     };
@@ -274,13 +275,14 @@ defComp({
     let subFramePushed = false;
 
     // Detect time discontinuity (e.g. simulation start/stop, simTime reset, or large gap)
-    if (dt < 0 || dt > 1.0 || lastT === undefined || !Number.isFinite(lastT)) {
+    if (dt < 0 || dt > 10.0 || lastT === undefined || !Number.isFinite(lastT)) {
       buf.ch1.length = 0;
       buf.ch2.length = 0;
       buf.ch3.length = 0;
       buf.ch4.length = 0;
       buf.t.length = 0;
       inst._lastSampleTime = t;
+      inst._filterStates = {};
     } else if (hasFG && dt > 0) {
       const numSamples = Math.max(2, Math.min(Math.ceil(dt * TARGET_RATE), maxSamples, MAX_PER_FRAME));
       for (let i = 0; i < numSamples; i++) {
@@ -306,30 +308,94 @@ defComp({
       const primaryDac = dacConns.find(Boolean);
       const hist = primaryDac && primaryDac.inst && Array.isArray(primaryDac.inst._dacHistory)
         ? primaryDac.inst._dacHistory : null;
-      const newDacPts = (hist && dt > 0)
-        ? hist.filter(pt => pt.t > lastT && pt.t <= t)
-        : [];
-      if (newDacPts.length > 1) {
-        const evalDac = (conn, ptT, fallbackV) => {
-          if (!conn || !conn.inst) return fallbackV;
-          const h = conn.inst._dacHistory || [];
-          let v = fallbackV;
-          for (let j = h.length - 1; j >= 0; j--) {
-            if (h[j].t <= ptT) { v = h[j].v; break; }
+      const newDacPts = [];
+      if (hist && dt > 0 && hist.length > 0) {
+        let startIdx = hist.length;
+        while (startIdx > 0 && hist[startIdx - 1].t > lastT) startIdx--;
+        for (let hi = startIdx; hi < hist.length; hi++) {
+          const pt = hist[hi];
+          if (pt.t > lastT && pt.t <= t) newDacPts.push(pt);
+        }
+      }
+      if (newDacPts.length >= 1) {
+        const makeDacCursor = (conn, fallbackV) => {
+          if (!conn || !conn.inst) return null;
+          if (conn === primaryDac) {
+            const scale = conn.scale || 1;
+            return (pt) => pt.v * scale;
           }
-          return (conn.scale ? v * conn.scale : v);
+          const h = conn.inst._dacHistory || [];
+          const scale = conn.scale || 1;
+          let idx = 0;
+          return (pt) => {
+            while (idx + 1 < h.length && h[idx + 1].t <= pt.t) idx++;
+            const v = (h.length > 0 && h[idx].t <= pt.t) ? h[idx].v : fallbackV;
+            return v * scale;
+          };
         };
+        const evalDac1 = makeDacCursor(dac1, v1);
+        const evalDac2 = makeDacCursor(dac2, v2);
+        const evalDac3 = makeDacCursor(dac3, v3);
+        const evalDac4 = makeDacCursor(dac4, v4);
         const capped = newDacPts.length > MAX_PER_FRAME
           ? newDacPts.slice(newDacPts.length - MAX_PER_FRAME) : newDacPts;
+        let lastCh1 = prevV[0] * probeFactor1;
+        let lastCh2 = prevV[1] * probeFactor2;
+        let lastCh3 = prevV[2] * probeFactor3;
+        let lastCh4 = prevV[3] * probeFactor4;
         for (let i = 0; i < capped.length; i++) {
           const pt = capped[i];
           const frac = dt > 0 ? Math.max(0, Math.min(1, (pt.t - lastT) / dt)) : 1;
+          const nextV1 = (evalDac1 ? evalDac1(pt) : (prevV[0] + (v1 - prevV[0]) * frac)) * probeFactor1;
+          const nextV2 = (evalDac2 ? evalDac2(pt) : (prevV[1] + (v2 - prevV[1]) * frac)) * probeFactor2;
+          const nextV3 = (evalDac3 ? evalDac3(pt) : (prevV[2] + (v3 - prevV[2]) * frac)) * probeFactor3;
+          const nextV4 = (evalDac4 ? evalDac4(pt) : (prevV[3] + (v4 - prevV[3]) * frac)) * probeFactor4;
+          const lastIdx = buf.t.length - 1;
+          // Preserve sharp vertical edges (Zero-Order Hold) for large DAC step transitions (e.g. square/sawtooth reset)
+          if (lastIdx >= 0 && pt.t - buf.t[lastIdx] > 2e-7) {
+            const p1 = buf.ch1[lastIdx], p2 = buf.ch2[lastIdx], p3 = buf.ch3[lastIdx], p4 = buf.ch4[lastIdx];
+            if ((dac1 && Math.abs(nextV1 - p1) > 1.0) ||
+                (dac2 && Math.abs(nextV2 - p2) > 1.0) ||
+                (dac3 && Math.abs(nextV3 - p3) > 1.0) ||
+                (dac4 && Math.abs(nextV4 - p4) > 1.0)) {
+              buf.t.push(pt.t - 1e-7);
+              buf.ch1.push(p1);
+              buf.ch2.push(p2);
+              buf.ch3.push(p3);
+              buf.ch4.push(p4);
+            }
+          }
           buf.t.push(pt.t);
-          buf.ch1.push((dac1 ? evalDac(dac1, pt.t, v1) : (prevV[0] + (v1 - prevV[0]) * frac)) * probeFactor1);
-          buf.ch2.push((dac2 ? evalDac(dac2, pt.t, v2) : (prevV[1] + (v2 - prevV[1]) * frac)) * probeFactor2);
-          buf.ch3.push((dac3 ? evalDac(dac3, pt.t, v3) : (prevV[2] + (v3 - prevV[2]) * frac)) * probeFactor3);
-          buf.ch4.push((dac4 ? evalDac(dac4, pt.t, v4) : (prevV[3] + (v4 - prevV[3]) * frac)) * probeFactor4);
+          buf.ch1.push(nextV1);
+          buf.ch2.push(nextV2);
+          buf.ch3.push(nextV3);
+          buf.ch4.push(nextV4);
+          lastCh1 = nextV1;
+          lastCh2 = nextV2;
+          lastCh3 = nextV3;
+          lastCh4 = nextV4;
         }
+        // Extend hold level to current frame time t so sparse step signals (e.g. square waves) stay flat up to t
+        if (buf.t.length > 0 && t - buf.t[buf.t.length - 1] > 1e-7) {
+          buf.t.push(t);
+          buf.ch1.push(lastCh1);
+          buf.ch2.push(lastCh2);
+          buf.ch3.push(lastCh3);
+          buf.ch4.push(lastCh4);
+        }
+        subFramePushed = true;
+        inst._lastSampleTime = t;
+      } else if (primaryDac && dt > 0 && buf.t.length > 0) {
+        const latestDac = (conn, fallback) => {
+          const h = conn && conn.inst && conn.inst._dacHistory;
+          if (Array.isArray(h) && h.length > 0) return h[h.length - 1].v * (conn.scale || 1);
+          return fallback;
+        };
+        buf.t.push(t);
+        buf.ch1.push((dac1 ? latestDac(dac1, v1) : v1) * probeFactor1);
+        buf.ch2.push((dac2 ? latestDac(dac2, v2) : v2) * probeFactor2);
+        buf.ch3.push((dac3 ? latestDac(dac3, v3) : v3) * probeFactor3);
+        buf.ch4.push((dac4 ? latestDac(dac4, v4) : v4) * probeFactor4);
         subFramePushed = true;
         inst._lastSampleTime = t;
       }
@@ -1470,126 +1536,557 @@ function _dsoFindConnectedFG(dsoInst, pinId) {
 
   const nodeEndpoints = getNodeEndpoints(startInstId, startPinId);
 
-  // Check if func_gen is directly on this node
-  for (const ep of nodeEndpoints) {
-    const c = cc.components?.find(x => x.id === ep.instId);
-    if (c?.type === 'func_gen' && (ep.pinId === 'ch1_out' || ep.pinId === 'ch2_out')) {
-      return { inst: c, pinId: ep.pinId };
+  const isReturnNode = (endpoints, rectComp = null) => {
+    for (const ep of endpoints) {
+      if (rectComp && ep.instId === rectComp.id && ep.pinId === 'neg') return true;
+      const c = cc.components?.find(x => x.id === ep.instId);
+      if (!c) continue;
+      if (c.type === 'power_gnd') return true;
+      if (c.type === 'dso_4ch' && ep.pinId === 'gnd') return true;
+      if (c.type === 'func_gen' && (ep.pinId === 'ch1_gnd' || ep.pinId === 'ch2_gnd')) return true;
+      if (c.type === 'battery' && ep.pinId === 'neg') return true;
+      if (c.type === 'mb102_power' && (ep.pinId === 'gnd_t' || ep.pinId === 'gnd_b' || ep.pinId === 'aux_gnd')) return true;
+      if (c.type === 'bench_power_supply' && (ep.pinId === 'GND' || ep.pinId === 'GND_5V')) return true;
     }
-  }
+    return false;
+  };
 
-  // Check for diode or bridge rectifier on this node (rectifier)
-  for (const ep of nodeEndpoints) {
-    const comp = cc.components?.find(x => x.id === ep.instId);
-    if (!comp) continue;
+  const getCapacitanceF = (cap) => {
+    const val = Math.max(0, Number(cap.props?.value ?? 100));
+    const unit = cap.props?.unit || 'µF';
+    const mult = unit === 'mF' ? 1e-3 : unit === 'nF' ? 1e-9 : unit === 'pF' ? 1e-12 : 1e-6;
+    return val * mult;
+  };
 
-    if (comp.type === 'diode_1n4007') {
-      // Load resistance on probe node
-      let rLoad = 220;
-      for (const lep of nodeEndpoints) {
+  const getInductanceH = (ind) => {
+    const val = Math.max(0, Number(ind.props?.value ?? 10));
+    const unit = ind.props?.unit || 'mH';
+    const mult = unit === 'H' ? 1 : unit === 'mH' ? 1e-3 : unit === 'µH' ? 1e-6 : 1e-9;
+    return Math.max(1e-12, val * mult);
+  };
+
+  const getResistorOhms = (rComp) => {
+    const val = Number(rComp.props?.value) || 220;
+    const mult = rComp.props?.unit === 'kΩ' ? 1e3 : rComp.props?.unit === 'MΩ' ? 1e6 : 1;
+    return Math.max(0.01, val * mult);
+  };
+
+  const findShuntCapacitance = (endpoints, rectComp = null) => {
+    const seenCapIds = new Set();
+    let totalC = 0;
+    for (const ep of endpoints) {
+      const cap = cc.components?.find(x => x.id === ep.instId);
+      if (!cap || cap.type !== 'capacitor' || seenCapIds.has(cap.id)) continue;
+      if (ep.pinId !== 'pos' && ep.pinId !== 'neg' && ep.pinId !== 'p1' && ep.pinId !== 'p2') continue;
+      seenCapIds.add(cap.id);
+      const otherPin = ep.pinId === 'pos' ? 'neg' : ep.pinId === 'neg' ? 'pos' : ep.pinId === 'p1' ? 'p2' : 'p1';
+      const otherEps = getNodeEndpoints(cap.id, otherPin);
+      // Ignore shorted capacitor (both pins on same node)
+      if (otherEps.some(o => o.instId === cap.id && o.pinId === ep.pinId)) continue;
+      if (isReturnNode(otherEps, rectComp)) {
+        totalC += getCapacitanceF(cap);
+      }
+    }
+    return totalC;
+  };
+
+  const findLoadResistor = (endpoints, rectComp = null) => {
+    let invR = 0;
+    const seenR = new Set();
+    for (const lep of endpoints) {
+      const rComp = cc.components?.find(x => x.id === lep.instId);
+      if (!rComp || rComp.type !== 'resistor' || seenR.has(rComp.id)) continue;
+      if (lep.pinId !== 'p1' && lep.pinId !== 'p2') continue;
+      seenR.add(rComp.id);
+      const otherPin = lep.pinId === 'p1' ? 'p2' : 'p1';
+      const otherEps = getNodeEndpoints(rComp.id, otherPin);
+      if (otherEps.some(o => o.instId === rComp.id && o.pinId === lep.pinId)) continue;
+      if (!rectComp || isReturnNode(otherEps, rectComp)) {
+        invR += 1 / getResistorOhms(rComp);
+      }
+    }
+    if (invR > 0) return 1 / invR;
+    // Fallback: if rectComp was supplied and resistor's other side had no explicit return match,
+    // still detect any resistor on the node unless it's clearly a series element feeding something else.
+    if (rectComp) {
+      for (const lep of endpoints) {
         const rComp = cc.components?.find(x => x.id === lep.instId);
         if (rComp?.type === 'resistor') {
-          const val = Number(rComp.props?.value) || 220;
-          const mult = rComp.props?.unit === 'kΩ' ? 1e3 : rComp.props?.unit === 'MΩ' ? 1e6 : 1;
-          rLoad = val * mult;
-          break;
+          const otherPin = lep.pinId === 'p1' ? 'p2' : 'p1';
+          const otherEps = getNodeEndpoints(rComp.id, otherPin);
+          if (otherEps.length <= 1) continue;
+          if (isReturnNode(otherEps, rectComp)) return getResistorOhms(rComp);
         }
       }
-      const rd = 10;
-      const scale = rLoad / (rLoad + rd);
-      const vDrop = 0.65;
+    }
+    return null;
+  };
 
-      if (ep.pinId === 'cathode') {
-        // Cathode is on probe node: check if anode connects to func_gen (forward half-wave)
-        const anodeEndpoints = getNodeEndpoints(comp.id, 'anode');
-        for (const aep of anodeEndpoints) {
-          const src = cc.components?.find(x => x.id === aep.instId);
-          if (src?.type === 'func_gen' && (aep.pinId === 'ch1_out' || aep.pinId === 'ch2_out')) {
+  const getChannelFilterState = (topoKey) => {
+    dsoInst._filterStates = dsoInst._filterStates || {};
+    let st = dsoInst._filterStates[pinId];
+    if (!st || st.topoKey !== topoKey) {
+      st = { topoKey, lastT: undefined, vPre: 0, vOut: 0, iL: 0 };
+      dsoInst._filterStates[pinId] = st;
+    }
+    return st;
+  };
+
+  const resolveAcSourceOnNode = (endpoints, allowLoadDivider = true, visitedOpamps = new Set()) => {
+    // 1. Direct Function Generator on this node
+    for (const ep of endpoints) {
+      const c = cc.components?.find(x => x.id === ep.instId);
+      if (c?.type === 'func_gen' && (ep.pinId === 'ch1_out' || ep.pinId === 'ch2_out')) {
+        return { inst: c, pinId: ep.pinId };
+      }
+    }
+
+    // 2. Transformer secondary (s1 or s2) coupled to Function Generator on primary (p1/p2)
+    for (const ep of endpoints) {
+      const xf = cc.components?.find(x => x.id === ep.instId);
+      if (!xf || xf.type !== 'transformer' || (ep.pinId !== 's1' && ep.pinId !== 's2')) continue;
+
+      const secSign = ep.pinId === 's1' ? 1 : -1;
+      const phaseSign = xf.props?.phase === 'inverted' ? -1 : 1;
+      const np = Math.max(1, Number(xf.props?.primary_turns ?? 200));
+      const ns = Math.max(1, Number(xf.props?.secondary_turns ?? 100));
+      const k = Math.max(0.1, Math.min(1.0, Number(xf.props?.coupling ?? 1.0)));
+      const rSec = Math.max(0.05, Number(xf.props?.winding_r ?? 2.0) || 2.0);
+      const rLoad = allowLoadDivider ? findLoadResistor(endpoints) : null;
+      const loadScale = rLoad != null ? (rLoad / (rLoad + rSec)) : 1.0;
+
+      for (const priPin of ['p1', 'p2']) {
+        const priSign = priPin === 'p1' ? 1 : -1;
+        const priEndpoints = getNodeEndpoints(xf.id, priPin);
+        for (const pep of priEndpoints) {
+          const fg = cc.components?.find(x => x.id === pep.instId);
+          if (fg?.type === 'func_gen' && (pep.pinId === 'ch1_out' || pep.pinId === 'ch2_out')) {
+            const ch = pep.pinId === 'ch2_out' ? 'ch2' : 'ch1';
+            const fgRs = fg.runtimeState || {};
+            const fgProps = fg.props || {};
+            const wave = fgRs[ch + '_wave'] ?? fgProps[ch + '_wave'] ?? 'sine';
+            if (wave === 'dc') {
+              return { inst: fg, pinId: pep.pinId, transform: () => 0 };
+            }
+            const offset = Number(fgRs[ch + '_offset'] ?? fgProps[ch + '_offset'] ?? 0);
+            const fgLoad = fgRs.load_imp ?? fgProps.load_imp ?? 'highz';
+            const fgLoadScale = String(fgLoad).toLowerCase().includes('50') ? 0.5 : 1.0;
+            const dcBias = offset * fgLoadScale;
+            const totalGain = (ns / np) * k * priSign * secSign * phaseSign * loadScale;
             return {
-              inst: src,
-              pinId: aep.pinId,
-              transform: (vin) => vin > vDrop ? (vin - vDrop) * scale : 0,
+              inst: fg,
+              pinId: pep.pinId,
+              transform: (vin) => (vin - dcBias) * totalGain,
             };
           }
         }
-      } else if (ep.pinId === 'anode') {
-        // Anode is on probe node: check if cathode connects to func_gen (negative half-wave)
-        const cathodeEndpoints = getNodeEndpoints(comp.id, 'cathode');
-        for (const cep of cathodeEndpoints) {
-          const src = cc.components?.find(x => x.id === cep.instId);
-          if (src?.type === 'func_gen' && (cep.pinId === 'ch1_out' || cep.pinId === 'ch2_out')) {
+      }
+    }
+
+    // 3. Inductor in series with Function Generator (RL / LC filter or pass-through)
+    for (const ep of endpoints) {
+      const ind = cc.components?.find(x => x.id === ep.instId);
+      if (!ind || ind.type !== 'inductor' || (ep.pinId !== 'p1' && ep.pinId !== 'p2')) continue;
+
+      const otherPin = ep.pinId === 'p1' ? 'p2' : 'p1';
+      const otherEndpoints = getNodeEndpoints(ind.id, otherPin);
+      for (const oep of otherEndpoints) {
+        const fg = cc.components?.find(x => x.id === oep.instId);
+        if (fg?.type === 'func_gen' && (oep.pinId === 'ch1_out' || oep.pinId === 'ch2_out')) {
+          const cShunt = allowLoadDivider ? findShuntCapacitance(endpoints) : 0;
+          const rLoad = allowLoadDivider ? findLoadResistor(endpoints) : null;
+          const L = getInductanceH(ind);
+          const rDc = Math.max(0.01, Number(ind.props?.dcr ?? 1.0) || 1.0);
+
+          if (cShunt > 0) {
+            const rEff = rLoad ?? 1e6;
+            const st = getChannelFilterState(`lc_fg:${ind.id}:${L}:${rDc}:${cShunt}:${rEff}`);
             return {
-              inst: src,
-              pinId: cep.pinId,
-              transform: (vin) => vin < -vDrop ? (vin + vDrop) * scale : 0,
+              inst: fg,
+              pinId: oep.pinId,
+              transform: (vin, sampleT) => {
+                if (!Number.isFinite(sampleT)) return vin;
+                if (st.lastT === undefined || sampleT < st.lastT - 1e-9) {
+                  st.lastT = sampleT;
+                  st.vOut = 0;
+                  st.iL = 0;
+                  return 0;
+                }
+                const dtStep = sampleT - st.lastT;
+                if (dtStep <= 0) return st.vOut;
+                st.lastT = sampleT;
+                const subSteps = dtStep > 2e-4 ? Math.min(64, Math.ceil(dtStep / 2e-4)) : 1;
+                const h = dtStep / subSteps;
+                for (let s = 0; s < subSteps; s++) {
+                  const a = 1 + (h / L) * rDc;
+                  const b = h / L;
+                  const c = h / cShunt;
+                  const d = 1 + h / (rEff * cShunt);
+                  const iNext = (d * (st.iL + b * vin) - b * st.vOut) / (a * d + b * c);
+                  st.iL = iNext;
+                  st.vOut = (st.vOut + c * iNext) / d;
+                }
+                return st.vOut;
+              },
             };
           }
-        }
-      }
-    } else if (comp.type === 'bridge_rectifier' || comp.type === 'bridge_rectifier_rs804' || comp.type === 'rs804') {
-      // Load resistance on probe node
-      let rLoad = 220;
-      for (const lep of nodeEndpoints) {
-        const rComp = cc.components?.find(x => x.id === lep.instId);
-        if (rComp?.type === 'resistor') {
-          const val = Number(rComp.props?.value) || 220;
-          const mult = rComp.props?.unit === 'kΩ' ? 1e3 : rComp.props?.unit === 'MΩ' ? 1e6 : 1;
-          rLoad = val * mult;
-          break;
-        }
-      }
-      const rd = 20; // 2 conducting diodes in series (10Ω each)
-      const scale = rLoad / (rLoad + rd);
-      const vDrop = 1.30; // 2 * 0.65V forward drop
 
-      if (ep.pinId === 'pos') {
-        // Cathodes meet at POS: full-wave rectified DC output
-        const ac1Endpoints = getNodeEndpoints(comp.id, 'ac1');
-        const ac2Endpoints = getNodeEndpoints(comp.id, 'ac2');
-        let src = null, srcPin = null;
-
-        for (const aep of ac1Endpoints) {
-          const s = cc.components?.find(x => x.id === aep.instId);
-          if (s?.type === 'func_gen' && (aep.pinId === 'ch1_out' || aep.pinId === 'ch2_out')) {
-            src = s;
-            srcPin = aep.pinId;
-            break;
+          if (rLoad == null) {
+            return { inst: fg, pinId: oep.pinId };
           }
+          const ch = oep.pinId === 'ch2_out' ? 'ch2' : 'ch1';
+          const fgRs = fg.runtimeState || {};
+          const fgProps = fg.props || {};
+          const wave = fgRs[ch + '_wave'] ?? fgProps[ch + '_wave'] ?? 'sine';
+          const freq = Math.max(0, Number(fgRs[ch + '_freq'] ?? fgProps[ch + '_freq'] ?? 440));
+          const xL = wave === 'dc' ? 0 : (2 * Math.PI * freq * L);
+          const gain = rLoad / Math.hypot(rLoad + rDc, xL);
+          const lagTime = (wave === 'sine' && freq > 0) ? (Math.atan2(xL, rLoad + rDc) / (2 * Math.PI * freq)) : 0;
+          return {
+            inst: fg,
+            pinId: oep.pinId,
+            transform: (vin, sampleT, evalRawAtTime) => {
+              const vSrc = (lagTime > 0 && typeof evalRawAtTime === 'function')
+                ? evalRawAtTime(sampleT - lagTime)
+                : vin;
+              return vSrc * gain;
+            },
+          };
         }
-        if (!src) {
-          for (const aep of ac2Endpoints) {
-            const s = cc.components?.find(x => x.id === aep.instId);
-            if (s?.type === 'func_gen' && (aep.pinId === 'ch1_out' || aep.pinId === 'ch2_out')) {
-              src = s;
-              srcPin = aep.pinId;
-              break;
+      }
+    }
+
+    // 4. Op-Amp (LM741, LM358, LM324) in inverting, non-inverting, unity-gain, or open-loop mode
+    const opampPinMap = (comp, pin) => {
+      if (comp.type === 'lm741' && pin === 'OUT') {
+        return { inpPin: 'INP', innPin: 'INN', outPin: 'OUT', vccpPin: 'VCCP', vccnPin: 'VCCN' };
+      }
+      if (comp.type === 'lm358' && (pin === '1OUT' || pin === '2OUT')) {
+        const ch = pin[0];
+        return { inpPin: `${ch}IN+`, innPin: `${ch}IN-`, outPin: pin, vccpPin: 'VCC', vccnPin: 'GND' };
+      }
+      if (comp.type === 'lm324' && /^[1-4]OUT$/.test(pin)) {
+        const ch = pin[0];
+        return { inpPin: `${ch}IN+`, innPin: `${ch}IN-`, outPin: pin, vccpPin: 'VCC', vccnPin: 'GND' };
+      }
+      return null;
+    };
+
+    const resolveOpAmpRails = (opamp, vccpPin, vccnPin) => {
+      const rs = opamp.runtimeState || {};
+      if (Number.isFinite(rs._vMin) && Number.isFinite(rs._vMax)) {
+        return { vMin: rs._vMin, vMax: rs._vMax };
+      }
+      if (cc.engine && cc.engine._solved) {
+        const vccpNet = cc.engine.getNetForPin(opamp.id, vccpPin);
+        const vccnNet = cc.engine.getNetForPin(opamp.id, vccnPin);
+        const vMax = vccpNet && (vccpNet.sources.length > 0 || vccpNet.voltage > 0.5) ? vccpNet.voltage : 5.0;
+        const vMin = vccnNet && vccnNet.sources.length > 0 ? vccnNet.voltage : 0;
+        return { vMin, vMax };
+      }
+      let vMax = 5.0;
+      let vMin = 0;
+      for (const pep of getNodeEndpoints(opamp.id, vccpPin)) {
+        const sc = cc.components?.find(x => x.id === pep.instId);
+        if (sc?.type === 'bench_power_supply' && pep.pinId === 'POS') {
+          vMax = Number(sc.runtimeState?.voltageSet ?? sc.props?.voltageSet ?? 12);
+        } else if (sc?.type === 'battery' && pep.pinId === 'pos') {
+          vMax = Number(sc.runtimeState?.voltage ?? sc.props?.voltage ?? 3.7);
+        }
+      }
+      for (const nep of getNodeEndpoints(opamp.id, vccnPin)) {
+        const sc = cc.components?.find(x => x.id === nep.instId);
+        if (sc?.type === 'bench_power_supply' && nep.pinId === 'NEG') {
+          vMin = -Number(sc.runtimeState?.voltageSet ?? sc.props?.voltageSet ?? 12);
+        }
+      }
+      return { vMin, vMax };
+    };
+
+    for (const ep of endpoints) {
+      const opamp = cc.components?.find(x => x.id === ep.instId);
+      if (!opamp) continue;
+      const pins = opampPinMap(opamp, ep.pinId);
+      if (!pins) continue;
+      const opKey = `${opamp.id}:${pins.outPin}`;
+      if (visitedOpamps.has(opKey)) continue;
+      const nextVisited = new Set(visitedOpamps);
+      nextVisited.add(opKey);
+
+      const { vMin, vMax } = resolveOpAmpRails(opamp, pins.vccpPin, pins.vccnPin);
+      if (vMax <= vMin) continue;
+      const clampRail = (v) => Math.max(vMin, Math.min(vMax, v));
+
+      const outEndpoints = getNodeEndpoints(opamp.id, pins.outPin);
+      const inpEndpoints = getNodeEndpoints(opamp.id, pins.inpPin);
+      const innEndpoints = getNodeEndpoints(opamp.id, pins.innPin);
+      const directFeedback = innEndpoints.some(e => e.instId === opamp.id && e.pinId === pins.outPin);
+
+      let gF = 0;
+      let gGnd = 0;
+      let invAc = null;
+      let gInv = 0;
+      const seenR = new Set();
+
+      if (!directFeedback) {
+        for (const iep of innEndpoints) {
+          const rComp = cc.components?.find(x => x.id === iep.instId);
+          if (!rComp || rComp.type !== 'resistor' || seenR.has(rComp.id)) continue;
+          if (iep.pinId !== 'p1' && iep.pinId !== 'p2') continue;
+          seenR.add(rComp.id);
+          const otherPin = iep.pinId === 'p1' ? 'p2' : 'p1';
+          const otherEps = getNodeEndpoints(rComp.id, otherPin);
+          const rOhms = getResistorOhms(rComp);
+          const isFeedback = otherEps.some(e => e.instId === opamp.id && e.pinId === pins.outPin)
+            || otherEps.some(e => outEndpoints.some(oe => oe.instId === e.instId && oe.pinId === e.pinId));
+          if (isFeedback) {
+            gF += 1 / rOhms;
+          } else {
+            const ac = resolveAcSourceOnNode(otherEps, false, nextVisited);
+            if (ac && !invAc) {
+              invAc = ac;
+              gInv += 1 / rOhms;
+            } else if (isReturnNode(otherEps)) {
+              gGnd += 1 / rOhms;
             }
           }
         }
+      }
 
-        if (src) {
-          return {
-            inst: src,
-            pinId: srcPin,
-            transform: (vin) => Math.abs(vin) > vDrop ? (Math.abs(vin) - vDrop) * scale : 0,
-          };
+      const inpAc = resolveAcSourceOnNode(inpEndpoints, false, nextVisited);
+
+      // Unity-gain voltage follower (OUT -> INN direct or pure series feedback Rf)
+      if ((directFeedback || (gF > 0 && !invAc && gGnd === 0)) && inpAc) {
+        return {
+          inst: inpAc.inst,
+          pinId: inpAc.pinId,
+          transform: (vin, sampleT, evalRawAtTime) => {
+            const vIn = inpAc.transform ? inpAc.transform(vin, sampleT, evalRawAtTime) : vin;
+            return clampRail(vIn);
+          },
+        };
+      }
+
+      // Non-inverting amplifier: Vout = Vin * (1 + Rf / R1) = Vin * (1 + gGnd / gF)
+      if (gF > 0 && !invAc && inpAc) {
+        const gain = 1 + gGnd / gF;
+        return {
+          inst: inpAc.inst,
+          pinId: inpAc.pinId,
+          transform: (vin, sampleT, evalRawAtTime) => {
+            const vIn = inpAc.transform ? inpAc.transform(vin, sampleT, evalRawAtTime) : vin;
+            return clampRail(vIn * gain);
+          },
+        };
+      }
+
+      // Inverting amplifier: Vout = Vref - (Rf / Rin) * (Vin - Vref)
+      if (gF > 0 && invAc && gInv > 0) {
+        const vRef = (cc.engine && cc.engine._solved)
+          ? (cc.engine.getVoltageAtPin(opamp.id, pins.inpPin) || 0)
+          : 0;
+        const gain = gInv / gF; // Rf / Rin
+        return {
+          inst: invAc.inst,
+          pinId: invAc.pinId,
+          transform: (vin, sampleT, evalRawAtTime) => {
+            const vIn = invAc.transform ? invAc.transform(vin, sampleT, evalRawAtTime) : vin;
+            return clampRail(vRef - gain * (vIn - vRef));
+          },
+        };
+      }
+
+      // Open-loop comparator driven by FG on IN+
+      if (gF === 0 && !directFeedback && inpAc) {
+        const vRef = (cc.engine && cc.engine._solved)
+          ? (cc.engine.getVoltageAtPin(opamp.id, pins.innPin) || 0)
+          : 0;
+        return {
+          inst: inpAc.inst,
+          pinId: inpAc.pinId,
+          transform: (vin, sampleT, evalRawAtTime) => {
+            const vIn = inpAc.transform ? inpAc.transform(vin, sampleT, evalRawAtTime) : vin;
+            return clampRail((vIn - vRef) * 100000);
+          },
+        };
+      }
+    }
+
+    return null;
+  };
+
+  const resolveRectifierAtEndpoints = (endpoints) => {
+    for (const ep of endpoints) {
+      const comp = cc.components?.find(x => x.id === ep.instId);
+      if (!comp) continue;
+
+      if (comp.type === 'diode_1n4007') {
+        if (ep.pinId === 'cathode') {
+          const acConn = resolveAcSourceOnNode(getNodeEndpoints(comp.id, 'anode'), false);
+          if (acConn) {
+            return { rectComp: comp, kind: 'half_wave', polarity: 1, rd: 10, vDrop: 0.65, acConn };
+          }
+        } else if (ep.pinId === 'anode') {
+          const acConn = resolveAcSourceOnNode(getNodeEndpoints(comp.id, 'cathode'), false);
+          if (acConn) {
+            return { rectComp: comp, kind: 'half_wave', polarity: -1, rd: 10, vDrop: 0.65, acConn };
+          }
         }
-      } else if (ep.pinId === 'neg') {
-        // Negative DC output: inverted full-wave if measured relative to pos
-        const allAc = getNodeEndpoints(comp.id, 'ac1').concat(getNodeEndpoints(comp.id, 'ac2'));
-        for (const aep of allAc) {
-          const src = cc.components?.find(x => x.id === aep.instId);
-          if (src?.type === 'func_gen' && (aep.pinId === 'ch1_out' || aep.pinId === 'ch2_out')) {
+      } else if (comp.type === 'bridge_rectifier' || comp.type === 'bridge_rectifier_rs804' || comp.type === 'rs804') {
+        if (ep.pinId === 'pos' || ep.pinId === 'neg') {
+          const acConn = resolveAcSourceOnNode(getNodeEndpoints(comp.id, 'ac1'), false)
+            || resolveAcSourceOnNode(getNodeEndpoints(comp.id, 'ac2'), false);
+          if (acConn) {
             return {
-              inst: src,
-              pinId: aep.pinId,
-              transform: (vin) => Math.abs(vin) > vDrop ? -(Math.abs(vin) - vDrop) * scale : 0,
+              rectComp: comp,
+              kind: 'full_wave',
+              polarity: ep.pinId === 'pos' ? 1 : -1,
+              rd: 20,
+              vDrop: 1.30,
+              acConn,
             };
           }
         }
       }
     }
+    return null;
+  };
+
+  const buildFilteredRectifierConn = (rectInfo, cPre, indComp, cOut, rLoad) => {
+    const { rectComp, kind, polarity, rd, vDrop, acConn } = rectInfo;
+    const L = indComp ? getInductanceH(indComp) : 0;
+    const rDc = indComp ? Math.max(0.01, Number(indComp.props?.dcr ?? 1.0) || 1.0) : 0;
+    const hasFilter = cPre > 0 || L > 0 || cOut > 0;
+    const effRLoad = rLoad ?? (hasFilter ? 1e6 : 220);
+
+    // Unfiltered rectifier: clear any stale filter state and use fast analytical formula
+    if (!hasFilter) {
+      if (dsoInst._filterStates) delete dsoInst._filterStates[pinId];
+      const scale = effRLoad / (effRLoad + rd);
+      return {
+        inst: acConn.inst,
+        pinId: acConn.pinId,
+        transform: (vin, sampleT, evalRawAtTime) => {
+          const vIn = acConn.transform ? acConn.transform(vin, sampleT, evalRawAtTime) : vin;
+          if (kind === 'full_wave') {
+            return Math.abs(vIn) > vDrop ? polarity * (Math.abs(vIn) - vDrop) * scale : 0;
+          }
+          const vMag = polarity > 0 ? (vIn - vDrop) : ((-vIn) - vDrop);
+          return vMag > 0 ? polarity * vMag * scale : 0;
+        },
+      };
+    }
+
+    // Filtered rectifier (Capacitor shunt, Inductor series choke, LC, or CLC Pi filter)
+    const topoKey = `rect:${rectComp.id}:${kind}:${polarity}:${cPre > 0 ? 1 : 0}:${indComp ? indComp.id : 'noL'}:${cOut > 0 ? 1 : 0}`;
+    const st = getChannelFilterState(topoKey);
+
+    return {
+      inst: acConn.inst,
+      pinId: acConn.pinId,
+      transform: (vin, sampleT, evalRawAtTime) => {
+        const vIn = acConn.transform ? acConn.transform(vin, sampleT, evalRawAtTime) : vin;
+        const vSrcMag = kind === 'full_wave'
+          ? (Math.abs(vIn) - vDrop)
+          : ((polarity > 0 ? vIn : -vIn) - vDrop);
+
+        if (!Number.isFinite(sampleT)) {
+          return polarity * st.vOut;
+        }
+        if (st.lastT === undefined || sampleT < st.lastT - 1e-9) {
+          st.lastT = sampleT;
+          st.vPre = 0;
+          st.vOut = 0;
+          st.iL = 0;
+          return 0;
+        }
+        const dtStep = sampleT - st.lastT;
+        if (dtStep <= 0) return polarity * st.vOut;
+        st.lastT = sampleT;
+
+        const subSteps = dtStep > 2e-4 ? Math.min(64, Math.ceil(dtStep / 2e-4)) : 1;
+        const h = dtStep / subSteps;
+
+        for (let s = 0; s < subSteps; s++) {
+          if (L <= 0) {
+            // Shunt capacitor filter directly across rectifier output
+            const cap = cOut > 0 ? cOut : cPre;
+            if (vSrcMag > st.vOut) {
+              const denom = 1 + (h / cap) * (1 / rd + 1 / effRLoad);
+              st.vOut = (st.vOut + (h / (cap * rd)) * vSrcMag) / denom;
+            } else {
+              st.vOut = st.vOut * Math.exp(-h / (effRLoad * cap));
+            }
+          } else {
+            // Stage 1 (optional pre-filter capacitor before inductor, i.e. CLC Pi filter)
+            let vDrive;
+            let rSeries;
+            if (cPre > 0) {
+              if (vSrcMag > st.vPre) {
+                const denomPre = 1 + h / (cPre * rd);
+                st.vPre = Math.max(0, (st.vPre + h * (vSrcMag / (cPre * rd) - st.iL / cPre)) / denomPre);
+              } else {
+                st.vPre = Math.max(0, st.vPre - (h / cPre) * st.iL);
+              }
+              vDrive = st.vPre;
+              rSeries = rDc;
+            } else {
+              vDrive = Math.max(0, vSrcMag);
+              rSeries = rd + rDc;
+            }
+
+            // Stage 2: Series inductor + optional output shunt capacitor + load resistor
+            if (cOut > 0) {
+              const a = 1 + (h / L) * rSeries;
+              const b = h / L;
+              const c = h / cOut;
+              const d = 1 + h / (effRLoad * cOut);
+              const iNext = (d * (st.iL + b * vDrive) - b * st.vOut) / (a * d + b * c);
+              if (cPre <= 0 && iNext < 0) {
+                st.iL = 0;
+                st.vOut = st.vOut * Math.exp(-h / (effRLoad * cOut));
+              } else {
+                st.iL = iNext;
+                st.vOut = Math.max(0, (st.vOut + c * iNext) / d);
+              }
+            } else {
+              const denomL = 1 + (h / L) * (rSeries + effRLoad);
+              st.iL = Math.max(0, (st.iL + (h / L) * vDrive) / denomL);
+              st.vOut = st.iL * effRLoad;
+            }
+          }
+        }
+        return polarity * st.vOut;
+      },
+    };
+  };
+
+  // Check if a rectifier (bridge or diode) sits directly on this probed node
+  const directRect = resolveRectifierAtEndpoints(nodeEndpoints);
+  if (directRect) {
+    const cOut = findShuntCapacitance(nodeEndpoints, directRect.rectComp);
+    const rLoad = findLoadResistor(nodeEndpoints, directRect.rectComp);
+    return buildFilteredRectifierConn(directRect, 0, null, cOut, rLoad);
   }
+
+  // Check if an inductor sits on this probed node and is fed by a rectifier on its other terminal
+  for (const ep of nodeEndpoints) {
+    const ind = cc.components?.find(x => x.id === ep.instId);
+    if (!ind || ind.type !== 'inductor' || (ep.pinId !== 'p1' && ep.pinId !== 'p2')) continue;
+    const otherPin = ep.pinId === 'p1' ? 'p2' : 'p1';
+    const upstreamEndpoints = getNodeEndpoints(ind.id, otherPin);
+    const upRect = resolveRectifierAtEndpoints(upstreamEndpoints);
+    if (upRect) {
+      const cPre = findShuntCapacitance(upstreamEndpoints, upRect.rectComp);
+      const cOut = findShuntCapacitance(nodeEndpoints, upRect.rectComp);
+      const rLoad = findLoadResistor(nodeEndpoints, upRect.rectComp);
+      return buildFilteredRectifierConn(upRect, cPre, ind, cOut, rLoad);
+    }
+  }
+
+  // Check direct AC source (Function Generator, Transformer, or FG+Inductor)
+  const directAc = resolveAcSourceOnNode(nodeEndpoints, true);
+  if (directAc) return directAc;
 
   return null;
 }

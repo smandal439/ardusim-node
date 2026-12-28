@@ -139,19 +139,23 @@ describe('Web Audio Synthesis & Buzzer Real-Time Output', () => {
     };
 
     const simSrc = readSrc('js/simulator.js');
+    const elecSrc = readSrc('js/electrical.js');
     const baseSrc = readSrc('js/components/base.js');
     const outSrc = readSrc('js/components/output.js');
 
     const envFn = new Function('window', 'document', 'localStorage', `
+      ${elecSrc}
       ${baseSrc}
       ${outSrc}
       ${simSrc}
-      return { ArduinoSimulator, COMPONENT_DEFS };
+      return { ArduinoSimulator, ElectricalEngine, COMPONENT_DEFS, getComponentClass };
     `);
 
     const result = envFn(global.window, global.document, global.localStorage);
     ArduinoSimulator = result.ArduinoSimulator;
     COMPONENT_DEFS = result.COMPONENT_DEFS;
+    global.window._testElectricalEngine = result.ElectricalEngine;
+    global.window._testGetComponentClass = result.getComponentClass;
   });
 
   afterEach(() => {
@@ -313,5 +317,137 @@ describe('Web Audio Synthesis & Buzzer Real-Time Output', () => {
     // Verify acoustic ripple arcs and frequency badge were drawn
     expect(arcCalls.length).toBeGreaterThan(4);
     expect(textCalls.some(t => t.text === '1.8k' || t.text === '1760')).toBe(true);
+  });
+
+  it('produces Web Audio sound when DC is applied to buzzer in auto/active mode and stays silent in passive mode', () => {
+    const sim = new ArduinoSimulator();
+    global.window.ArduinoSim = sim;
+
+    const ElectricalEngine = global.window._testElectricalEngine;
+    const getComponentClass = global.window._testGetComponentClass;
+    const BuzzerClass = getComponentClass('buzzer');
+    expect(BuzzerClass).toBeDefined();
+
+    const pwr = { id: 'pwr_1', type: 'power_5v', props: {}, runtimeState: {} };
+    const buz = { id: 'buz_1', type: 'buzzer', props: { frequency: 3650, mode: 'auto' }, runtimeState: {} };
+    const components = [pwr, buz];
+    const wires = [
+      { id: 'w1', from: { instId: 'pwr_1', pinId: 'vcc' }, to: { instId: 'buz_1', pinId: 'vcc' } },
+      { id: 'w2', from: { instId: 'pwr_1', pinId: 'gnd' }, to: { instId: 'buz_1', pinId: 'gnd' } },
+    ];
+
+    const engine = new ElectricalEngine();
+    const fakeCanvas = { components, wires, engine, _pinToNumber: () => null };
+    global.window.CircuitCanvas = fakeCanvas;
+
+    engine.buildGraph(components, wires);
+    engine.solve(fakeCanvas);
+
+    const comp = new BuzzerClass(buz);
+    comp.canvas = fakeCanvas;
+    comp.update(fakeCanvas);
+
+    expect(buz.runtimeState.active).toBe(true);
+    expect(buz.runtimeState.frequency).toBe(3650);
+    expect(sim._toneOscillators['comp_buz_1']).toBeDefined();
+    expect(sim._toneOscillators['comp_buz_1'].freq).toBe(3650);
+
+    // Switching to passive mode stops DC audio output
+    buz.props.mode = 'passive';
+    comp.update(fakeCanvas);
+    expect(buz.runtimeState.frequency).toBe(0);
+    expect(sim._toneOscillators['comp_buz_1']).toBeUndefined();
+
+    // Switching to active mode resumes DC audio output
+    buz.props.mode = 'active';
+    comp.update(fakeCanvas);
+    expect(buz.runtimeState.frequency).toBe(3650);
+    expect(sim._toneOscillators['comp_buz_1']).toBeDefined();
+  });
+
+  it('sounds buzzer on MCU GPIO DC HIGH while running and silences on sim.stop()', () => {
+    const sim = new ArduinoSimulator();
+    sim.isRunning = true;
+    sim.pinModes['pin_12'] = 'OUTPUT';
+    sim.pinStates['pin_12'] = 1;
+    global.window.ArduinoSim = sim;
+
+    const ElectricalEngine = global.window._testElectricalEngine;
+    const BuzzerClass = global.window._testGetComponentClass('buzzer');
+
+    const esp = { id: 'esp_1', type: 'esp32_devkit_v1', props: {}, runtimeState: {} };
+    const buz = { id: 'buz_1', type: 'buzzer', props: { frequency: 3650, mode: 'auto' }, runtimeState: {} };
+    const components = [esp, buz];
+    const wires = [
+      { id: 'w1', from: { instId: 'esp_1', pinId: 'D12' }, to: { instId: 'buz_1', pinId: 'vcc' } },
+      { id: 'w2', from: { instId: 'esp_1', pinId: 'GND1' }, to: { instId: 'buz_1', pinId: 'gnd' } },
+    ];
+
+    const engine = new ElectricalEngine();
+    const fakeCanvas = {
+      components,
+      wires,
+      engine,
+      _pinToNumber: (id) => (id === 'D12' ? 12 : null),
+    };
+    global.window.CircuitCanvas = fakeCanvas;
+
+    engine.buildGraph(components, wires);
+    engine.solve(fakeCanvas);
+
+    const comp = new BuzzerClass(buz);
+    comp.canvas = fakeCanvas;
+    comp.update(fakeCanvas);
+
+    expect(buz.runtimeState.active).toBe(true);
+    expect(buz.runtimeState.frequency).toBe(3650);
+    expect(sim._toneOscillators['comp_buz_1']).toBeDefined();
+
+    // Stopping simulation stops audio and prevents re-triggering from latched pinStates
+    sim.stop();
+    expect(sim._toneOscillators['comp_buz_1']).toBeUndefined();
+    engine.solve(fakeCanvas);
+    comp.update(fakeCanvas);
+    expect(sim._toneOscillators['comp_buz_1']).toBeUndefined();
+  });
+
+  it('tracks MCU tone() frequency without starting a duplicate component oscillator', () => {
+    const sim = new ArduinoSimulator();
+    sim.isRunning = true;
+    sim.pinModes['pin_8'] = 'OUTPUT';
+    global.window.ArduinoSim = sim;
+
+    const ElectricalEngine = global.window._testElectricalEngine;
+    const BuzzerClass = global.window._testGetComponentClass('buzzer');
+
+    const uno = { id: 'uno_1', type: 'arduino_uno', props: {}, runtimeState: {} };
+    const buz = { id: 'buz_1', type: 'buzzer', props: { frequency: 2300, mode: 'passive' }, runtimeState: {} };
+    const components = [uno, buz];
+    const wires = [
+      { id: 'w1', from: { instId: 'uno_1', pinId: 'D8' }, to: { instId: 'buz_1', pinId: 'vcc' } },
+      { id: 'w2', from: { instId: 'uno_1', pinId: 'GND' }, to: { instId: 'buz_1', pinId: 'gnd' } },
+    ];
+
+    const engine = new ElectricalEngine();
+    const fakeCanvas = {
+      components,
+      wires,
+      engine,
+      _pinToNumber: (id) => (id === 'D8' ? 8 : null),
+    };
+    global.window.CircuitCanvas = fakeCanvas;
+
+    sim._startTone('pin_8', 440);
+    engine.buildGraph(components, wires);
+    engine.solve(fakeCanvas);
+
+    const comp = new BuzzerClass(buz);
+    comp.canvas = fakeCanvas;
+    comp.update(fakeCanvas);
+
+    expect(buz.runtimeState.active).toBe(true);
+    expect(buz.runtimeState.frequency).toBe(440);
+    expect(sim._toneOscillators['pin_8']).toBeDefined();
+    expect(sim._toneOscillators['comp_buz_1']).toBeUndefined();
   });
 });

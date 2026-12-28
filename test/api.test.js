@@ -214,4 +214,34 @@ describe('REST API', () => {
       expect(res.status).toBe(404);
     }
   });
+
+  it('POST /api/http-proxy validates schemes, methods, and blocks private/loopback targets', async () => {
+    const badScheme = await fetchJson('/api/http-proxy', {
+      method: 'POST',
+      body: { url: 'file:///etc/passwd', method: 'GET' },
+    });
+    expect(badScheme.status).toBe(400);
+
+    const badMethod = await fetchJson('/api/http-proxy', {
+      method: 'POST',
+      body: { url: 'https://example.com', method: 'TRACE' },
+    });
+    expect(badMethod.status).toBe(400);
+
+    const blockedTargets = [
+      'http://127.0.0.1:3000/api/health',
+      'http://localhost:3000/api/health',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://192.168.1.1/',
+      'http://10.0.0.1/',
+      'http://[::1]:3000/',
+    ];
+    for (const url of blockedTargets) {
+      const res = await fetchJson('/api/http-proxy', {
+        method: 'POST',
+        body: { url, method: 'GET' },
+      });
+      expect(res.status).toBe(403);
+    }
+  });
 });

@@ -1,0 +1,53 @@
+{
+  "id": "plc_motor_latch_seal_in",
+  "name": "PLC - Motor Start/Stop Seal-In Latch",
+  "icon": "⚙️",
+  "desc": "Classic industrial 3-wire motor control: press START (I0.0) to latch Q0.0 via a parallel seal-in branch; press STOP (I0.1) or trigger Overload (I0.2) to stop.",
+  "tags": ["plc", "ladder", "industrial automation", "latch", "seal-in", "branch", "dc motor"],
+  "code": "",
+  "circuit": {
+    "components": [
+      { "id": "plc_board", "type": "industrial_plc", "x": 0, "y": 0, "rotation": 0, "props": { "label": "ARDU-PLC 328" } },
+      { "id": "pb_start", "type": "push_button", "x": -120, "y": 40, "rotation": 0, "props": { "pressed": false, "label": "START", "mode": "momentary" } },
+      { "id": "pb_stop", "type": "push_button", "x": -120, "y": 115, "rotation": 0, "props": { "pressed": false, "label": "STOP", "mode": "momentary" } },
+      { "id": "sw_overload", "type": "slide_switch", "x": -120, "y": 190, "rotation": 0, "props": { "position": 0, "label": "OVERLOAD" } },
+      { "id": "motor_conveyor", "type": "dc_motor", "x": 400, "y": 50, "rotation": 0, "props": { "label": "MAIN MOTOR" } }
+    ],
+    "wires": [
+      { "id": "w_i0", "from": { "instId": "pb_start", "pinId": "p1" }, "to": { "instId": "plc_board", "pinId": "I0_0" }, "color": null, "waypoints": [] },
+      { "id": "w_i0_com", "from": { "instId": "pb_start", "pinId": "p3" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] },
+      { "id": "w_i1", "from": { "instId": "pb_stop", "pinId": "p1" }, "to": { "instId": "plc_board", "pinId": "I0_1" }, "color": null, "waypoints": [] },
+      { "id": "w_i1_com", "from": { "instId": "pb_stop", "pinId": "p3" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] },
+      { "id": "w_i2", "from": { "instId": "sw_overload", "pinId": "com" }, "to": { "instId": "plc_board", "pinId": "I0_2" }, "color": null, "waypoints": [] },
+      { "id": "w_i2_com", "from": { "instId": "sw_overload", "pinId": "b" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] },
+      { "id": "w_q0", "from": { "instId": "motor_conveyor", "pinId": "in" }, "to": { "instId": "plc_board", "pinId": "Q0_0" }, "color": null, "waypoints": [] },
+      { "id": "w_m_com", "from": { "instId": "motor_conveyor", "pinId": "gnd" }, "to": { "instId": "plc_board", "pinId": "COM" }, "color": null, "waypoints": [] }
+    ],
+    "plcProgram": {
+      "mode": "ladder",
+      "tags": {
+        "I0_0": "START_PB",
+        "I0_1": "STOP_PB",
+        "I0_2": "OL_TRIP",
+        "Q0_0": "MOTOR"
+      },
+      "rungs": [
+        {
+          "comment": "3-wire seal-in motor starter with stop and overload interlocks",
+          "elements": [
+            {
+              "type": "BRANCH",
+              "paths": [
+                [{ "type": "NO", "input": "I0_0" }],
+                [{ "type": "NO", "input": "Q0_0" }]
+              ]
+            },
+            { "type": "NC", "input": "I0_1" },
+            { "type": "NC", "input": "I0_2" }
+          ],
+          "output": "Q0_0"
+        }
+      ]
+    }
+  }
+}

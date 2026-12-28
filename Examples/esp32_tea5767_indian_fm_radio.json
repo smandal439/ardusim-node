@@ -1,0 +1,282 @@
+{
+  "id": "esp32_tea5767_indian_fm_radio",
+  "name": "ESP32 Indian FM Radio Player (TEA5767)",
+  "icon": "📻",
+  "desc": "Indian FM Radio Receiver using ESP32 DevKit V1, TEA5767 I2C FM Stereo Tuner (87.5–108.0 MHz), SSD1306 128x64 OLED display, 4Ω speaker, and 4 push-button controls (Next, Prev, Auto-Seek, Mute) plus Serial tuning.",
+  "tags": [
+    "ESP32",
+    "FM",
+    "RADIO",
+    "TEA5767",
+    "OLED",
+    "I2C",
+    "AUDIO",
+    "SPEAKER",
+    "indian radio",
+    "indian fm"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "esp",
+        "type": "esp32_devkit_v1",
+        "x": 240,
+        "y": 110,
+        "rotation": 0,
+        "props": {
+          "label": "ESP32"
+        }
+      },
+      {
+        "id": "fm1",
+        "type": "tea5767",
+        "x": 502,
+        "y": 195,
+        "rotation": 0,
+        "props": {
+          "label": "TEA5767 FM",
+          "frequency": 98.3,
+          "mute": 0,
+          "standby": 0,
+          "band": "india_eu"
+        }
+      },
+      {
+        "id": "spk1",
+        "type": "speaker_4ohm",
+        "x": 500,
+        "y": 35,
+        "rotation": 0,
+        "props": {
+          "label": "SPEAKER",
+          "impedance": 4,
+          "power_rating": 3
+        }
+      },
+      {
+        "id": "oled1",
+        "type": "oled_ssd1306",
+        "x": 660,
+        "y": 195,
+        "rotation": 0,
+        "props": {
+          "address": "0x3C",
+          "label": "OLED"
+        }
+      },
+      {
+        "id": "btn_next",
+        "type": "push_button",
+        "x": 60,
+        "y": 120,
+        "rotation": 0,
+        "props": {
+          "pressed": false,
+          "label": "NEXT",
+          "mode": "momentary"
+        }
+      },
+      {
+        "id": "btn_prev",
+        "type": "push_button",
+        "x": 60,
+        "y": 190,
+        "rotation": 0,
+        "props": {
+          "pressed": false,
+          "label": "PREV",
+          "mode": "momentary"
+        }
+      },
+      {
+        "id": "btn_seek",
+        "type": "push_button",
+        "x": 60,
+        "y": 260,
+        "rotation": 0,
+        "props": {
+          "pressed": false,
+          "label": "SEEK",
+          "mode": "momentary"
+        }
+      },
+      {
+        "id": "btn_mute",
+        "type": "push_button",
+        "x": 60,
+        "y": 330,
+        "rotation": 0,
+        "props": {
+          "pressed": false,
+          "label": "MUTE",
+          "mode": "momentary"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w_fm_vcc",
+        "from": { "instId": "esp", "pinId": "3V3" },
+        "to": { "instId": "fm1", "pinId": "VCC" },
+        "color": "#ef4444",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_fm_gnd",
+        "from": { "instId": "esp", "pinId": "GND2" },
+        "to": { "instId": "fm1", "pinId": "GND" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_fm_sda",
+        "from": { "instId": "esp", "pinId": "D21" },
+        "to": { "instId": "fm1", "pinId": "SDA" },
+        "color": "#22c55e",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_fm_scl",
+        "from": { "instId": "esp", "pinId": "D22" },
+        "to": { "instId": "fm1", "pinId": "SCL" },
+        "color": "#3b82f6",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_oled_vcc",
+        "from": { "instId": "esp", "pinId": "3V3" },
+        "to": { "instId": "oled1", "pinId": "vcc" },
+        "color": "#ef4444",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_oled_gnd",
+        "from": { "instId": "esp", "pinId": "GND2" },
+        "to": { "instId": "oled1", "pinId": "gnd" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_oled_sda",
+        "from": { "instId": "esp", "pinId": "D21" },
+        "to": { "instId": "oled1", "pinId": "sda" },
+        "color": "#22c55e",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_oled_scl",
+        "from": { "instId": "esp", "pinId": "D22" },
+        "to": { "instId": "oled1", "pinId": "scl" },
+        "color": "#3b82f6",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_spk_pos",
+        "from": { "instId": "fm1", "pinId": "L_OUT" },
+        "to": { "instId": "spk1", "pinId": "pos" },
+        "color": "#f59e0b",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_spk_neg",
+        "from": { "instId": "fm1", "pinId": "GND" },
+        "to": { "instId": "spk1", "pinId": "neg" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_btn_next",
+        "from": { "instId": "esp", "pinId": "D14" },
+        "to": { "instId": "btn_next", "pinId": "p1" },
+        "color": "#06b6d4",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_btn_next_gnd",
+        "from": { "instId": "btn_next", "pinId": "p3" },
+        "to": { "instId": "esp", "pinId": "GND1" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_btn_prev",
+        "from": { "instId": "esp", "pinId": "D27" },
+        "to": { "instId": "btn_prev", "pinId": "p1" },
+        "color": "#a855f7",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_btn_prev_gnd",
+        "from": { "instId": "btn_prev", "pinId": "p3" },
+        "to": { "instId": "esp", "pinId": "GND1" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_btn_seek",
+        "from": { "instId": "esp", "pinId": "D26" },
+        "to": { "instId": "btn_seek", "pinId": "p1" },
+        "color": "#eab308",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_btn_seek_gnd",
+        "from": { "instId": "btn_seek", "pinId": "p3" },
+        "to": { "instId": "esp", "pinId": "GND1" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_btn_mute",
+        "from": { "instId": "esp", "pinId": "D25" },
+        "to": { "instId": "btn_mute", "pinId": "p1" },
+        "color": "#ec4899",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w_btn_mute_gnd",
+        "from": { "instId": "btn_mute", "pinId": "p3" },
+        "to": { "instId": "esp", "pinId": "GND1" },
+        "color": "#334155",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ]
+  },
+  "code": "/*\n * ESP32 Indian FM Radio Player — TEA5767 FM Stereo Module + SSD1306 OLED\n *\n * Tunes across popular Indian FM radio stations (87.5 - 108.0 MHz) over I2C.\n *\n * Wiring (ESP32 DevKit V1):\n *   TEA5767 & SSD1306 OLED (Shared I2C Bus):\n *     3V3  -> VCC\n *     GND  -> GND\n *     D21  -> SDA\n *     D22  -> SCL\n *   Audio Out:\n *     TEA5767 L_OUT -> Speaker (+)\n *     GND           -> Speaker (-)\n *   Push Buttons (INPUT_PULLUP to GND):\n *     D14 -> NEXT station\n *     D27 -> PREV station\n *     D26 -> SEEK next FM station\n *     D25 -> MUTE / UNMUTE\n *\n * Serial Commands (115200 baud):\n *   n = Next preset | p = Prev preset | s = Auto-Seek | m = Mute | 93.5 = Tune MHz\n */\n\n#include <Wire.h>\n#include <TEA5767.h>\n#include <Adafruit_SSD1306.h>\n\n#define BTN_NEXT 14\n#define BTN_PREV 27\n#define BTN_SEEK 26\n#define BTN_MUTE 25\n\nTEA5767 radio;\nAdafruit_SSD1306 display(128, 64, &Wire, -1);\n\nconst int NUM_STATIONS = 10;\nconst float STATION_FREQS[] = {\n  91.1, 91.9, 92.7, 93.5, 94.3, 98.3, 100.1, 101.3, 102.6, 104.0\n};\nconst char* STATION_NAMES[] = {\n  \"Radio City 91.1\",\n  \"Radio Nasha 91.9\",\n  \"BIG FM 92.7\",\n  \"Red FM 93.5\",\n  \"Radio One 94.3\",\n  \"Radio Mirchi 98.3\",\n  \"AIR FM Gold\",\n  \"Vividh Bharati\",\n  \"AIR FM Rainbow\",\n  \"Fever 104 FM\"\n};\n\nint stationIdx = 5; // Start at Radio Mirchi 98.3 MHz\nfloat currentFreq = 98.3;\nbool isMuted = false;\n\nbool lastNext = HIGH;\nbool lastPrev = HIGH;\nbool lastSeek = HIGH;\nbool lastMute = HIGH;\nunsigned long lastPressMs = 0;\nbool hasPressed = false;\n\nconst char* findIndianStationName(float freq) {\n  for (int i = 0; i < NUM_STATIONS; i++) {\n    if (abs(STATION_FREQS[i] - freq) < 0.15) {\n      return STATION_NAMES[i];\n    }\n  }\n  return radio.getStationName();\n}\n\nvoid updateDisplay() {\n  int sig = radio.getSignalLevel();\n  bool stereo = radio.isStereo();\n  const char* name = findIndianStationName(currentFreq);\n\n  display.clearDisplay();\n  display.setTextColor(SSD1306_WHITE);\n  display.setTextSize(1);\n  display.setCursor(0, 0);\n  display.print(\"INDIAN FM RADIO\");\n\n  display.setCursor(98, 0);\n  display.print(isMuted ? \"MUTE\" : (stereo ? \"ST\" : \"MO\"));\n\n  display.setTextSize(2);\n  display.setCursor(0, 16);\n  display.print(currentFreq, 1);\n  display.setTextSize(1);\n  display.setCursor(76, 22);\n  display.print(\"MHz\");\n\n  display.setCursor(0, 38);\n  display.print(name);\n\n  // Signal strength bar (0..15)\n  display.drawRect(0, 52, 92, 10, SSD1306_WHITE);\n  int barW = (sig * 88) / 15;\n  if (barW > 0) display.fillRect(2, 54, barW, 6, SSD1306_WHITE);\n  display.setCursor(96, 53);\n  display.print(\"S:\");\n  display.print(sig);\n\n  display.display();\n}\n\nvoid tuneStation(int idx) {\n  stationIdx = (idx + NUM_STATIONS) % NUM_STATIONS;\n  currentFreq = STATION_FREQS[stationIdx];\n  radio.setFrequency(currentFreq);\n  Serial.print(\"[FM] Tuned: \");\n  Serial.print(currentFreq, 1);\n  Serial.print(\" MHz - \");\n  Serial.print(STATION_NAMES[stationIdx]);\n  Serial.print(\" | Signal: \");\n  Serial.print(radio.getSignalLevel());\n  Serial.print(\"/15 | \");\n  Serial.println(radio.isStereo() ? \"STEREO\" : \"MONO\");\n  updateDisplay();\n}\n\nvoid handleButtons() {\n  unsigned long now = millis();\n  bool n = digitalRead(BTN_NEXT);\n  bool p = digitalRead(BTN_PREV);\n  bool s = digitalRead(BTN_SEEK);\n  bool m = digitalRead(BTN_MUTE);\n\n  if (!hasPressed || now - lastPressMs > 180) {\n    if (n == LOW && lastNext == HIGH) {\n      hasPressed = true;\n      lastPressMs = now;\n      tuneStation(stationIdx + 1);\n    } else if (p == LOW && lastPrev == HIGH) {\n      hasPressed = true;\n      lastPressMs = now;\n      tuneStation(stationIdx - 1);\n    } else if (s == LOW && lastSeek == HIGH) {\n      hasPressed = true;\n      lastPressMs = now;\n      currentFreq = radio.searchUp();\n      Serial.print(\"[FM] Seek -> \");\n      Serial.print(currentFreq, 1);\n      Serial.print(\" MHz - \");\n      Serial.println(findIndianStationName(currentFreq));\n      updateDisplay();\n    } else if (m == LOW && lastMute == HIGH) {\n      hasPressed = true;\n      lastPressMs = now;\n      isMuted = !isMuted;\n      radio.setMuted(isMuted);\n      Serial.println(isMuted ? \"[FM] Audio MUTED\" : \"[FM] Audio UNMUTED\");\n      updateDisplay();\n    }\n  }\n\n  lastNext = n;\n  lastPrev = p;\n  lastSeek = s;\n  lastMute = m;\n}\n\nvoid handleSerial() {\n  if (!Serial.available()) return;\n  String cmd = Serial.readStringUntil('\\n');\n  cmd.trim();\n  if (cmd.length() == 0) return;\n\n  if (cmd == \"n\" || cmd == \"+\") {\n    tuneStation(stationIdx + 1);\n  } else if (cmd == \"p\" || cmd == \"-\") {\n    tuneStation(stationIdx - 1);\n  } else if (cmd == \"s\") {\n    currentFreq = radio.searchUp();\n    Serial.print(\"[FM] Seek -> \");\n    Serial.print(currentFreq, 1);\n    Serial.print(\" MHz - \");\n    Serial.println(findIndianStationName(currentFreq));\n    updateDisplay();\n  } else if (cmd == \"m\") {\n    isMuted = !isMuted;\n    radio.setMuted(isMuted);\n    Serial.println(isMuted ? \"[FM] Audio MUTED\" : \"[FM] Audio UNMUTED\");\n    updateDisplay();\n  } else {\n    float f = cmd.toFloat();\n    if (f >= 76.0 && f <= 108.0) {\n      currentFreq = radio.setFrequency(f);\n      Serial.print(\"[FM] Manual Tune: \");\n      Serial.print(currentFreq, 1);\n      Serial.print(\" MHz - \");\n      Serial.println(findIndianStationName(currentFreq));\n      updateDisplay();\n    }\n  }\n}\n\nvoid setup() {\n  Serial.begin(115200);\n  Wire.begin(21, 22);\n\n  pinMode(BTN_NEXT, INPUT_PULLUP);\n  pinMode(BTN_PREV, INPUT_PULLUP);\n  pinMode(BTN_SEEK, INPUT_PULLUP);\n  pinMode(BTN_MUTE, INPUT_PULLUP);\n\n  display.begin(SSD1306_SWITCHCAPVCC, 0x3C);\n  radio.begin();\n\n  Serial.println(\"=== ESP32 Indian FM Radio Player (TEA5767) ===\");\n  Serial.println(\"Commands: n=Next, p=Prev, s=Seek, m=Mute, or freq (e.g. 93.5)\");\n  tuneStation(stationIdx);\n}\n\nvoid loop() {\n  handleButtons();\n  handleSerial();\n  delay(40);\n}\n"
+}

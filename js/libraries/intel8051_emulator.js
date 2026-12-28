@@ -46,6 +46,7 @@ if(a===0x98){this.SCON=v;return;}if(a===0x87){this.PCON=v;return;}
 if(a===0x99){if(this._serialLogCb)this._serialLogCb(String.fromCharCode(v));this.SCON|=0x02;return;}
 this.ram[a]=v;},
 _sync:function(p,v){
+if(this._portWriteCb)return;
 var c=window.CircuitCanvas;if(!c)return;
 var b=typeof c.getBoardInst==='function'?c.getBoardInst():null;if(!b)return;
 var d=window.ArduinoComponents&&window.ArduinoComponents.COMPONENT_DEFS;
