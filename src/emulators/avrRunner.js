@@ -25,6 +25,56 @@ import { parseIntelHex } from './intelHex.js';
 
 export const AVR_CLOCK_HZ = 16_000_000;
 const FLASH_BYTES = 0x8000; // 32 KB ATmega328P flash
+const STANDARD_BAUDS = [
+  300, 1200, 2400, 4800, 9600, 14400, 19200, 28800, 38400, 57600, 115200, 230400, 250000, 500000, 1000000,
+];
+
+export function snapStandardBaud(rawBaud) {
+  if (!Number.isFinite(rawBaud) || rawBaud <= 0) return null;
+  for (const std of STANDARD_BAUDS) {
+    if (Math.abs(rawBaud - std) / std <= 0.035) {
+      return std;
+    }
+  }
+  return Math.round(rawBaud);
+}
+
+let _sharedYieldQueue = null;
+let _sharedYieldChannel = null;
+
+function yieldMacrotask() {
+  if (typeof globalThis.setImmediate === 'function') {
+    return new Promise((resolve) => globalThis.setImmediate(resolve));
+  }
+  if (typeof MessageChannel !== 'undefined') {
+    if (!_sharedYieldChannel) {
+      _sharedYieldQueue = [];
+      _sharedYieldChannel = new MessageChannel();
+      _sharedYieldChannel.port1.onmessage = () => {
+        const q = _sharedYieldQueue.splice(0);
+        for (const fn of q) fn();
+      };
+      if (typeof _sharedYieldChannel.port1.unref === 'function') {
+        _sharedYieldChannel.port1.unref();
+      }
+      if (typeof _sharedYieldChannel.port2.unref === 'function') {
+        _sharedYieldChannel.port2.unref();
+      }
+    }
+    return new Promise((resolve) => {
+      _sharedYieldQueue.push(resolve);
+      _sharedYieldChannel.port2.postMessage(null);
+    });
+  }
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function yieldFrame() {
+  if (typeof requestAnimationFrame === 'function') {
+    return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  }
+  return new Promise((resolve) => setTimeout(resolve, 4));
+}
 
 const PORT_DEFS = [
   // Port D: bits 0..7 -> D0..D7
@@ -63,14 +113,23 @@ export class AvrFirmwareRunner {
     this._bindPeripherals();
   }
 
+  _syncSerialBaud() {
+    if (!this.sim) return;
+    if (this.usart.txEnable || this.usart.rxEnable) {
+      const snapped = snapStandardBaud(this.usart.baudRate);
+      if (snapped) this.sim.serialBaud = snapped;
+    }
+  }
+
   _bindPeripherals() {
     const sim = this.sim;
 
     this.usart.onConfigurationChange = () => {
-      if (sim) sim.serialBaud = this.usart.baudRate;
+      this._syncSerialBaud();
     };
 
     this.usart.onByteTransmit = (byte) => {
+      this._syncSerialBaud();
       const ch = String.fromCharCode(byte);
       if (sim && typeof sim._serialLog === 'function') {
         sim._serialLog(ch, 'data');
@@ -203,7 +262,6 @@ export class AvrFirmwareRunner {
         }
 
         if (tr.transitions > 1) {
-          // Pin is actively PWM-toggling inside this frame
           const duty = Math.round((tr.highCycles / totalCycles) * 255);
           const pwmVal = duty <= 0 ? 0 : (duty >= 255 ? 1 : Math.max(2, duty));
           sim.pinModes[pinKey] = 'PWM';
@@ -225,10 +283,10 @@ export class AvrFirmwareRunner {
   }
 
   /**
-   * Execute a fixed number of AVR clock cycles synchronously (useful for tests and slices).
+   * Execute a fixed number of AVR clock cycles synchronously.
    */
   stepCycles(cyclesToRun, maxWallMs = Infinity) {
-    if (this._disposed) return 0;
+    if (this._disposed || cyclesToRun <= 0) return 0;
     this.syncInputsFromSim();
     const startCycle = this.cpu.cycles;
     const targetCycle = startCycle + cyclesToRun;
@@ -240,7 +298,7 @@ export class AvrFirmwareRunner {
     while (this.cpu.cycles < targetCycle && !this._disposed) {
       avrInstruction(this.cpu);
       this.cpu.tick();
-      if ((++iter & 0xff) === 0) {
+      if ((++iter & 0xfff) === 0) {
         this._pumpSerialRx();
         if (maxWallMs < Infinity && (performance.now() - startWall) >= maxWallMs) {
           break;
@@ -253,23 +311,62 @@ export class AvrFirmwareRunner {
     return this.cpu.cycles - startCycle;
   }
 
+  /**
+   * Real-time wall-clock paced execution loop.
+   * Anchors target AVR cycles to wall time so delay(1000) runs at 1.0x real time.
+   */
   async run(isActiveFn) {
-    const cyclesPerFrame = Math.round((this.clockHz / 1000) * 16);
+    const cyclesPerMs = this.clockHz / 1000;
+    let wallAnchor = performance.now();
+    let cycleAnchor = this.cpu.cycles;
+    let lastSpeed = Math.max(0.25, Math.min(10, Number(this.sim?.speed) || 1));
+
     while (!this._disposed && isActiveFn()) {
       if (this.sim?.isPaused) {
         await new Promise((resolve) => {
           if (this.sim) this.sim._resumeResolve = resolve;
           else setTimeout(resolve, 20);
         });
+        wallAnchor = performance.now();
+        cycleAnchor = this.cpu.cycles;
         continue;
       }
 
+      const now = performance.now();
       const speed = Math.max(0.25, Math.min(10, Number(this.sim?.speed) || 1));
-      const targetCycles = Math.round(cyclesPerFrame * speed);
-      this.stepCycles(targetCycles, 12);
-      if (this.sim) this.sim._loopCount++;
+      if (speed !== lastSpeed) {
+        wallAnchor = now;
+        cycleAnchor = this.cpu.cycles;
+        lastSpeed = speed;
+      }
 
-      await new Promise((resolve) => setTimeout(resolve, 16));
+      const targetCycle = cycleAnchor + Math.floor(Math.max(0, now - wallAnchor) * cyclesPerMs * speed);
+      let behindCycles = targetCycle - this.cpu.cycles;
+
+      // Prevent massive catch-up bursts after long tab backgrounding
+      const maxLagCycles = cyclesPerMs * 1000 * speed;
+      if (behindCycles > maxLagCycles) {
+        cycleAnchor = this.cpu.cycles;
+        wallAnchor = now;
+        behindCycles = cyclesPerMs * 16 * speed;
+      }
+
+      if (behindCycles >= 1000) {
+        this.stepCycles(behindCycles, 14);
+        if (this.sim) this.sim._loopCount++;
+      }
+
+      const postNow = performance.now();
+      const postTarget = cycleAnchor + Math.floor(Math.max(0, postNow - wallAnchor) * cyclesPerMs * speed);
+      const remaining = postTarget - this.cpu.cycles;
+
+      if (remaining > cyclesPerMs * 2) {
+        // Still catching up to wall clock: yield 1 zero-delay macrotask so UI/canvas stays responsive
+        await yieldMacrotask();
+      } else {
+        // Caught up to real time: wait for next animation frame (or short timer in Node)
+        await yieldFrame();
+      }
     }
   }
 

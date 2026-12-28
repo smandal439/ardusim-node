@@ -76,7 +76,9 @@ class SerialMonitor {
     if (!this.baudSel || !sim) return false;
     const monitorBaud = this._parseBaud(this.baudSel.value);
     const codeBaud = this._parseBaud(sim.serialBaud);
-    return Number.isFinite(monitorBaud) && Number.isFinite(codeBaud) && monitorBaud !== codeBaud;
+    if (!Number.isFinite(monitorBaud) || !Number.isFinite(codeBaud)) return false;
+    // Allow +/-3.5% tolerance for real MCU UART clock dividers (e.g. 16 MHz ATmega328P @ 115200 = 117647 baud)
+    return Math.abs(monitorBaud - codeBaud) / monitorBaud > 0.035;
   }
 
   _warnBaudMismatch(sim = window.ArduinoSim) {

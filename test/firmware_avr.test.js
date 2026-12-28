@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { parseIntelHex, isIntelHexText } from '../src/emulators/intelHex.js';
-import { AvrFirmwareRunner } from '../src/emulators/avrRunner.js';
+import { AvrFirmwareRunner, snapStandardBaud } from '../src/emulators/avrRunner.js';
 import { isAvrFirmwareBoard, getFirmwareBoardConfig } from '../shared/firmwareBoards.mjs';
 import { parseCompilerDiagnostics } from '../server/routes/compile.mjs';
 import { startServer } from '../server/index.mjs';
@@ -144,6 +144,36 @@ describe('AvrFirmwareRunner (avr8js ATmega328P)', () => {
     // Default UBRR=0 runs fast enough within a single slice
     runner.stepCycles(5000);
     expect(sim._serialChunks.join('')).toContain('A');
+    runner.dispose();
+  });
+
+  it('snaps 16 MHz ATmega328P UBRR=16 (117647 baud) to 115200 and paces near real time', async () => {
+    expect(snapStandardBaud(117647)).toBe(115200);
+    expect(snapStandardBaud(9600)).toBe(9600);
+    expect(snapStandardBaud(19200)).toBe(19200);
+
+    // Enable U2X0=1 (UCSR0A @ 0xC0 = 0x02), UBRR0L=16 (@ 0xC4 = 0x10), TXEN0=1 (UCSR0B @ 0xC1 = 0x08),
+    // then transmit 'H' (0x48) and loop RJMP -1.
+    const hex = encodeIntelHex([
+      0xe002, 0x9300, 0x00c0,
+      0xe100, 0x9300, 0x00c4,
+      0xe008, 0x9300, 0x00c1,
+      0xe408, 0x9300, 0x00c6,
+      0xcfff,
+    ]);
+    const sim = createMockSim();
+    const runner = new AvrFirmwareRunner(hex, sim);
+    // Warm up V8 JIT, then verify wall-clock pacing over 400ms
+    runner.stepCycles(200_000);
+    const startSimTime = sim.simTime;
+
+    let active = true;
+    setTimeout(() => { active = false; }, 400);
+    await runner.run(() => active);
+
+    expect(sim.serialBaud).toBe(115200);
+    expect(sim._serialChunks.join('')).toContain('H');
+    expect(sim.simTime - startSimTime).toBeGreaterThanOrEqual(120);
     runner.dispose();
   });
 });
