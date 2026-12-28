@@ -9,6 +9,7 @@ import helmet from 'helmet';
 
 import { getConfig } from './config.mjs';
 import { createProjectStore } from './db.mjs';
+import { createCompileRouter } from './routes/compile.mjs';
 import { createExamplesRouter } from './routes/examples.mjs';
 import { createHttpProxyRouter } from './routes/httpProxy.mjs';
 import { createProjectsRouter } from './routes/projects.mjs';
@@ -118,6 +119,11 @@ export function createApp(overrides = {}) {
   // API routes
   app.use('/api/projects', createProjectsRouter(store, { writeRateLimitMax: overrides.writeRateLimitMax }));
   app.use('/api/examples', createExamplesRouter(config.examplesDir));
+  app.use('/api/compile', createCompileRouter({
+    arduinoCliBin: overrides.arduinoCliBin,
+    runCli: overrides.runCli,
+    compileRateLimitMax: overrides.compileRateLimitMax,
+  }));
   app.use('/api/http-proxy', createHttpProxyRouter({ proxyRateLimitMax: overrides.proxyRateLimitMax }));
 
   // Radio streaming routes (Node.js replacement for Python radio_server.py)

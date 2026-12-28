@@ -437,6 +437,8 @@ class App {
     speedSel?.addEventListener('change', (e) => this.sim.setSpeed(e.target.value));
     const boardSel = get('board-select');
     boardSel?.addEventListener('change', (e) => this._setBoard(e.target.value));
+    const engineSel = get('sim-engine-select');
+    engineSel?.addEventListener('change', (e) => this._setExecutionEngine(e.target.value));
     oscCh1?.addEventListener('change', (e) => this.osc?.setChannel(1, e.target.value));
     oscCh2?.addEventListener('change', (e) => this.osc?.setChannel(2, e.target.value));
     oscTimebase?.addEventListener('change', (e) => this.osc?.setTimebase(e.target.value));
@@ -732,6 +734,37 @@ class App {
     if (mobileSel && [...mobileSel.options].some(option => option.value === board)) mobileSel.value = board;
     if (board === 'industrial_plc') this.plcEditor?.setMode('ladder', { markDirty: false });
     this.editor?.syncHexModeTab?.();
+
+    const engine = settings.executionEngine === 'avr_firmware' ? 'avr_firmware' : 'js';
+    this.sim?.setExecutionEngine?.(engine);
+    const engineSel = document.getElementById('sim-engine-select');
+    if (engineSel) engineSel.value = engine;
+    if (engine === 'avr_firmware') this._refreshCompileToolchainStatus();
+  }
+
+  _setExecutionEngine(engine) {
+    const mode = engine === 'avr_firmware' ? 'avr_firmware' : 'js';
+    this.sim?.setExecutionEngine?.(mode);
+    window.StorageManager?.saveSettings?.({ ...(window.StorageManager.loadSettings() || {}), executionEngine: mode });
+    const statusEl = document.getElementById('sim-engine-status');
+    if (mode === 'avr_firmware') {
+      this._refreshCompileToolchainStatus();
+    } else if (statusEl) {
+      statusEl.textContent = '';
+    }
+  }
+
+  async _refreshCompileToolchainStatus() {
+    const statusEl = document.getElementById('sim-engine-status');
+    const fw = window.ArduSimFirmware;
+    if (!statusEl || !fw?.getCompileStatus) return;
+    statusEl.textContent = 'Checking arduino-cli...';
+    const info = await fw.getCompileStatus();
+    if (info && info.available) {
+      statusEl.textContent = `arduino-cli ready (${info.version || 'OK'})`;
+    } else {
+      statusEl.textContent = 'arduino-cli missing on PATH (raw Intel HEX still works)';
+    }
   }
 
   // Returns the board type driving the simulation: the board actually placed
@@ -1986,7 +2019,8 @@ void loop() {
     this._updateCompileStatus('Compiling…');
     let result1;
     try {
-      result1 = await this.sim.compile(code);
+      const files = this.editor?.getAllFiles?.();
+      result1 = await this.sim.compile(code, { files });
     } catch (err) {
       console.error('[ArduSim] Board 1 compile error:', err);
       this._updateCompileStatus('Board 1 compile failed');
@@ -2004,6 +2038,9 @@ void loop() {
       this._updateCompileStatus('Board 1 compile failed');
       const errMsg = result1 && result1.error ? result1.error : 'Unknown compile error';
       const rawMsg = result1 && result1.rawError ? result1.rawError : '';
+      if (result1?.diagnostics?.length && this.editor?.showDiagnostics) {
+        this.editor.showDiagnostics(result1.diagnostics);
+      }
       this.output?.log('Board 1 compile failed:', 'error');
       this.output?.log(errMsg, 'error');
       if (rawMsg && rawMsg !== errMsg) this.output?.log('Raw: ' + rawMsg, 'error');
@@ -4845,7 +4882,8 @@ _newProject() {
 
     let result;
     try {
-      result = await this.sim.compile(code);
+      const files = this.editor?.getAllFiles?.();
+      result = await this.sim.compile(code, { files });
     } catch (err) {
       console.error('[ArduSim] Verify error:', err);
       this._updateCompileStatus('Verification failed');
@@ -4866,7 +4904,13 @@ _newProject() {
     this._updateStatus('Verification failed');
     this.output?.log(`Error: ${result.error}`, 'error');
     this.showToast(result.error || 'Verification failed', 'error');
-    if (this.editor) this.editor.showError(1, result.error);
+    if (this.editor) {
+      if (result.diagnostics?.length && this.editor.showDiagnostics) {
+        this.editor.showDiagnostics(result.diagnostics);
+      } else {
+        this.editor.showError(1, result.error);
+      }
+    }
     return false;
   }
 

@@ -1817,6 +1817,32 @@ DL2:    DJNZ R3, DL2
     this._showErrorPanel(line, msg);
   },
 
+  showDiagnostics(diagnostics) {
+    if (!Array.isArray(diagnostics) || diagnostics.length === 0) return;
+    if (this.editor && window.monaco) {
+      const model = this.editor.getModel();
+      if (model) {
+        const markers = diagnostics.map((d) => ({
+          severity: d.severity === 'warning'
+            ? monaco.MarkerSeverity.Warning
+            : d.severity === 'note'
+              ? monaco.MarkerSeverity.Info
+              : monaco.MarkerSeverity.Error,
+          startLineNumber: Math.max(1, Number(d.line) || 1),
+          startColumn: Math.max(1, Number(d.column) || 1),
+          endLineNumber: Math.max(1, Number(d.line) || 1),
+          endColumn: Math.max(100, (Number(d.column) || 1) + 20),
+          message: d.message || 'Compiler error',
+        }));
+        monaco.editor.setModelMarkers(model, 'ardusim', markers);
+      }
+    }
+    const firstErr = diagnostics.find((d) => d.severity === 'error') || diagnostics[0];
+    if (firstErr) {
+      this._showErrorPanel(firstErr.line || 1, firstErr.message || 'Compilation error');
+    }
+  },
+
   clearErrors() {
     if (!this.editor) return;
     const model = this.editor.getModel();
@@ -1875,7 +1901,7 @@ DL2:    DJNZ R3, DL2
         }
       }
 
-      const result = await sim.compile(code);
+      const result = await sim.compile(code, { fromAutoCompile: true });
 
       if (result.ok) {
         this.clearErrors();
