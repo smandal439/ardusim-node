@@ -224,16 +224,20 @@ describe('tm1637 constructor — digit API', () => {
     expect(rig.d1.runtimeState.digits).toEqual([0x3F, 0x06, 0x5B, 0]);
   });
 
-  it('applies decimal-point bits from the dots nibble of showNumberDecEx', () => {
-    mod.showNumberDecEx(12, 0x02); // dots bit1 -> second cell
-    expect(rig.d1.runtimeState.digits).toEqual([0, 0x80, DIGITS[1], DIGITS[2]]);
-    mod.showNumberDecEx(12, 0x08); // dots bit3 -> fourth cell
+  it('applies decimal-point bits using TM1637Display showDots MSB bitmask', () => {
+    mod.showNumberDecEx(12, 0x80); // bit7 -> first cell
+    expect(rig.d1.runtimeState.digits).toEqual([0x80, 0, DIGITS[1], DIGITS[2]]);
+    mod.showNumberDecEx(12, 0x10); // bit4 -> fourth cell
     expect(rig.d1.runtimeState.digits).toEqual([0, 0, DIGITS[1], DIGITS[2] | 0x80]);
   });
 
-  it('blanks cells from the blanks nibble (high nibble) of showNumberDecEx', () => {
-    mod.showNumberDecEx(1234, 0x40); // blank nibble bit2 -> third cell
-    expect(rig.d1.runtimeState.digits).toEqual([DIGITS[1], DIGITS[2], 0, DIGITS[4]]);
+  it('toggles the clock colon with 0x40 / 0x00 in showNumberDecEx', () => {
+    mod.showNumberDecEx(1234, 0x40, true);
+    expect(rig.d1.runtimeState.digits).toEqual([DIGITS[1], DIGITS[2] | 0x80, DIGITS[3], DIGITS[4]]);
+    expect(rig.d1.runtimeState.colon).toBe(1);
+    mod.showNumberDecEx(1234, 0x00, true);
+    expect(rig.d1.runtimeState.digits).toEqual([DIGITS[1], DIGITS[2], DIGITS[3], DIGITS[4]]);
+    expect(rig.d1.runtimeState.colon).toBe(0);
   });
 
   it('clear() blanks digits and the colon', () => {

@@ -67,6 +67,7 @@ window.ArduinoLibs['RtcDS3231'] = {
     [/(\w+)\.SetDateTime\s*\(([^)]+)\)/g, '$1._setDateTime($2)'],
     [/(\w+)\.GetTemperature\s*\(\)/g, '$1._getTemperature()'],
     [/(\w+)\.IsDateTimeValid\s*\(\)/g, '$1._isDateTimeValid()'],
+    [/(\w+)\.GetIsRunning\s*\(\)/g, '$1._isRunning()'],
     [/(\w+)\.IsRunning\s*\(\)/g, '$1._isRunning()'],
     [/(\w+)\.SetIsRunning\s*\(([^)]+)\)/g, '$1._setIsRunning($2)'],
     [/(\w+)\.ForceSetRamData\s*\(([^)]+)\)/g, '$1._noop()'],

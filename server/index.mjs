@@ -120,10 +120,12 @@ export function createApp(overrides = {}) {
   // API routes
   app.use('/api/projects', createProjectsRouter(store, { writeRateLimitMax: overrides.writeRateLimitMax }));
   app.use('/api/examples', createExamplesRouter(config.examplesDir));
+  const compileCacheDir = overrides.compileCacheDir || path.join(config.dataDir, 'compile-cache');
   const compileRouter = createCompileRouter({
     arduinoCliBin: overrides.arduinoCliBin,
     runCli: overrides.runCli,
     compileRateLimitMax: overrides.compileRateLimitMax,
+    cacheDir: compileCacheDir,
     flashDir: overrides.flashDir,
     qemuXtensaBin: overrides.qemuXtensaBin,
     qemuRiscv32Bin: overrides.qemuRiscv32Bin,

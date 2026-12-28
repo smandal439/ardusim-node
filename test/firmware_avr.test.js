@@ -538,7 +538,7 @@ void loop() {}
       await srv.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  }, 60_000);
+  }, 150_000);
 
   it('decodes PCF8574 I2C LCD bytes including 20x4 DDRAM rows and backlight', () => {
     const events = [];
@@ -663,5 +663,5 @@ void loop() {}
       await srv.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  }, 60_000);
+  }, 150_000);
 });

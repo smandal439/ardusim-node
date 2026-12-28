@@ -271,6 +271,153 @@ describe('POST /api/compile for ESP32 & /ws/esp32 QEMU bridge', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('persists ESP32 artifacts and --build-path across server restarts', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ardusim-esp32-persist-'));
+    const code = 'void setup(){ Serial.begin(115200); } void loop(){ delay(100); }';
+    let srv1CliCalls = 0;
+    let sawBuildPath = false;
+    let sawParallelJobs = false;
+
+    const makeMockCli = (onCompile) => async (_bin, args) => {
+      if (args[0] === 'version') return { code: 0, stdout: JSON.stringify({ VersionString: '1.1.1' }), stderr: '' };
+      if (args[0] === 'core') return { code: 0, stdout: JSON.stringify({ platforms: [{ id: 'esp32:esp32' }] }), stderr: '' };
+      if (args[0] === 'compile') {
+        onCompile(args);
+        const outDir = args[args.indexOf('--output-dir') + 1];
+        const merged = Buffer.alloc(4 * 1024 * 1024, 0xff);
+        merged[0x1000] = 0xe9;
+        fs.writeFileSync(path.join(outDir, 'sketch.ino.merged.bin'), merged);
+        return { code: 0, stdout: JSON.stringify({ success: true }), stderr: '' };
+      }
+      return { code: 1, stdout: '', stderr: 'unknown' };
+    };
+
+    const srv1 = await startServer({
+      port: 0,
+      host: '127.0.0.1',
+      enableHttps: false,
+      quiet: true,
+      dataDir: tmpDir,
+      dbFile: path.join(tmpDir, 'persist.db'),
+      runCli: makeMockCli((args) => {
+        srv1CliCalls++;
+        sawBuildPath = args.includes('--build-path');
+        const jIdx = args.indexOf('-j');
+        sawParallelJobs = jIdx !== -1 && args[jIdx + 1] === '0';
+      }),
+    });
+
+    let flashId1;
+    try {
+      const r1 = await fetch(`http://127.0.0.1:${srv1.port}/api/compile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ board: 'esp32_devkit_v1', code }),
+      }).then((r) => r.json());
+      expect(r1.ok).toBe(true);
+      expect(r1.cached).toBe(false);
+      expect(srv1CliCalls).toBe(1);
+      expect(sawBuildPath).toBe(true);
+      expect(sawParallelJobs).toBe(true);
+      flashId1 = r1.flashId;
+    } finally {
+      await srv1.close();
+    }
+
+    // Second server instance with the same dataDir should hit disk cache with 0 CLI calls
+    let srv2CliCalls = 0;
+    const qemuLog = { calls: [], killedSignals: [], uart0Rx: '', uart1Rx: '' };
+    const srv2 = await startServer({
+      port: 0,
+      host: '127.0.0.1',
+      enableHttps: false,
+      quiet: true,
+      dataDir: tmpDir,
+      dbFile: path.join(tmpDir, 'persist.db'),
+      resolveQemuBinary: () => '/mock/bin/qemu-system-xtensa',
+      qemuSpawn: createFakeQemuSpawn(qemuLog),
+      runCli: makeMockCli(() => { srv2CliCalls++; }),
+    });
+
+    try {
+      const r2 = await fetch(`http://127.0.0.1:${srv2.port}/api/compile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ board: 'esp32_devkit_v1', code }),
+      }).then((r) => r.json());
+      expect(r2.ok).toBe(true);
+      expect(r2.cached).toBe(true);
+      expect(r2.flashId).toBe(flashId1);
+      expect(srv2CliCalls).toBe(0);
+
+      // Verify /ws/esp32 finds the persisted flash image on disk
+      const sim = createMockSim('esp32_devkit_v1');
+      const runner = new Esp32QemuRunner(r2, sim, {
+        WebSocket,
+        wsUrl: `ws://127.0.0.1:${srv2.port}/ws/esp32`,
+      });
+      let active = true;
+      const runPromise = runner.run(() => active);
+      await new Promise((r) => setTimeout(r, 80));
+      active = false;
+      runner.dispose();
+      await runPromise;
+      expect(sim._serialChunks.join('')).toContain('ESP32_QEMU_FAKE_BOOT');
+    } finally {
+      await srv2.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('injects ardusim_compat.h with ntpEpoch() when a sketch calls ntpEpoch()', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ardusim-ntp-compat-'));
+    let compatContent = '';
+    let inoContent = '';
+
+    const srv = await startServer({
+      port: 0,
+      host: '127.0.0.1',
+      enableHttps: false,
+      quiet: true,
+      dataDir: tmpDir,
+      dbFile: path.join(tmpDir, 'ntp.db'),
+      runCli: async (_bin, args) => {
+        if (args[0] === 'compile') {
+          const outDir = args[args.indexOf('--output-dir') + 1];
+          const sketchDir = args[args.length - 1];
+          const compatPath = path.join(sketchDir, 'ardusim_compat.h');
+          if (fs.existsSync(compatPath)) {
+            compatContent = fs.readFileSync(compatPath, 'utf8');
+          }
+          inoContent = fs.readFileSync(path.join(sketchDir, 'sketch.ino'), 'utf8');
+          const merged = Buffer.alloc(4 * 1024 * 1024, 0xff);
+          merged[0x1000] = 0xe9;
+          fs.writeFileSync(path.join(outDir, 'sketch.ino.merged.bin'), merged);
+          return { code: 0, stdout: JSON.stringify({ success: true }), stderr: '' };
+        }
+        return { code: 0, stdout: '{}', stderr: '' };
+      },
+    });
+
+    try {
+      const res = await fetch(`http://127.0.0.1:${srv.port}/api/compile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          board: 'esp32_devkit_v1',
+          code: 'void setup() { unsigned long t = ntpEpoch(); (void)t; } void loop() {}',
+        }),
+      }).then((r) => r.json());
+
+      expect(res.ok).toBe(true);
+      expect(compatContent).toContain('static inline unsigned long ntpEpoch()');
+      expect(inoContent.startsWith('#include "ardusim_compat.h"')).toBe(true);
+    } finally {
+      await srv.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 const realCli = resolveArduinoCliPath();

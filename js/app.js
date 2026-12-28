@@ -916,6 +916,8 @@ class App {
             return;
           }
           lib.installed = installing;
+          this.sim?.invalidateFirmwareCache?.();
+          this.sim2?.invalidateFirmwareCache?.();
           this.showToast?.(`${lib.name} ${installing ? 'installed' : 'uninstalled'}`, 'success');
           const searchInput = document.getElementById('lib-mgr-search');
           if (!installing && (!searchInput || !searchInput.value.trim())) {

@@ -19,6 +19,7 @@ class ArduinoSimulator {
     this._esp32FirmwareMode = false;
     this._esp32FirmwareInfo = null;
     this._esp32Runner = null;
+    this._firmwareBuildCache = new Map();
     this.board = 'arduino_uno'; // arduino_uno | esp32_devkit_v1
     this.boardIndex = 0; // 0 = primary, 1 = secondary (for dual-board)
     this.pinStates = {}; // pinKey -> value (0-255, or 0/1)
@@ -3599,11 +3600,16 @@ class ArduinoSimulator {
             error: `Real Firmware mode supports AVR (Uno, Nano, Ardu-PLC) and ESP32 (DevKit V1, S3, C3, CAM); current board: ${this.board}. Switch Engine back to JS Transpiler for this board.`,
           };
         }
-        const buildRes = await fw.compileViaServer({
-          board: this.board,
-          code,
-          files: options.files,
-        });
+        const buildCacheKey = this._getFirmwareCacheKey(code, options.files);
+        let buildRes = this._firmwareBuildCache.get(buildCacheKey) || null;
+        const fromFrontendCache = Boolean(buildRes);
+        if (!buildRes) {
+          buildRes = await fw.compileViaServer({
+            board: this.board,
+            code,
+            files: options.files,
+          });
+        }
         if (!buildRes || !buildRes.ok || (isAvr && !buildRes.hex) || (isEsp32 && !buildRes.flashId && !buildRes.binaryBase64)) {
           return {
             ok: false,
@@ -3613,6 +3619,14 @@ class ArduinoSimulator {
             missingToolchain: Boolean(buildRes?.missingToolchain),
           };
         }
+        if (!fromFrontendCache) {
+          if (this._firmwareBuildCache.size >= 16) {
+            const oldestKey = this._firmwareBuildCache.keys().next().value;
+            this._firmwareBuildCache.delete(oldestKey);
+          }
+          this._firmwareBuildCache.set(buildCacheKey, buildRes);
+        }
+        const isCached = fromFrontendCache || Boolean(buildRes.cached);
         if (isEsp32) {
           this._esp32FirmwareMode = true;
           this._esp32FirmwareInfo = {
@@ -3628,7 +3642,7 @@ class ArduinoSimulator {
           return {
             ok: true,
             esp32FirmwareMode: true,
-            cached: Boolean(buildRes.cached),
+            cached: isCached,
             flashId: buildRes.flashId,
             flashBytes: buildRes.flashBytes,
             stdout: buildRes.stdout || '',
@@ -3641,7 +3655,7 @@ class ArduinoSimulator {
         return {
           ok: true,
           avrFirmwareMode: true,
-          cached: Boolean(buildRes.cached),
+          cached: isCached,
           hex: buildRes.hex,
           stdout: buildRes.stdout || '',
         };
@@ -4223,6 +4237,22 @@ class ArduinoSimulator {
     return true;
   }
 
+  invalidateFirmwareCache() {
+    this._firmwareBuildCache?.clear();
+  }
+
+  _getFirmwareCacheKey(code, files) {
+    const parts = [String(this.board || '')];
+    if (files && typeof files === 'object' && !Array.isArray(files) && Object.keys(files).length > 0) {
+      for (const name of Object.keys(files).sort()) {
+        parts.push(name, String(files[name] ?? ''));
+      }
+    } else {
+      parts.push('sketch.ino', String(code ?? ''));
+    }
+    return parts.join('\0');
+  }
+
   /* Shared lifecycle helper for real-firmware CPU runners (avr8js / ESP32 QEMU) */
   async _runExternalRunner(runner, runnerProp, tag, startDetail, runId) {
     this[runnerProp] = runner;
@@ -4234,6 +4264,9 @@ class ArduinoSimulator {
       await runner.run(() => this.isRunning && runId === this._runSeq);
     } catch (err) {
       if (err && err.message !== 'SIMULATION_STOPPED') {
+        if (/flash image not found/i.test(err.message || '')) {
+          this.invalidateFirmwareCache();
+        }
         hadError = true;
         const friendly = this._friendlyError(err.message ? err.message : String(err), err instanceof Error ? err : undefined);
         this._emitError(friendly);

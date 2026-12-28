@@ -145,17 +145,17 @@ window.ArduinoLibs['TM1637Display'] = {
         push();
       },
 
-      // showNumberDecEx(num, dots_and_blanks, leadingZero = false, length = 4, pos = 0)
-      // Lower nibble of dots_and_blanks: DP bit per cell (bit0 = first cell of
-      // the written range). Upper nibble: blank the same cells.
-      showNumberDecEx: function (num, dotsAndBlanks, leadingZero, length, pos) {
+      // showNumberDecEx(num, dots = 0, leadingZero = false, length = 4, pos = 0)
+      // Matches Avishay Orpaz's TM1637Display: bit7 = cell 0 DP, bit6 (0x40) =
+      // clock colon (and cell 1 DP), bit5 = cell 2 DP, bit4 = cell 3 DP.
+      showNumberDecEx: function (num, dots, leadingZero, length, pos) {
         var r = writeNumber(num, !!leadingZero, length, pos);
-        var flags = Math.floor(Number(dotsAndBlanks)) || 0;
-        var dots = flags & 0x0F;
-        var blanks = (flags >> 4) & 0x0F;
+        var mask = (Math.floor(Number(dots)) || 0) & 0xFF;
         for (var i = 0; i < r.length; i++) {
-          if ((blanks >> i) & 1) state.digits[r.pos + i] = 0;
-          else if ((dots >> i) & 1) state.digits[r.pos + i] |= 0x80;
+          if ((mask << i) & 0x80) state.digits[r.pos + i] |= 0x80;
+        }
+        if (r.pos <= 1 && r.pos + r.length > 1) {
+          state.colon = (mask & (0x80 >> (1 - r.pos))) ? 1 : 0;
         }
         push();
       },
