@@ -36,6 +36,54 @@ export const FIRMWARE_BOARDS = Object.freeze({
     emulator: 'avr8js',
     emulatorSupported: true,
   }),
+  esp32_devkit_v1: Object.freeze({
+    id: 'esp32_devkit_v1',
+    label: 'ESP32 DevKit V1',
+    fqbn: 'esp32:esp32:esp32:FlashMode=dio,FlashFreq=40',
+    arch: 'xtensa-esp32',
+    mcu: 'esp32',
+    qemuMachine: 'esp32',
+    clockHz: 240_000_000,
+    artifactExt: 'bin',
+    emulator: 'qemu-esp32',
+    emulatorSupported: true,
+  }),
+  esp32_s3: Object.freeze({
+    id: 'esp32_s3',
+    label: 'ESP32-S3 DevKitC',
+    fqbn: 'esp32:esp32:esp32s3:FlashMode=dio',
+    arch: 'xtensa-esp32s3',
+    mcu: 'esp32s3',
+    qemuMachine: 'esp32s3',
+    clockHz: 240_000_000,
+    artifactExt: 'bin',
+    emulator: 'qemu-esp32s3',
+    emulatorSupported: true,
+  }),
+  esp32_c3: Object.freeze({
+    id: 'esp32_c3',
+    label: 'ESP32-C3 SuperMini',
+    fqbn: 'esp32:esp32:esp32c3:FlashMode=dio',
+    arch: 'riscv32-esp32c3',
+    mcu: 'esp32c3',
+    qemuMachine: 'esp32c3',
+    clockHz: 160_000_000,
+    artifactExt: 'bin',
+    emulator: 'qemu-esp32c3',
+    emulatorSupported: true,
+  }),
+  esp32_cam: Object.freeze({
+    id: 'esp32_cam',
+    label: 'ESP32-CAM (AI-Thinker)',
+    fqbn: 'esp32:esp32:esp32cam:FlashMode=dio,FlashFreq=40',
+    arch: 'xtensa-esp32',
+    mcu: 'esp32',
+    qemuMachine: 'esp32',
+    clockHz: 240_000_000,
+    artifactExt: 'bin',
+    emulator: 'qemu-esp32',
+    emulatorSupported: true,
+  }),
   pico2w: Object.freeze({
     id: 'pico2w',
     label: 'Raspberry Pi Pico 2 W',
@@ -45,50 +93,6 @@ export const FIRMWARE_BOARDS = Object.freeze({
     clockHz: 133_000_000,
     artifactExt: 'bin',
     emulator: 'rp2040js',
-    emulatorSupported: false,
-  }),
-  esp32_devkit_v1: Object.freeze({
-    id: 'esp32_devkit_v1',
-    label: 'ESP32 DevKit V1',
-    fqbn: 'esp32:esp32:esp32',
-    arch: 'xtensa-esp32',
-    mcu: 'esp32',
-    clockHz: 240_000_000,
-    artifactExt: 'bin',
-    emulator: 'qemu-esp32',
-    emulatorSupported: false,
-  }),
-  esp32_s3: Object.freeze({
-    id: 'esp32_s3',
-    label: 'ESP32-S3 DevKitC',
-    fqbn: 'esp32:esp32:esp32s3',
-    arch: 'xtensa-esp32s3',
-    mcu: 'esp32s3',
-    clockHz: 240_000_000,
-    artifactExt: 'bin',
-    emulator: 'qemu-esp32s3',
-    emulatorSupported: false,
-  }),
-  esp32_c3: Object.freeze({
-    id: 'esp32_c3',
-    label: 'ESP32-C3 SuperMini',
-    fqbn: 'esp32:esp32:esp32c3',
-    arch: 'riscv32-esp32c3',
-    mcu: 'esp32c3',
-    clockHz: 160_000_000,
-    artifactExt: 'bin',
-    emulator: 'qemu-esp32c3',
-    emulatorSupported: false,
-  }),
-  esp32_cam: Object.freeze({
-    id: 'esp32_cam',
-    label: 'ESP32-CAM (AI-Thinker)',
-    fqbn: 'esp32:esp32:esp32cam',
-    arch: 'xtensa-esp32',
-    mcu: 'esp32',
-    clockHz: 240_000_000,
-    artifactExt: 'bin',
-    emulator: 'qemu-esp32',
     emulatorSupported: false,
   }),
   stm32f746_disco: Object.freeze({
@@ -122,4 +126,14 @@ export function getFirmwareBoardConfig(boardId) {
 export function isAvrFirmwareBoard(boardId) {
   const cfg = FIRMWARE_BOARDS[boardId];
   return Boolean(cfg && cfg.arch === 'avr' && cfg.emulatorSupported);
+}
+
+export function isEsp32FirmwareBoard(boardId) {
+  const cfg = FIRMWARE_BOARDS[boardId];
+  return Boolean(cfg && (cfg.arch.startsWith('xtensa-esp32') || cfg.arch.startsWith('riscv32-esp32')) && cfg.emulatorSupported);
+}
+
+export function isFirmwareSupportedBoard(boardId) {
+  const cfg = FIRMWARE_BOARDS[boardId];
+  return Boolean(cfg && cfg.emulatorSupported);
 }

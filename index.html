@@ -227,9 +227,10 @@
                         <span class="hdr-settings-label">Engine</span>
                         <select class="hdr-select" id="sim-engine-select" title="Simulation Engine">
                             <option value="js">JS Transpiler (Fast)</option>
-                            <option value="avr_firmware">AVR Firmware (arduino-cli + avr8js)</option>
+                            <option value="firmware">Real Firmware (AVR avr8js / ESP32 QEMU)</option>
                         </select>
                         <div id="sim-engine-status" style="font-size:10px;color:var(--text-muted);margin-top:4px;"></div>
+                        <button type="button" class="hdr-btn hdr-btn-ghost" id="btn-manage-libs" style="margin-top:6px;width:100%;justify-content:center;font-size:11px;" title="Search and install arduino-cli libraries">📦 Manage Libraries…</button>
                     </div>
                 </div>
             </div>
@@ -1515,6 +1516,39 @@
                 </div>
                 <div class="examples-grid" id="examples-grid"></div>
                 <div class="library-empty hidden" id="examples-empty">No examples match your search.</div>
+            </div>
+        </div> <!-- Firmware Libraries Modal -->
+        <div class="modal modal-lg" id="modal-libraries" role="dialog" aria-modal="true"
+            aria-labelledby="modal-libraries-title">
+            <div class="modal-header">
+                <h2 id="modal-libraries-title">📦 Firmware Libraries (arduino-cli)</h2>
+                <button class="modal-close" data-modal="modal-libraries" aria-label="Close">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="library-toolbar">
+                    <div class="lib-mgr-search-row">
+                        <div class="library-search">
+                            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+                                <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001q.044.06.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1 1 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0" />
+                            </svg>
+                            <input type="text" id="lib-mgr-search" placeholder="Search Arduino libraries (e.g. LiquidCrystal, Servo, DHT)…" aria-label="Search Arduino libraries" />
+                        </div>
+                        <button type="button" class="hdr-btn hdr-btn-run" id="btn-lib-mgr-search">Search</button>
+                        <button type="button" class="hdr-btn hdr-btn-ghost" id="btn-lib-mgr-installed">Installed</button>
+                    </div>
+                    <div class="library-filters" id="lib-mgr-quick">
+                        <button type="button" class="filter-chip" data-lib-query="LiquidCrystal">LiquidCrystal</button>
+                        <button type="button" class="filter-chip" data-lib-query="Servo">Servo</button>
+                        <button type="button" class="filter-chip" data-lib-query="LiquidCrystal I2C">LiquidCrystal I2C</button>
+                        <button type="button" class="filter-chip" data-lib-query="DHT sensor library">DHT</button>
+                        <button type="button" class="filter-chip" data-lib-query="Adafruit SSD1306">SSD1306 OLED</button>
+                        <button type="button" class="filter-chip" data-lib-query="Adafruit NeoPixel">NeoPixel</button>
+                        <button type="button" class="filter-chip" data-lib-query="ArduinoJson">ArduinoJson</button>
+                    </div>
+                    <div class="lib-mgr-status" id="lib-mgr-status">Loading installed libraries…</div>
+                </div>
+                <div class="lib-mgr-list" id="lib-mgr-list"></div>
+                <div class="library-empty hidden" id="lib-mgr-empty">No libraries found.</div>
             </div>
         </div> <!-- Saved Projects Modal -->
         <div class="modal" id="modal-saved" role="dialog" aria-modal="true" aria-labelledby="modal-saved-title">

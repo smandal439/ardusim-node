@@ -31,3 +31,39 @@ export async function compileViaServer({ board, fqbn, code, files }) {
     ...data,
   };
 }
+
+async function requestJson(url, options) {
+  const res = await fetch(url, options);
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error(`Invalid server response (HTTP ${res.status})`);
+  }
+  return { httpStatus: res.status, ...data };
+}
+
+export async function getInstalledLibraries() {
+  return requestJson('/api/compile/libs');
+}
+
+export async function searchLibraries(query) {
+  const q = encodeURIComponent(String(query || '').trim());
+  return requestJson(`/api/compile/libs/search?q=${q}`);
+}
+
+export async function installLibrary(name, version) {
+  return requestJson('/api/compile/libs/install', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, version }),
+  });
+}
+
+export async function uninstallLibrary(name) {
+  return requestJson('/api/compile/libs/uninstall', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+}

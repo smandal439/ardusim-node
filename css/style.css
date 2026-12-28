@@ -9098,5 +9098,73 @@ body.light-theme .ai-bp-board {
   font-size: 12px;
 }
 
+/* Firmware Libraries Modal */
+.lib-mgr-search-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+.lib-mgr-search-row .library-search {
+  flex: 1;
+}
+.lib-mgr-status {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.lib-mgr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 400px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.lib-mgr-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.lib-mgr-meta {
+  flex: 1;
+  min-width: 0;
+}
+.lib-mgr-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.lib-mgr-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.lib-mgr-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  border: 1px solid var(--border);
+}
+.lib-mgr-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+.lib-mgr-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+
 
 

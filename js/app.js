@@ -278,6 +278,29 @@ class App {
       this._renderExamples();
       this._showModal('modal-examples');
     });
+    get('btn-manage-libs')?.addEventListener('click', () => {
+      this._closeHeaderDropdowns();
+      this.openLibraryManagerModal();
+    });
+    get('btn-lib-mgr-search')?.addEventListener('click', () => {
+      const q = get('lib-mgr-search')?.value || '';
+      this._searchFirmwareLibraries(q);
+    });
+    get('btn-lib-mgr-installed')?.addEventListener('click', () => this._loadInstalledLibraries());
+    get('lib-mgr-search')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this._searchFirmwareLibraries(e.target.value || '');
+      }
+    });
+    get('lib-mgr-quick')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-lib-query]');
+      if (!btn) return;
+      const q = btn.dataset.libQuery || '';
+      const input = get('lib-mgr-search');
+      if (input) input.value = q;
+      this._searchFirmwareLibraries(q);
+    });
     shortcutsBtn?.addEventListener('click', () => this._showModal('modal-shortcuts'));
     const homeBtn = get('btn-home');
     homeBtn?.addEventListener('click', () => {
@@ -735,22 +758,184 @@ class App {
     if (board === 'industrial_plc') this.plcEditor?.setMode('ladder', { markDirty: false });
     this.editor?.syncHexModeTab?.();
 
-    const engine = settings.executionEngine === 'avr_firmware' ? 'avr_firmware' : 'js';
+    const isFwEngine = settings.executionEngine === 'firmware' || settings.executionEngine === 'avr_firmware';
+    const engine = isFwEngine ? 'firmware' : 'js';
     this.sim?.setExecutionEngine?.(engine);
     const engineSel = document.getElementById('sim-engine-select');
     if (engineSel) engineSel.value = engine;
-    if (engine === 'avr_firmware') this._refreshCompileToolchainStatus();
+    if (engine === 'firmware') this._refreshCompileToolchainStatus();
   }
 
   _setExecutionEngine(engine) {
-    const mode = engine === 'avr_firmware' ? 'avr_firmware' : 'js';
+    const mode = (engine === 'firmware' || engine === 'avr_firmware') ? 'firmware' : 'js';
     this.sim?.setExecutionEngine?.(mode);
     window.StorageManager?.saveSettings?.({ ...(window.StorageManager.loadSettings() || {}), executionEngine: mode });
     const statusEl = document.getElementById('sim-engine-status');
-    if (mode === 'avr_firmware') {
+    if (mode === 'firmware') {
       this._refreshCompileToolchainStatus();
     } else if (statusEl) {
       statusEl.textContent = '';
+    }
+  }
+
+  openLibraryManagerModal() {
+    this._showModal('modal-libraries');
+    this._loadInstalledLibraries();
+  }
+
+  async _loadInstalledLibraries() {
+    const fw = window.ArduSimFirmware;
+    const statusEl = document.getElementById('lib-mgr-status');
+    const listEl = document.getElementById('lib-mgr-list');
+    const emptyEl = document.getElementById('lib-mgr-empty');
+    if (!fw?.getInstalledLibraries || !listEl) return;
+    if (statusEl) statusEl.textContent = 'Loading installed libraries…';
+    listEl.replaceChildren();
+    emptyEl?.classList.add('hidden');
+    try {
+      const res = await fw.getInstalledLibraries();
+      if (!res?.ok) {
+        if (statusEl) statusEl.textContent = res?.error || 'Unable to list installed libraries';
+        return;
+      }
+      const libs = Array.isArray(res.libraries) ? res.libraries : [];
+      if (statusEl) statusEl.textContent = `${libs.length} installed librar${libs.length === 1 ? 'y' : 'ies'}`;
+      this._renderFirmwareLibraries(libs, 'No libraries installed yet. Search above or click a quick-find tag to install one.');
+    } catch (err) {
+      if (statusEl) statusEl.textContent = err?.message || 'Unable to reach library service';
+    }
+  }
+
+  async _searchFirmwareLibraries(rawQuery) {
+    const q = String(rawQuery || '').trim();
+    if (!q) {
+      this._loadInstalledLibraries();
+      return;
+    }
+    const fw = window.ArduSimFirmware;
+    const statusEl = document.getElementById('lib-mgr-status');
+    const listEl = document.getElementById('lib-mgr-list');
+    const emptyEl = document.getElementById('lib-mgr-empty');
+    if (!fw?.searchLibraries || !listEl) return;
+    if (statusEl) statusEl.textContent = `Searching "${q}"…`;
+    listEl.replaceChildren();
+    emptyEl?.classList.add('hidden');
+    try {
+      const res = await fw.searchLibraries(q);
+      if (!res?.ok) {
+        if (statusEl) statusEl.textContent = res?.error || 'Search failed';
+        return;
+      }
+      const libs = Array.isArray(res.libraries) ? res.libraries : [];
+      if (statusEl) statusEl.textContent = `Found ${libs.length} match(es) for "${q}"`;
+      this._renderFirmwareLibraries(libs, `No Arduino libraries matched "${q}".`);
+    } catch (err) {
+      if (statusEl) statusEl.textContent = err?.message || 'Search failed';
+    }
+  }
+
+  _renderFirmwareLibraries(libs, emptyText) {
+    const fw = window.ArduSimFirmware;
+    const listEl = document.getElementById('lib-mgr-list');
+    const emptyEl = document.getElementById('lib-mgr-empty');
+    const statusEl = document.getElementById('lib-mgr-status');
+    if (!listEl) return;
+    listEl.replaceChildren();
+    if (!libs || libs.length === 0) {
+      if (emptyEl) {
+        emptyEl.textContent = emptyText || 'No libraries found.';
+        emptyEl.classList.remove('hidden');
+      }
+      return;
+    }
+    emptyEl?.classList.add('hidden');
+
+    for (const lib of libs) {
+      const card = document.createElement('div');
+      card.className = 'lib-mgr-card';
+
+      const meta = document.createElement('div');
+      meta.className = 'lib-mgr-meta';
+
+      const titleRow = document.createElement('div');
+      titleRow.className = 'lib-mgr-title-row';
+
+      const title = document.createElement('span');
+      title.className = 'lib-mgr-title';
+      title.textContent = lib.name;
+      titleRow.appendChild(title);
+
+      if (lib.version) {
+        const ver = document.createElement('span');
+        ver.className = 'lib-mgr-badge';
+        ver.textContent = `v${lib.version}`;
+        titleRow.appendChild(ver);
+      }
+      if (lib.category) {
+        const cat = document.createElement('span');
+        cat.className = 'lib-mgr-badge';
+        cat.textContent = lib.category;
+        titleRow.appendChild(cat);
+      }
+      meta.appendChild(titleRow);
+
+      if (lib.sentence) {
+        const desc = document.createElement('div');
+        desc.className = 'lib-mgr-desc';
+        desc.textContent = lib.sentence;
+        meta.appendChild(desc);
+      }
+      if (lib.author) {
+        const sub = document.createElement('div');
+        sub.className = 'lib-mgr-sub';
+        sub.textContent = `By ${lib.author}`;
+        meta.appendChild(sub);
+      }
+
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = lib.installed ? 'hdr-btn hdr-btn-ghost' : 'hdr-btn hdr-btn-run';
+      actionBtn.textContent = lib.installed ? 'Uninstall' : 'Install';
+      actionBtn.addEventListener('click', async () => {
+        if (!fw) return;
+        const installing = !lib.installed;
+        actionBtn.disabled = true;
+        actionBtn.textContent = installing ? 'Installing…' : 'Removing…';
+        if (statusEl) {
+          statusEl.textContent = `${installing ? 'Installing' : 'Removing'} ${lib.name}…`;
+        }
+        try {
+          const res = installing
+            ? await fw.installLibrary(lib.name)
+            : await fw.uninstallLibrary(lib.name);
+          if (!res?.ok) {
+            if (statusEl) statusEl.textContent = res?.error || 'Operation failed';
+            this.showToast?.(res?.error || 'Library update failed', 'error');
+            actionBtn.disabled = false;
+            actionBtn.textContent = lib.installed ? 'Uninstall' : 'Install';
+            return;
+          }
+          lib.installed = installing;
+          this.showToast?.(`${lib.name} ${installing ? 'installed' : 'uninstalled'}`, 'success');
+          const searchInput = document.getElementById('lib-mgr-search');
+          if (!installing && (!searchInput || !searchInput.value.trim())) {
+            this._loadInstalledLibraries();
+          } else {
+            if (statusEl) statusEl.textContent = `${lib.name} ${installing ? 'installed' : 'removed'}.`;
+            actionBtn.className = lib.installed ? 'hdr-btn hdr-btn-ghost' : 'hdr-btn hdr-btn-run';
+            actionBtn.textContent = lib.installed ? 'Uninstall' : 'Install';
+            actionBtn.disabled = false;
+          }
+        } catch (err) {
+          if (statusEl) statusEl.textContent = err?.message || 'Library update failed';
+          actionBtn.disabled = false;
+          actionBtn.textContent = lib.installed ? 'Uninstall' : 'Install';
+        }
+      });
+
+      card.appendChild(meta);
+      card.appendChild(actionBtn);
+      listEl.appendChild(card);
     }
   }
 
@@ -758,10 +943,14 @@ class App {
     const statusEl = document.getElementById('sim-engine-status');
     const fw = window.ArduSimFirmware;
     if (!statusEl || !fw?.getCompileStatus) return;
-    statusEl.textContent = 'Checking arduino-cli...';
+    statusEl.textContent = 'Checking arduino-cli & QEMU...';
     const info = await fw.getCompileStatus();
     if (info && info.available) {
-      statusEl.textContent = `arduino-cli ready (${info.version || 'OK'})`;
+      const qemuParts = [];
+      if (info.qemu?.xtensa) qemuParts.push('ESP32/S3');
+      if (info.qemu?.riscv32) qemuParts.push('C3');
+      const qemuStr = qemuParts.length ? ` | QEMU: ${qemuParts.join(', ')}` : ' | QEMU: not found';
+      statusEl.textContent = `arduino-cli ${info.version || 'OK'}${qemuStr}`;
     } else {
       statusEl.textContent = 'arduino-cli missing on PATH (raw Intel HEX still works)';
     }
@@ -966,6 +1155,9 @@ class App {
         } else if (type === 'lcd_backlight') {
           if (!inst.runtimeState) inst.runtimeState = {};
           inst.runtimeState.backlight = data && data.backlight;
+        }
+        if (type === 'lcd_power' || type === 'lcd_clear' || type === 'lcd_print' || type === 'lcd_backlight') {
+          this.canvas._simStateDirty = true;
         }
       }
 
@@ -1508,6 +1700,49 @@ void loop() {
       }
     };
 
+    this.sim._getLcdConnections = () => {
+      if (!this.canvas || typeof this.canvas._getConnectedPinNum !== 'function') return [];
+      const conns = [];
+      for (const inst of this.canvas.components || []) {
+        if (inst.type !== 'lcd1602') continue;
+        const rs = this.canvas._getConnectedPinNum(inst.id, 'rs');
+        const en = this.canvas._getConnectedPinNum(inst.id, 'en');
+        const d4 = this.canvas._getConnectedPinNum(inst.id, 'd4');
+        const d5 = this.canvas._getConnectedPinNum(inst.id, 'd5');
+        const d6 = this.canvas._getConnectedPinNum(inst.id, 'd6');
+        const d7 = this.canvas._getConnectedPinNum(inst.id, 'd7');
+        if ([rs, en, d4, d5, d6, d7].every((p) => Number.isInteger(p))) {
+          conns.push({ instId: inst.id, rs, en, d4, d5, d6, d7 });
+        }
+      }
+      return conns;
+    };
+
+    this.sim._getI2cLcdConnections = () => {
+      if (!this.canvas || typeof this.canvas._getConnectedPinNum !== 'function') return [];
+      const conns = [];
+      for (const inst of this.canvas.components || []) {
+        if (inst.type !== 'lcd1602_i2c' && inst.type !== 'lcd2004_i2c') continue;
+        const sda = this.canvas._getConnectedPinNum(inst.id, 'sda');
+        const scl = this.canvas._getConnectedPinNum(inst.id, 'scl');
+        if (!Number.isInteger(sda) || !Number.isInteger(scl)) continue;
+        const raw = String(inst.props && inst.props.address || '0x27').trim();
+        const addr = raw.startsWith('0x') || raw.startsWith('0X')
+          ? parseInt(raw, 16) || 0x27
+          : Number(raw) || 0x27;
+        const is20x4 = inst.type === 'lcd2004_i2c';
+        conns.push({
+          instId: inst.id,
+          addr,
+          cols: is20x4 ? 20 : 16,
+          rows: is20x4 ? 4 : 2,
+          sda,
+          scl,
+        });
+      }
+      return conns;
+    };
+
     this.sim.onPinChange = (pinKey, value) => {
       if (this.canvas) {
         if (typeof this.canvas._hasEdgeTriggeredICs !== 'function' || this.canvas._hasEdgeTriggeredICs()) {
@@ -1607,9 +1842,10 @@ void loop() {
       if (!this.canvas) return;
       const insts = this.canvas.components || [];
 
-      // LCD display events (16Ã—2 parallel and I2C/PCF8574 versions)
+      // LCD display events (16×2 parallel and I2C/PCF8574 versions)
       for (const inst of insts) {
         if (inst.type !== 'lcd1602' && inst.type !== 'lcd1602_i2c' && inst.type !== 'lcd2004_i2c') continue;
+        if (data && data.instId && inst.id !== data.instId) continue;
 
         // I2C LCD: skip if SDA or SCL not wired to a board
         if (inst.type === 'lcd1602_i2c' || inst.type === 'lcd2004_i2c') {
@@ -1655,6 +1891,9 @@ void loop() {
         } else if (type === 'lcd_backlight') {
           if (!inst.runtimeState) inst.runtimeState = {};
           inst.runtimeState.backlight = data && data.backlight;
+        }
+        if (type === 'lcd_power' || type === 'lcd_clear' || type === 'lcd_print' || type === 'lcd_backlight') {
+          this.canvas._simStateDirty = true;
         }
       }
 
@@ -6603,6 +6842,7 @@ _newProject() {
       { id: 'subckt-create', title: 'Subcircuit: Create Black-Box Module from Selection', subtitle: 'Package selected components into a reusable custom IC module', category: 'action', run: () => this.openCreateSubcircuitModal() },
       { id: 'subckt-explode', title: 'Subcircuit: Unpack / Explode Selected Module', subtitle: 'Expand a placed Black-Box module back into discrete components', category: 'action', run: () => { if (this.canvas?.selected) this.canvas.explodeSubcircuit(this.canvas.selected.id); } },
       { id: 'examples', title: 'Browse Example Projects', subtitle: 'Open library of built-in sample sketches', category: 'action', run: () => this._showModal('modal-examples') },
+      { id: 'firmware-libs', title: 'Firmware Libraries: Search & Install (arduino-cli)', subtitle: 'Install or remove Arduino/ESP32 libraries for Real Firmware mode', category: 'action', run: () => this.openLibraryManagerModal() },
       { id: 'shortcuts', title: 'Show Keyboard Shortcuts', subtitle: 'Quick reference guide', category: 'action', run: () => this._showModal('modal-shortcuts') },
       { id: 'ai-assistant', title: 'Open AI Assistant', subtitle: 'Free AI Copilot for Arduino code & circuit help', category: 'action', shortcut: 'Ctrl+I', run: () => window.AIManager?.open() },
       { id: 'ai-explain', title: 'AI: Explain Active Sketch', subtitle: 'Get step-by-step code explanation', category: 'action', run: () => window.AIManager?.handleChipPrompt('explain-code') },

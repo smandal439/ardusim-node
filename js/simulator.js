@@ -12,10 +12,13 @@ class ArduinoSimulator {
     this._restartPending = false;
     this.simTime = 0; // ms
     this.speed = 1;
-    this.executionEngine = 'js'; // 'js' | 'avr_firmware'
+    this.executionEngine = 'js'; // 'js' | 'firmware' | 'avr_firmware'
     this._avrFirmwareMode = false;
     this._avrHex = null;
     this._avrRunner = null;
+    this._esp32FirmwareMode = false;
+    this._esp32FirmwareInfo = null;
+    this._esp32Runner = null;
     this.board = 'arduino_uno'; // arduino_uno | esp32_devkit_v1
     this.boardIndex = 0; // 0 = primary, 1 = secondary (for dual-board)
     this.pinStates = {}; // pinKey -> value (0-255, or 0/1)
@@ -3480,7 +3483,7 @@ class ArduinoSimulator {
   }
 
   setExecutionEngine(engine) {
-    this.executionEngine = engine === 'avr_firmware' ? 'avr_firmware' : 'js';
+    this.executionEngine = (engine === 'firmware' || engine === 'avr_firmware') ? 'firmware' : 'js';
   }
 
   /* -------------- COMPILE & RUN -------------- */
@@ -3493,6 +3496,8 @@ class ArduinoSimulator {
 
       this._avrFirmwareMode = false;
       this._avrHex = null;
+      this._esp32FirmwareMode = false;
+      this._esp32FirmwareInfo = null;
 
       // Assembly error returned by plugin transpile
       if (code.startsWith('//__ASM_ERROR__')) {
@@ -3567,17 +3572,20 @@ class ArduinoSimulator {
         return { ok: false, error: 'Assembly library not loaded for ' + this.board };
       }
 
-      // Real AVR Firmware compilation / Intel HEX execution mode (avr8js)
+      // Real Firmware compilation / execution (AVR avr8js or ESP32 QEMU)
       const fw = typeof window !== 'undefined' ? window.ArduSimFirmware : null;
       const isHexInput = fw && typeof fw.isIntelHexText === 'function' && fw.isIntelHexText(code);
-      if (fw && (isHexInput || (this.executionEngine === 'avr_firmware' && !options.fromAutoCompile))) {
-        if (!fw.isAvrFirmwareBoard?.(this.board)) {
-          return {
-            ok: false,
-            error: `AVR Firmware mode supports Arduino Uno, Arduino Nano, and Ardu-PLC 328 (current board: ${this.board}). Switch Engine back to JS Transpiler for this board.`,
-          };
-        }
+      const isFirmwareEngine = this.executionEngine === 'firmware' || this.executionEngine === 'avr_firmware';
+      if (fw && (isHexInput || (isFirmwareEngine && !options.fromAutoCompile))) {
+        const isAvr = Boolean(fw.isAvrFirmwareBoard?.(this.board));
+        const isEsp32 = Boolean(fw.isEsp32FirmwareBoard?.(this.board));
         if (isHexInput) {
+          if (!isAvr) {
+            return {
+              ok: false,
+              error: `Intel HEX execution requires an AVR board (Uno / Nano / Ardu-PLC), current board: ${this.board}.`,
+            };
+          }
           fw.parseIntelHex(code);
           this._avrFirmwareMode = true;
           this._avrHex = code;
@@ -3585,18 +3593,45 @@ class ArduinoSimulator {
           this._compiledJs = '';
           return { ok: true, avrFirmwareMode: true, hex: code };
         }
+        if (!isAvr && !isEsp32) {
+          return {
+            ok: false,
+            error: `Real Firmware mode supports AVR (Uno, Nano, Ardu-PLC) and ESP32 (DevKit V1, S3, C3, CAM); current board: ${this.board}. Switch Engine back to JS Transpiler for this board.`,
+          };
+        }
         const buildRes = await fw.compileViaServer({
           board: this.board,
           code,
           files: options.files,
         });
-        if (!buildRes || !buildRes.ok || !buildRes.hex) {
+        if (!buildRes || !buildRes.ok || (isAvr && !buildRes.hex) || (isEsp32 && !buildRes.flashId && !buildRes.binaryBase64)) {
           return {
             ok: false,
-            error: buildRes?.error || 'AVR firmware compilation failed',
+            error: buildRes?.error || 'Firmware compilation failed',
             diagnostics: buildRes?.diagnostics || [],
             rawError: buildRes?.stderr || buildRes?.error || '',
             missingToolchain: Boolean(buildRes?.missingToolchain),
+          };
+        }
+        if (isEsp32) {
+          this._esp32FirmwareMode = true;
+          this._esp32FirmwareInfo = {
+            board: this.board,
+            flashId: buildRes.flashId,
+            flashBase64: buildRes.binaryBase64,
+            flashBytes: buildRes.flashBytes,
+            qemuMachine: buildRes.qemuMachine,
+            arch: buildRes.arch,
+          };
+          this._compiledCtx = null;
+          this._compiledJs = '';
+          return {
+            ok: true,
+            esp32FirmwareMode: true,
+            cached: Boolean(buildRes.cached),
+            flashId: buildRes.flashId,
+            flashBytes: buildRes.flashBytes,
+            stdout: buildRes.stdout || '',
           };
         }
         this._avrFirmwareMode = true;
@@ -3868,33 +3903,27 @@ class ArduinoSimulator {
 
     // AVR Firmware mode (avr8js)
     if (this._avrFirmwareMode && this._avrHex && window.ArduSimFirmware?.AvrFirmwareRunner) {
-      this._avrRunner = new window.ArduSimFirmware.AvrFirmwareRunner(this._avrHex, this);
-      this._serialLog(`[AVR avr8js] Simulation started (${this._avrRunner.byteCount} bytes flash)\n`, 'system');
-      if (this.onStart) this.onStart();
-      this._fpsInterval = setInterval(() => this._tickFps(), 500);
-      let hadError = false;
-      try {
-        await this._avrRunner.run(() => this.isRunning && runId === this._runSeq);
-      } catch (err) {
-        if (err && err.message !== 'SIMULATION_STOPPED') {
-          hadError = true;
-          const friendly = this._friendlyError(err.message ? err.message : String(err), err instanceof Error ? err : undefined);
-          this._emitError(friendly);
-          this._serialLog('[Error] ' + friendly + '\n', 'error');
-        }
-      } finally {
-        if (this._avrRunner) { this._avrRunner.dispose(); this._avrRunner = null; }
-        if (runId === this._runSeq) {
-          if (this._fpsInterval) { clearInterval(this._fpsInterval); this._fpsInterval = null; }
-          if (this._resumeResolve) { const r = this._resumeResolve; this._resumeResolve = null; r(); }
-        }
-      }
-      if (runId === this._runSeq) {
-        this.isRunning = false;
-        this._serialLog('[AVR avr8js] Simulation stopped\n', 'system');
-        if (this.onStop) this.onStop();
-      }
-      return !hadError;
+      const runner = new window.ArduSimFirmware.AvrFirmwareRunner(this._avrHex, this);
+      return await this._runExternalRunner(
+        runner,
+        '_avrRunner',
+        '[AVR avr8js]',
+        `${runner.byteCount} bytes flash`,
+        runId,
+      );
+    }
+
+    // ESP32 Firmware mode (server-side QEMU)
+    if (this._esp32FirmwareMode && this._esp32FirmwareInfo && window.ArduSimFirmware?.Esp32QemuRunner) {
+      const runner = new window.ArduSimFirmware.Esp32QemuRunner(this._esp32FirmwareInfo, this);
+      const mb = (runner.flashBytes / (1024 * 1024)).toFixed(0);
+      return await this._runExternalRunner(
+        runner,
+        '_esp32Runner',
+        '[ESP32 QEMU]',
+        `${this._esp32FirmwareInfo.qemuMachine || 'esp32'}, ${mb} MB flash`,
+        runId,
+      );
     }
 
     const { keys, vals, fn } = this._compiledCtx;
@@ -4194,9 +4223,43 @@ class ArduinoSimulator {
     return true;
   }
 
+  /* Shared lifecycle helper for real-firmware CPU runners (avr8js / ESP32 QEMU) */
+  async _runExternalRunner(runner, runnerProp, tag, startDetail, runId) {
+    this[runnerProp] = runner;
+    this._serialLog(`${tag} Simulation started${startDetail ? ` (${startDetail})` : ''}\n`, 'system');
+    if (this.onStart) this.onStart();
+    this._fpsInterval = setInterval(() => this._tickFps(), 500);
+    let hadError = false;
+    try {
+      await runner.run(() => this.isRunning && runId === this._runSeq);
+    } catch (err) {
+      if (err && err.message !== 'SIMULATION_STOPPED') {
+        hadError = true;
+        const friendly = this._friendlyError(err.message ? err.message : String(err), err instanceof Error ? err : undefined);
+        this._emitError(friendly);
+        this._serialLog('[Error] ' + friendly + '\n', 'error');
+      }
+    } finally {
+      if (this[runnerProp] === runner) {
+        try { runner.dispose(); } catch { /* noop */ }
+        this[runnerProp] = null;
+      }
+      if (runId === this._runSeq) {
+        if (this._fpsInterval) { clearInterval(this._fpsInterval); this._fpsInterval = null; }
+        if (this._resumeResolve) { const r = this._resumeResolve; this._resumeResolve = null; r(); }
+      }
+    }
+    if (runId === this._runSeq) {
+      this.isRunning = false;
+      this._serialLog(`${tag} Simulation stopped\n`, 'system');
+      if (this.onStop) this.onStop();
+    }
+    return !hadError;
+  }
+
   /* Start execution of already-compiled code (non-blocking, for dual-board parallel run) */
   _startExecution() {
-    if (!this._compiledCtx && !this._assemblyMode && !this._microPythonMode && !this._avrFirmwareMode) return;
+    if (!this._compiledCtx && !this._assemblyMode && !this._microPythonMode && !this._avrFirmwareMode && !this._esp32FirmwareMode) return;
     this.serialBaud = null;
     this.sessionId = Math.random().toString(36).slice(2, 18);
     this.isRunning = true;
@@ -4301,33 +4364,28 @@ class ArduinoSimulator {
 
     // AVR Firmware mode (avr8js)
     if (this._avrFirmwareMode && this._avrHex && window.ArduSimFirmware?.AvrFirmwareRunner) {
-      this._avrRunner = new window.ArduSimFirmware.AvrFirmwareRunner(this._avrHex, this);
-      this._serialLog(`[AVR avr8js] Simulation started (${this._avrRunner.byteCount} bytes flash)\n`, 'system');
-      if (this.onStart) this.onStart();
-      this._fpsInterval = setInterval(() => this._tickFps(), 500);
-      const self = this;
-      (async () => {
-        try {
-          await self._avrRunner.run(() => self.isRunning && runId === self._runSeq);
-        } catch (err) {
-          if (err && err.message !== 'SIMULATION_STOPPED') {
-            const friendly = self._friendlyError(err.message ? err.message : String(err), err instanceof Error ? err : undefined);
-            self._emitError(friendly);
-            self._serialLog('[Error] ' + friendly + '\n', 'error');
-          }
-        } finally {
-          if (self._avrRunner) { self._avrRunner.dispose(); self._avrRunner = null; }
-          if (runId === self._runSeq) {
-            if (self._fpsInterval) { clearInterval(self._fpsInterval); self._fpsInterval = null; }
-            if (self._resumeResolve) { const r = self._resumeResolve; self._resumeResolve = null; r(); }
-          }
-        }
-        if (runId === self._runSeq) {
-          self.isRunning = false;
-          self._serialLog('[AVR avr8js] Simulation stopped\n', 'system');
-          if (self.onStop) self.onStop();
-        }
-      })();
+      const runner = new window.ArduSimFirmware.AvrFirmwareRunner(this._avrHex, this);
+      this._runExternalRunner(
+        runner,
+        '_avrRunner',
+        '[AVR avr8js]',
+        `${runner.byteCount} bytes flash`,
+        runId,
+      );
+      return;
+    }
+
+    // ESP32 Firmware mode (server-side QEMU)
+    if (this._esp32FirmwareMode && this._esp32FirmwareInfo && window.ArduSimFirmware?.Esp32QemuRunner) {
+      const runner = new window.ArduSimFirmware.Esp32QemuRunner(this._esp32FirmwareInfo, this);
+      const mb = (runner.flashBytes / (1024 * 1024)).toFixed(0);
+      this._runExternalRunner(
+        runner,
+        '_esp32Runner',
+        '[ESP32 QEMU]',
+        `${this._esp32FirmwareInfo.qemuMachine || 'esp32'}, ${mb} MB flash`,
+        runId,
+      );
       return;
     }
 
@@ -4464,6 +4522,10 @@ class ArduinoSimulator {
     if (this._avrRunner) {
       try { this._avrRunner.dispose(); } catch (e) { /* noop */ }
       this._avrRunner = null;
+    }
+    if (this._esp32Runner) {
+      try { this._esp32Runner.dispose(); } catch (e) { /* noop */ }
+      this._esp32Runner = null;
     }
     this._hmiOverrides = {};
     this._plcBridge = null;
@@ -4975,6 +5037,9 @@ class ArduinoSimulator {
     }
     if (this._avrRunner && typeof this._avrRunner.sendSerial === 'function') {
       this._avrRunner.sendSerial(text);
+    }
+    if (this._esp32Runner && typeof this._esp32Runner.sendSerial === 'function') {
+      this._esp32Runner.sendSerial(text);
     }
     // Also feed MicroPython UART instances
     if (this._uartChannels) {

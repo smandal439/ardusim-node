@@ -6,6 +6,7 @@ import {
   AVREEPROM,
   AVRIOPort,
   AVRTimer,
+  AVRTWI,
   AVRUSART,
   CPU,
   EEPROMMemoryBackend,
@@ -19,8 +20,10 @@ import {
   timer0Config,
   timer1Config,
   timer2Config,
+  twiConfig,
   usart0Config,
 } from 'avr8js';
+import { createI2cLcdDecoders, createLcdDecoders } from './hd44780Decoder.js';
 import { parseIntelHex } from './intelHex.js';
 
 export const AVR_CLOCK_HZ = 16_000_000;
@@ -103,14 +106,45 @@ export class AvrFirmwareRunner {
     this.timer2 = new AVRTimer(this.cpu, timer2Config);
     this.usart = new AVRUSART(this.cpu, usart0Config, this.clockHz);
     this.adc = new AVRADC(this.cpu, adcConfig);
+    this.twi = new AVRTWI(this.cpu, twiConfig, this.clockHz);
     this.eeprom = new AVREEPROM(this.cpu, new EEPROMMemoryBackend(1024), eepromConfig);
 
     this._serialRxQueue = [];
     this._pinModeCache = new Map();
     this._pinTrack = new Map(); // pinKey -> { highCycles, lastCycle, currentBit, transitions }
+    this._lcdDecoders = createLcdDecoders(sim);
+    this._i2cLcds = createI2cLcdDecoders(sim);
     this._disposed = false;
 
     this._bindPeripherals();
+  }
+
+  _readPinBit(pinNum) {
+    if (pinNum >= 0 && pinNum <= 7) {
+      return this.portD.pinState(pinNum) === PinState.High ? 1 : 0;
+    }
+    if (pinNum >= 8 && pinNum <= 13) {
+      return this.portB.pinState(pinNum - 8) === PinState.High ? 1 : 0;
+    }
+    if (pinNum >= 14 && pinNum <= 19) {
+      return this.portC.pinState(pinNum - 14) === PinState.High ? 1 : 0;
+    }
+    return 0;
+  }
+
+  _pollLcdDecoders() {
+    if (!this._lcdDecoders || this._lcdDecoders.length === 0) return;
+    for (const item of this._lcdDecoders) {
+      const p = item.pins;
+      item.decoder.update({
+        rs: this._readPinBit(p.rs),
+        en: this._readPinBit(p.en),
+        d4: this._readPinBit(p.d4),
+        d5: this._readPinBit(p.d5),
+        d6: this._readPinBit(p.d6),
+        d7: this._readPinBit(p.d7),
+      });
+    }
   }
 
   _syncSerialBaud() {
@@ -134,6 +168,32 @@ export class AvrFirmwareRunner {
       if (sim && typeof sim._serialLog === 'function') {
         sim._serialLog(ch, 'data');
       }
+    };
+
+    let activeI2cLcd = null;
+    this.twi.eventHandler = {
+      start: () => {
+        this.twi.completeStart();
+      },
+      stop: () => {
+        activeI2cLcd = null;
+        this.twi.completeStop();
+      },
+      connectToSlave: (addr) => {
+        activeI2cLcd = this._i2cLcds.get(addr) || null;
+        this.twi.completeConnect(Boolean(activeI2cLcd));
+      },
+      writeByte: (value) => {
+        if (activeI2cLcd) {
+          activeI2cLcd.writePcf8574(value);
+          this.twi.completeWrite(true);
+        } else {
+          this.twi.completeWrite(false);
+        }
+      },
+      readByte: () => {
+        this.twi.completeRead(0xff);
+      },
     };
 
     for (const def of PORT_DEFS) {
@@ -172,6 +232,7 @@ export class AvrFirmwareRunner {
             }
           }
         }
+        this._pollLcdDecoders();
       });
     }
   }

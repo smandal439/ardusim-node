@@ -15,6 +15,7 @@ import { createHttpProxyRouter } from './routes/httpProxy.mjs';
 import { createProjectsRouter } from './routes/projects.mjs';
 import { createRadioRouter } from './routes/radio.mjs';
 import { ensureTLSCert } from './tls.mjs';
+import { createEsp32QemuHub } from './ws/esp32Qemu.mjs';
 import { createRemoteWebSocketHub } from './ws/remote.mjs';
 import { PROJECT_LIMITS } from '../shared/projectSchema.mjs';
 
@@ -119,11 +120,15 @@ export function createApp(overrides = {}) {
   // API routes
   app.use('/api/projects', createProjectsRouter(store, { writeRateLimitMax: overrides.writeRateLimitMax }));
   app.use('/api/examples', createExamplesRouter(config.examplesDir));
-  app.use('/api/compile', createCompileRouter({
+  const compileRouter = createCompileRouter({
     arduinoCliBin: overrides.arduinoCliBin,
     runCli: overrides.runCli,
     compileRateLimitMax: overrides.compileRateLimitMax,
-  }));
+    flashDir: overrides.flashDir,
+    qemuXtensaBin: overrides.qemuXtensaBin,
+    qemuRiscv32Bin: overrides.qemuRiscv32Bin,
+  });
+  app.use('/api/compile', compileRouter);
   app.use('/api/http-proxy', createHttpProxyRouter({ proxyRateLimitMax: overrides.proxyRateLimitMax }));
 
   // Radio streaming routes (Node.js replacement for Python radio_server.py)
@@ -172,18 +177,24 @@ export function createApp(overrides = {}) {
     res.status(404).json({ error: 'Not found' });
   });
 
-  return { app, config, store };
+  return { app, config, store, flashStore: compileRouter.flashStore };
 }
 
 /**
- * Start HTTP (+ optional HTTPS) server with the WebSocket remote hub attached.
+ * Start HTTP (+ optional HTTPS) server with the WebSocket remote & ESP32 QEMU hubs attached.
  */
 export async function startServer(overrides = {}) {
-  const { app, config, store } = createApp(overrides);
+  const { app, config, store, flashStore } = createApp(overrides);
   const wsHub = createRemoteWebSocketHub();
+  const esp32Hub = createEsp32QemuHub({
+    flashStore,
+    resolveQemuBinary: overrides.resolveQemuBinary,
+    spawn: overrides.qemuSpawn,
+  });
 
   const httpServer = http.createServer(app);
   wsHub.attachServer(httpServer);
+  esp32Hub.attachServer(httpServer);
 
   await new Promise((resolve) => {
     httpServer.listen(config.port, config.host, resolve);
@@ -198,6 +209,7 @@ export async function startServer(overrides = {}) {
       const tlsCert = ensureTLSCert(config.certFile, config.keyFile);
       httpsServer = https.createServer(tlsCert, app);
       wsHub.attachServer(httpsServer);
+      esp32Hub.attachServer(httpsServer);
       await new Promise((resolve, reject) => {
         httpsServer.once('error', reject);
         httpsServer.listen(config.httpsPort, config.host, resolve);
@@ -219,11 +231,14 @@ export async function startServer(overrides = {}) {
       console.log(`  HTTPS:   https://${lanIp}:${actualHttpsPort}`);
     }
     console.log(`  WS Hub:  ws://localhost:${actualPort}/ws/remote`);
+    console.log(`  ESP32:   ws://localhost:${actualPort}/ws/esp32`);
     console.log(`  Radio:   http://localhost:${actualPort}/radio\n`);
   }
 
   async function close() {
     wsHub.close();
+    esp32Hub.close();
+    flashStore?.cleanup();
     await new Promise((resolve) => httpServer.close(resolve));
     if (httpsServer) {
       await new Promise((resolve) => httpsServer.close(resolve));
@@ -231,7 +246,7 @@ export async function startServer(overrides = {}) {
     store.close();
   }
 
-  return { app, config, store, httpServer, httpsServer, wsHub, port: actualPort, close };
+  return { app, config, store, httpServer, httpsServer, wsHub, esp32Hub, port: actualPort, close };
 }
 
 // Only auto-start when executed directly (not when imported by tests)

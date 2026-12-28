@@ -5,12 +5,243 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { FIRMWARE_BOARDS, getFirmwareBoardConfig } from '../../shared/firmwareBoards.mjs';
+import {
+  FIRMWARE_BOARDS,
+  getFirmwareBoardConfig,
+  isEsp32FirmwareBoard,
+} from '../../shared/firmwareBoards.mjs';
+import { resolveArduinoCliPath, resolveQemuBinary } from '../utils/toolchains.mjs';
 
 const VALID_FQBN_RE = /^[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+(?::[a-zA-Z0-9_=.,-]+)?$/;
 const SAFE_FILENAME_RE = /^[a-zA-Z0-9_.-]+\.(ino|h|hpp|c|cpp)$/i;
+const VALID_FLASH_ID_RE = /^[a-f0-9]{16,64}$/;
+const VALID_LIB_QUERY_RE = /^[a-zA-Z0-9 _.-]{1,80}$/;
+const VALID_LIB_NAME_RE = /^[a-zA-Z0-9 _.+()/-]{1,100}$/;
+const VALID_LIB_VER_RE = /^[a-zA-Z0-9._+-]{1,32}$/;
 const MAX_CACHE_ENTRIES = 64;
+const MAX_FLASH_ENTRIES = 16;
 const COMPILE_TIMEOUT_MS = 30_000;
+const ESP32_COMPILE_TIMEOUT_MS = 180_000;
+const LIB_OP_TIMEOUT_MS = 120_000;
+const ESP32_FLASH_SIZE_BYTES = 4 * 1024 * 1024;
+const ESP32_WRAP_FLAGS = [
+  '-Wl,--wrap=pinMode',
+  '-Wl,--wrap=digitalWrite',
+  '-Wl,--wrap=digitalRead',
+  '-Wl,--wrap=analogWrite',
+  '-Wl,--wrap=analogRead',
+].join(' ');
+
+const ARDUSIM_QEMU_BRIDGE_CPP = `#include <Arduino.h>
+#include "driver/uart.h"
+#include "freertos/FreeRTOS.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern "C" {
+  void __real_pinMode(uint8_t pin, uint8_t mode);
+  void __real_digitalWrite(uint8_t pin, uint8_t val);
+  int __real_digitalRead(uint8_t pin);
+  void __real_analogWrite(uint8_t pin, int value);
+  int __real_analogRead(uint8_t pin);
+}
+
+static volatile bool g_uart1Ready = false;
+static volatile int8_t g_lastDigitalOut[64];
+static volatile bool g_pinIsOutput[64];
+static volatile int8_t g_virtPinState[64];
+static volatile bool g_hasVirtPinState[64];
+static volatile int16_t g_virtAdcValue[64];
+static volatile bool g_hasVirtAdcValue[64];
+static char g_rxBuf[64];
+static int g_rxLen = 0;
+
+static void ensureUart1() {
+  if (g_uart1Ready) return;
+  for (int i = 0; i < 64; i++) {
+    g_lastDigitalOut[i] = -1;
+  }
+  uart_config_t cfg = {};
+  cfg.baud_rate = 115200;
+  cfg.data_bits = UART_DATA_8_BITS;
+  cfg.parity = UART_PARITY_DISABLE;
+  cfg.stop_bits = UART_STOP_BITS_1;
+  cfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
+  uart_param_config(UART_NUM_1, &cfg);
+  if (uart_driver_install(UART_NUM_1, 512, 0, 0, NULL, 0) == ESP_OK) {
+    g_uart1Ready = true;
+  }
+}
+
+static void sendTelemetry(const char *msg) {
+  if (!msg || xPortInIsrContext()) return;
+  ensureUart1();
+  if (!g_uart1Ready) return;
+  uart_write_bytes(UART_NUM_1, msg, strlen(msg));
+}
+
+static void handleUart1Line(const char *line) {
+  if (!line || !line[0] || line[1] != ':') return;
+  const char kind = line[0];
+  if (kind != 'I' && kind != 'A') return;
+  const char *sep = strchr(line + 2, ':');
+  if (!sep) return;
+  int pin = atoi(line + 2);
+  int val = atoi(sep + 1);
+  if (pin < 0 || pin >= 64) return;
+  if (kind == 'I') {
+    g_virtPinState[pin] = val ? 1 : 0;
+    g_hasVirtPinState[pin] = true;
+  } else {
+    if (val < 0) val = 0;
+    if (val > 4095) val = 4095;
+    g_virtAdcValue[pin] = (int16_t)val;
+    g_hasVirtAdcValue[pin] = true;
+  }
+}
+
+static void pollUart1() {
+  if (xPortInIsrContext()) return;
+  ensureUart1();
+  if (!g_uart1Ready) return;
+  uint8_t ch = 0;
+  while (uart_read_bytes(UART_NUM_1, &ch, 1, 0) > 0) {
+    if (ch == '\\n' || ch == '\\r') {
+      if (g_rxLen > 0) {
+        g_rxBuf[g_rxLen] = '\\0';
+        handleUart1Line(g_rxBuf);
+        g_rxLen = 0;
+      }
+    } else if (g_rxLen < (int)sizeof(g_rxBuf) - 1) {
+      g_rxBuf[g_rxLen++] = (char)ch;
+    } else {
+      g_rxLen = 0;
+    }
+  }
+}
+
+extern "C" void __wrap_pinMode(uint8_t pin, uint8_t mode) {
+  if (pin < 64) {
+    g_lastDigitalOut[pin] = -1;
+    g_pinIsOutput[pin] = (mode & 0x02) != 0;
+  }
+  char buf[32];
+  snprintf(buf, sizeof(buf), "M:%u:%u\\n", (unsigned)pin, (unsigned)mode);
+  sendTelemetry(buf);
+  __real_pinMode(pin, mode);
+}
+
+extern "C" void __wrap_digitalWrite(uint8_t pin, uint8_t val) {
+  int b = val ? 1 : 0;
+  if (pin >= 64 || g_lastDigitalOut[pin] != b) {
+    if (pin < 64) g_lastDigitalOut[pin] = (int8_t)b;
+    char buf[32];
+    snprintf(buf, sizeof(buf), "P:%u:%d\\n", (unsigned)pin, b);
+    sendTelemetry(buf);
+  }
+  __real_digitalWrite(pin, val);
+}
+
+extern "C" int __wrap_digitalRead(uint8_t pin) {
+  pollUart1();
+  int realVal = __real_digitalRead(pin);
+  if (pin < 64) {
+    if (g_hasVirtPinState[pin]) return g_virtPinState[pin];
+    if (g_pinIsOutput[pin] && g_lastDigitalOut[pin] >= 0) return g_lastDigitalOut[pin];
+  }
+  return realVal;
+}
+
+extern "C" void __wrap_analogWrite(uint8_t pin, int value) {
+  int clamped = value < 0 ? 0 : (value > 255 ? 255 : value);
+  if (pin < 64) g_lastDigitalOut[pin] = -1;
+  char buf[32];
+  snprintf(buf, sizeof(buf), "W:%u:%d\\n", (unsigned)pin, clamped);
+  sendTelemetry(buf);
+  __real_analogWrite(pin, value);
+}
+
+extern "C" int __wrap_analogRead(uint8_t pin) {
+  pollUart1();
+  if (pin < 64 && g_hasVirtAdcValue[pin]) {
+    return g_virtAdcValue[pin];
+  }
+  return __real_analogRead(pin);
+}
+`;
+
+export function createEsp32FlashStore(options = {}) {
+  const baseDir = options.flashDir
+    || path.join(os.tmpdir(), `ardusim-esp32-flash-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+  const entries = new Map();
+
+  function put(flashId, buffer) {
+    if (!VALID_FLASH_ID_RE.test(flashId)) {
+      throw new Error('Invalid flashId');
+    }
+    fs.mkdirSync(baseDir, { recursive: true });
+    if (entries.size >= MAX_FLASH_ENTRIES && !entries.has(flashId)) {
+      const oldestId = entries.keys().next().value;
+      const oldest = entries.get(oldestId);
+      entries.delete(oldestId);
+      if (oldest?.filePath) {
+        try { fs.rmSync(oldest.filePath, { force: true }); } catch { /* ignore */ }
+      }
+    }
+    const filePath = path.join(baseDir, `${flashId}.merged.bin`);
+    fs.writeFileSync(filePath, buffer);
+    entries.set(flashId, { filePath, size: buffer.length });
+    return filePath;
+  }
+
+  function getFlashPath(flashId) {
+    if (typeof flashId !== 'string' || !VALID_FLASH_ID_RE.test(flashId)) return null;
+    const item = entries.get(flashId);
+    if (!item || !fs.existsSync(item.filePath)) return null;
+    return item.filePath;
+  }
+
+  function cleanup() {
+    entries.clear();
+    try { fs.rmSync(baseDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+
+  return { baseDir, put, getFlashPath, cleanup };
+}
+
+function inferEsp32Machine(fqbn) {
+  const lower = String(fqbn || '').toLowerCase();
+  if (lower.includes('esp32s3')) return 'esp32s3';
+  if (lower.includes('esp32c3')) return 'esp32c3';
+  return 'esp32';
+}
+
+function buildMergedEsp32Flash(outDir, outputs) {
+  const mergedName = outputs.find((f) => f.toLowerCase().endsWith('.merged.bin'));
+  if (mergedName) {
+    return fs.readFileSync(path.join(outDir, mergedName));
+  }
+
+  const bootloaderName = outputs.find((f) => f.toLowerCase().endsWith('.bootloader.bin'));
+  const partitionsName = outputs.find((f) => f.toLowerCase().endsWith('.partitions.bin'));
+  const appName = outputs.find((f) => {
+    const low = f.toLowerCase();
+    return low.endsWith('.bin') && !low.includes('bootloader') && !low.includes('partitions') && !low.includes('merged');
+  });
+  if (!appName) return null;
+
+  const image = Buffer.alloc(ESP32_FLASH_SIZE_BYTES, 0xff);
+  const copySection = (fileName, offset) => {
+    if (!fileName) return;
+    const data = fs.readFileSync(path.join(outDir, fileName));
+    data.copy(image, offset, 0, Math.min(data.length, image.length - offset));
+  };
+  copySection(bootloaderName, 0x1000);
+  copySection(partitionsName, 0x8000);
+  copySection(appName, 0x10000);
+  return image;
+}
 
 function defaultRunCli(bin, args, timeoutMs = 15_000) {
   return new Promise((resolve, reject) => {
@@ -125,9 +356,11 @@ function parseCliJsonOutput(stdout) {
  */
 export function createCompileRouter(options = {}) {
   const router = Router();
-  const arduinoCliBin = options.arduinoCliBin || process.env.ARDUINO_CLI_PATH || 'arduino-cli';
+  const arduinoCliBin = resolveArduinoCliPath(options.arduinoCliBin);
   const runCli = options.runCli || defaultRunCli;
+  const flashStore = options.flashStore || createEsp32FlashStore({ flashDir: options.flashDir });
   const cache = new Map();
+  router.flashStore = flashStore;
 
   const compileLimiter = rateLimit({
     windowMs: 60_000,
@@ -137,8 +370,86 @@ export function createCompileRouter(options = {}) {
     message: { ok: false, error: 'Compile rate limit exceeded. Try again shortly.' },
   });
 
+  const libLimiter = rateLimit({
+    windowMs: 60_000,
+    max: options.libRateLimitMax ?? 40,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { ok: false, error: 'Library manager rate limit exceeded. Try again shortly.' },
+  });
+
+  const normalizeInstalledLibs = (json) => {
+    const raw = Array.isArray(json?.installed_libraries) ? json.installed_libraries : [];
+    return raw
+      .map((entry) => {
+        const lib = entry?.library || entry || {};
+        return {
+          name: String(lib.name || ''),
+          version: String(lib.version || ''),
+          author: String(lib.author || ''),
+          sentence: String(lib.sentence || ''),
+          category: String(lib.category || ''),
+          architectures: Array.isArray(lib.architectures) ? lib.architectures : [],
+          providesIncludes: Array.isArray(lib.provides_includes) ? lib.provides_includes : [],
+          installed: true,
+        };
+      })
+      .filter((lib) => lib.name)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  };
+
+  const normalizeSearchLibs = (json, installedNames = new Set()) => {
+    const raw = Array.isArray(json?.libraries) ? json.libraries : [];
+    return raw
+      .slice(0, 40)
+      .map((item) => {
+        const relValues = item?.releases && typeof item.releases === 'object' ? Object.values(item.releases) : [];
+        const latest = item?.latest || relValues[relValues.length - 1] || {};
+        const name = String(item?.name || '');
+        return {
+          name,
+          version: String(latest.version || ''),
+          author: String(latest.author || ''),
+          sentence: String(latest.sentence || ''),
+          category: String(latest.category || ''),
+          architectures: Array.isArray(latest.architectures) ? latest.architectures : [],
+          installed: installedNames.has(name),
+        };
+      })
+      .filter((lib) => lib.name);
+  };
+
+  const listInstalledSafe = async () => {
+    const listRes = await runCli(arduinoCliBin, ['lib', 'list', '--format', 'json'], 15_000);
+    if (listRes.code !== 0) {
+      throw new Error(listRes.stderr || 'Failed to list installed libraries');
+    }
+    const listJson = parseCliJsonOutput(listRes.stdout) || {};
+    return normalizeInstalledLibs(listJson);
+  };
+
+  const handleLibError = (res, err, fallbackMsg) => {
+    if (err?.code === 'ENOENT') {
+      return res.status(503).json({
+        ok: false,
+        missingToolchain: true,
+        error: 'arduino-cli not found on server PATH.',
+      });
+    }
+    if (err?.code === 'ETIMEDOUT') {
+      return res.status(504).json({ ok: false, error: err.message });
+    }
+    return res.status(500).json({ ok: false, error: err?.message || fallbackMsg });
+  };
+
+  const getQemuAvailability = () => ({
+    xtensa: Boolean(resolveQemuBinary('xtensa-esp32', options.qemuXtensaBin)),
+    riscv32: Boolean(resolveQemuBinary('riscv32-esp32c3', options.qemuRiscv32Bin)),
+  });
+
   router.get('/status', async (_req, res) => {
     res.set('Cache-Control', 'no-store');
+    const qemu = getQemuAvailability();
     try {
       const ver = await runCli(arduinoCliBin, ['version', '--format', 'json'], 5000);
       if (ver.code !== 0) {
@@ -146,6 +457,7 @@ export function createCompileRouter(options = {}) {
           available: false,
           error: ver.stderr || 'arduino-cli exited non-zero',
           boards: FIRMWARE_BOARDS,
+          qemu,
         });
       }
       const verJson = parseCliJsonOutput(ver.stdout);
@@ -162,6 +474,7 @@ export function createCompileRouter(options = {}) {
         version: verJson?.VersionString || ver.stdout.trim(),
         cores,
         boards: FIRMWARE_BOARDS,
+        qemu,
       });
     } catch (err) {
       return res.json({
@@ -171,6 +484,7 @@ export function createCompileRouter(options = {}) {
           ? 'arduino-cli not found on PATH. Install arduino-cli and run `arduino-cli core install arduino:avr`.'
           : (err?.message || 'Unable to check arduino-cli'),
         boards: FIRMWARE_BOARDS,
+        qemu,
       });
     }
   });
@@ -203,8 +517,21 @@ export function createCompileRouter(options = {}) {
       return res.status(400).json({ ok: false, error: err.message });
     }
 
+    const isEsp32 = isEsp32FirmwareBoard(body.board) || fqbn.startsWith('esp32:');
+    const useQemuBridge = isEsp32 && body.qemuBridge !== false;
+    const defaultLedPin = boardCfg?.id === 'esp32_cam'
+      ? 4
+      : boardCfg?.id === 'esp32_s3'
+        ? 48
+        : boardCfg?.id === 'esp32_c3'
+          ? 8
+          : 2;
+    const needsLedCompat = isEsp32 && Object.values(files).some(
+      (src) => /\b(?:LED_BUILTIN|BUILTIN_LED)\b/.test(src) && !/#\s*define\s+(?:LED_BUILTIN|BUILTIN_LED)\b/.test(src),
+    );
+
     const hash = crypto.createHash('sha256');
-    hash.update(fqbn + '\n');
+    hash.update(fqbn + '\n' + (useQemuBridge ? 'qemu-bridge-v1\n' : '') + (needsLedCompat ? `led-${defaultLedPin}\n` : ''));
     for (const name of Object.keys(files).sort()) {
       hash.update(name + '\0' + files[name] + '\0');
     }
@@ -212,7 +539,11 @@ export function createCompileRouter(options = {}) {
 
     if (cache.has(cacheKey)) {
       const cached = cache.get(cacheKey);
-      return res.json({ ...cached, cached: true });
+      const flashStillPresent = cached.format !== 'esp32-flash' || Boolean(flashStore.getFlashPath(cached.flashId));
+      if (flashStillPresent) {
+        return res.json({ ...cached, cached: true });
+      }
+      cache.delete(cacheKey);
     }
 
     const workRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ardusim-build-'));
@@ -222,17 +553,46 @@ export function createCompileRouter(options = {}) {
     fs.mkdirSync(outDir, { recursive: true });
 
     try {
+      if (needsLedCompat && !Object.prototype.hasOwnProperty.call(files, 'ardusim_esp32_compat.h')) {
+        const compatHeader = [
+          '#pragma once',
+          '#include <Arduino.h>',
+          '#ifndef LED_BUILTIN',
+          `#define LED_BUILTIN ${defaultLedPin}`,
+          '#define BUILTIN_LED LED_BUILTIN',
+          '#endif',
+          '',
+        ].join('\n');
+        fs.writeFileSync(path.join(sketchDir, 'ardusim_esp32_compat.h'), compatHeader, 'utf8');
+      }
+
       for (const [name, content] of Object.entries(files)) {
         const target = name.toLowerCase().endsWith('.ino') && name !== 'sketch.ino'
           ? 'sketch.ino'
           : name;
-        fs.writeFileSync(path.join(sketchDir, target), content, 'utf8');
+        const shouldPrependCompat = needsLedCompat
+          && target.toLowerCase().endsWith('.ino')
+          && !content.includes('ardusim_esp32_compat.h');
+        const finalContent = shouldPrependCompat
+          ? `#include "ardusim_esp32_compat.h"\n#line 1 "${target}"\n${content}`
+          : content;
+        fs.writeFileSync(path.join(sketchDir, target), finalContent, 'utf8');
       }
+
+      if (useQemuBridge && !Object.prototype.hasOwnProperty.call(files, 'ardusim_qemu_bridge.cpp')) {
+        fs.writeFileSync(path.join(sketchDir, 'ardusim_qemu_bridge.cpp'), ARDUSIM_QEMU_BRIDGE_CPP, 'utf8');
+      }
+
+      const cliArgs = ['compile', '--fqbn', fqbn, '--output-dir', outDir, '--format', 'json'];
+      if (useQemuBridge) {
+        cliArgs.push('--build-property', `compiler.c.elf.extra_flags=${ESP32_WRAP_FLAGS}`);
+      }
+      cliArgs.push(sketchDir);
 
       const cliRes = await runCli(
         arduinoCliBin,
-        ['compile', '--fqbn', fqbn, '--output-dir', outDir, '--format', 'json', sketchDir],
-        options.timeoutMs || COMPILE_TIMEOUT_MS,
+        cliArgs,
+        options.timeoutMs || (isEsp32 ? ESP32_COMPILE_TIMEOUT_MS : COMPILE_TIMEOUT_MS),
       );
 
       const cliJson = parseCliJsonOutput(cliRes.stdout);
@@ -256,6 +616,42 @@ export function createCompileRouter(options = {}) {
       }
 
       const outputs = fs.existsSync(outDir) ? fs.readdirSync(outDir) : [];
+
+      if (isEsp32) {
+        const mergedFlash = buildMergedEsp32Flash(outDir, outputs);
+        if (!mergedFlash) {
+          return res.status(500).json({
+            ok: false,
+            fqbn,
+            error: 'Compilation succeeded but produced no merged ESP32 flash image',
+            stdout: compilerOut,
+            stderr: compilerErr,
+          });
+        }
+        flashStore.put(cacheKey, mergedFlash);
+        const qemuMachine = boardCfg?.qemuMachine || inferEsp32Machine(fqbn);
+        const payload = {
+          ok: true,
+          cached: false,
+          fqbn,
+          arch: boardCfg?.arch || (qemuMachine === 'esp32c3' ? 'riscv32-esp32c3' : `xtensa-${qemuMachine}`),
+          qemuMachine,
+          format: 'esp32-flash',
+          flashId: cacheKey,
+          flashBytes: mergedFlash.length,
+          binaryBase64: body.includeBinary === true ? mergedFlash.toString('base64') : undefined,
+          diagnostics,
+          stdout: compilerOut,
+          stderr: compilerErr,
+        };
+        if (cache.size >= MAX_CACHE_ENTRIES) {
+          const oldestKey = cache.keys().next().value;
+          cache.delete(oldestKey);
+        }
+        cache.set(cacheKey, payload);
+        return res.json(payload);
+      }
+
       const hexFile = outputs.find((f) => f.toLowerCase().endsWith('.ino.hex') || f.toLowerCase().endsWith('.hex'));
       const binFile = outputs.find((f) => f.toLowerCase().endsWith('.ino.bin') || f.toLowerCase().endsWith('.bin'));
       const uf2File = outputs.find((f) => f.toLowerCase().endsWith('.uf2'));
@@ -305,6 +701,107 @@ export function createCompileRouter(options = {}) {
       return res.status(500).json({ ok: false, error: err?.message || 'Compilation failed' });
     } finally {
       try { fs.rmSync(workRoot, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  });
+
+  router.get('/libs', libLimiter, async (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      const libraries = await listInstalledSafe();
+      return res.json({ ok: true, libraries });
+    } catch (err) {
+      return handleLibError(res, err, 'Failed to list libraries');
+    }
+  });
+
+  router.get('/libs/search', libLimiter, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (!VALID_LIB_QUERY_RE.test(q)) {
+      return res.status(400).json({ ok: false, error: 'Enter a valid library search query (1-80 alphanumeric/space/._- chars).' });
+    }
+    try {
+      let installed = [];
+      try { installed = await listInstalledSafe(); } catch { /* ignore */ }
+      const installedNames = new Set(installed.map((l) => l.name));
+
+      let searchRes = await runCli(arduinoCliBin, ['lib', 'search', q, '--format', 'json'], 30_000);
+      if (searchRes.code !== 0) {
+        await runCli(arduinoCliBin, ['lib', 'update-index'], 60_000).catch(() => null);
+        searchRes = await runCli(arduinoCliBin, ['lib', 'search', q, '--format', 'json'], 30_000);
+      }
+      if (searchRes.code !== 0) {
+        return res.status(400).json({
+          ok: false,
+          error: (searchRes.stderr || 'Library search failed').trim(),
+        });
+      }
+      const json = parseCliJsonOutput(searchRes.stdout) || {};
+      return res.json({ ok: true, query: q, libraries: normalizeSearchLibs(json, installedNames) });
+    } catch (err) {
+      return handleLibError(res, err, 'Library search failed');
+    }
+  });
+
+  router.post('/libs/install', libLimiter, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const contentType = req.headers['content-type'] || '';
+    if (!contentType.includes('application/json')) {
+      return res.status(415).json({ ok: false, error: 'Unsupported Media Type: expected application/json' });
+    }
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const version = typeof req.body?.version === 'string' ? req.body.version.trim() : '';
+    if (!VALID_LIB_NAME_RE.test(name)) {
+      return res.status(400).json({ ok: false, error: 'Invalid library name' });
+    }
+    if (version && !VALID_LIB_VER_RE.test(version)) {
+      return res.status(400).json({ ok: false, error: 'Invalid library version' });
+    }
+    const spec = version ? `${name}@${version}` : name;
+    try {
+      let instRes = await runCli(arduinoCliBin, ['lib', 'install', spec, '--format', 'json'], LIB_OP_TIMEOUT_MS);
+      if (instRes.code !== 0 && /index|not found|refresh/i.test(`${instRes.stderr} ${instRes.stdout}`)) {
+        await runCli(arduinoCliBin, ['lib', 'update-index'], 60_000).catch(() => null);
+        instRes = await runCli(arduinoCliBin, ['lib', 'install', spec, '--format', 'json'], LIB_OP_TIMEOUT_MS);
+      }
+      if (instRes.code !== 0) {
+        const parsedErr = parseCliJsonOutput(instRes.stdout);
+        return res.status(400).json({
+          ok: false,
+          error: (parsedErr?.error || instRes.stderr || `Failed to install ${spec}`).trim(),
+        });
+      }
+      cache.clear();
+      const libraries = await listInstalledSafe().catch(() => []);
+      return res.json({ ok: true, name, version: version || undefined, libraries });
+    } catch (err) {
+      return handleLibError(res, err, `Failed to install ${spec}`);
+    }
+  });
+
+  router.post('/libs/uninstall', libLimiter, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const contentType = req.headers['content-type'] || '';
+    if (!contentType.includes('application/json')) {
+      return res.status(415).json({ ok: false, error: 'Unsupported Media Type: expected application/json' });
+    }
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    if (!VALID_LIB_NAME_RE.test(name)) {
+      return res.status(400).json({ ok: false, error: 'Invalid library name' });
+    }
+    try {
+      const remRes = await runCli(arduinoCliBin, ['lib', 'uninstall', name, '--format', 'json'], 30_000);
+      if (remRes.code !== 0) {
+        return res.status(400).json({
+          ok: false,
+          error: (remRes.stderr || `Failed to uninstall ${name}`).trim(),
+        });
+      }
+      cache.clear();
+      const libraries = await listInstalledSafe().catch(() => []);
+      return res.json({ ok: true, name, libraries });
+    } catch (err) {
+      return handleLibError(res, err, `Failed to uninstall ${name}`);
     }
   });
 
