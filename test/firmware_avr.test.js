@@ -165,12 +165,12 @@ describe('AvrFirmwareRunner (avr8js ATmega328P)', () => {
     ]);
     const sim = createMockSim();
     const runner = new AvrFirmwareRunner(hex, sim);
-    // Warm up V8 JIT, then verify wall-clock pacing over 600ms
+    // Warm up V8 JIT, then verify wall-clock pacing over 900ms
     runner.stepCycles(200_000);
     const startSimTime = sim.simTime;
 
     let active = true;
-    setTimeout(() => { active = false; }, 600);
+    setTimeout(() => { active = false; }, 900);
     await runner.run(() => active);
 
     expect(sim.serialBaud).toBe(115200);

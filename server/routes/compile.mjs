@@ -398,10 +398,18 @@ export function createCompileRouter(options = {}) {
       .sort((a, b) => a.name.localeCompare(b.name));
   };
 
-  const normalizeSearchLibs = (json, installedNames = new Set()) => {
+  const normalizeSearchLibs = (json, installedNames = new Set(), query = '') => {
+    const qLow = String(query || '').trim().toLowerCase();
     const raw = Array.isArray(json?.libraries) ? json.libraries : [];
+    const rank = (name) => {
+      const n = name.toLowerCase();
+      if (!qLow) return 3;
+      if (n === qLow) return 0;
+      if (n.startsWith(qLow)) return 1;
+      if (n.includes(qLow)) return 2;
+      return 3;
+    };
     return raw
-      .slice(0, 40)
       .map((item) => {
         const relValues = item?.releases && typeof item.releases === 'object' ? Object.values(item.releases) : [];
         const latest = item?.latest || relValues[relValues.length - 1] || {};
@@ -416,11 +424,13 @@ export function createCompileRouter(options = {}) {
           installed: installedNames.has(name),
         };
       })
-      .filter((lib) => lib.name);
+      .filter((lib) => lib.name)
+      .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
+      .slice(0, 40);
   };
 
   const listInstalledSafe = async () => {
-    const listRes = await runCli(arduinoCliBin, ['lib', 'list', '--format', 'json'], 15_000);
+    const listRes = await runCli(arduinoCliBin, ['lib', 'list', '--format', 'json'], 30_000);
     if (listRes.code !== 0) {
       throw new Error(listRes.stderr || 'Failed to list installed libraries');
     }
@@ -725,10 +735,18 @@ export function createCompileRouter(options = {}) {
       try { installed = await listInstalledSafe(); } catch { /* ignore */ }
       const installedNames = new Set(installed.map((l) => l.name));
 
-      let searchRes = await runCli(arduinoCliBin, ['lib', 'search', q, '--format', 'json'], 30_000);
+      let searchRes = await runCli(
+        arduinoCliBin,
+        ['lib', 'search', q, '--omit-releases-details', '--format', 'json'],
+        90_000,
+      );
       if (searchRes.code !== 0) {
-        await runCli(arduinoCliBin, ['lib', 'update-index'], 60_000).catch(() => null);
-        searchRes = await runCli(arduinoCliBin, ['lib', 'search', q, '--format', 'json'], 30_000);
+        await runCli(arduinoCliBin, ['lib', 'update-index'], 90_000).catch(() => null);
+        searchRes = await runCli(
+          arduinoCliBin,
+          ['lib', 'search', q, '--omit-releases-details', '--format', 'json'],
+          90_000,
+        );
       }
       if (searchRes.code !== 0) {
         return res.status(400).json({
@@ -737,7 +755,7 @@ export function createCompileRouter(options = {}) {
         });
       }
       const json = parseCliJsonOutput(searchRes.stdout) || {};
-      return res.json({ ok: true, query: q, libraries: normalizeSearchLibs(json, installedNames) });
+      return res.json({ ok: true, query: q, libraries: normalizeSearchLibs(json, installedNames, q) });
     } catch (err) {
       return handleLibError(res, err, 'Library search failed');
     }
