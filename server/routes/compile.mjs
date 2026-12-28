@@ -35,9 +35,41 @@ const ESP32_WRAP_FLAGS = [
 const ARDUSIM_QEMU_BRIDGE_CPP = `#include <Arduino.h>
 #include "driver/uart.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if defined(__XTENSA__)
+#include "esp_freertos_hooks.h"
+extern "C" uint32_t esp_rom_get_cpu_ticks_per_us();
+
+// Under QEMU without icount, CCOUNT can advance past CCOMPARE0 during boot,
+// stalling FreeRTOS ticks for a full 32-bit wrap (~17.9s @ 240 MHz) on first delay().
+static bool IRAM_ATTR qemuSyncTickTimer() {
+  uint32_t ticksPerUs = esp_rom_get_cpu_ticks_per_us();
+  if (ticksPerUs == 0) ticksPerUs = 240;
+  uint32_t tickCycles = (ticksPerUs * 1000000U) / configTICK_RATE_HZ;
+  uint32_t maxAhead = tickCycles * 4U;
+  uint32_t ps = portSET_INTERRUPT_MASK_FROM_ISR();
+  uint32_t cc = 0;
+  uint32_t cmp0 = 0;
+  asm volatile("rsr %0, ccount" : "=a"(cc));
+  asm volatile("rsr %0, ccompare0" : "=a"(cmp0));
+  if ((uint32_t)(cmp0 - cc) > maxAhead) {
+    uint32_t next = cc + tickCycles;
+    asm volatile("wsr %0, ccompare0; esync" :: "a"(next));
+  }
+  portCLEAR_INTERRUPT_MASK_FROM_ISR(ps);
+  return true;
+}
+
+__attribute__((constructor)) static void registerQemuTickFix() {
+  for (UBaseType_t cpu = 0; cpu < portNUM_PROCESSORS; cpu++) {
+    esp_register_freertos_idle_hook_for_cpu(qemuSyncTickTimer, cpu);
+  }
+}
+#endif
 
 extern "C" {
   void __real_pinMode(uint8_t pin, uint8_t mode);
@@ -541,7 +573,7 @@ export function createCompileRouter(options = {}) {
     );
 
     const hash = crypto.createHash('sha256');
-    hash.update(fqbn + '\n' + (useQemuBridge ? 'qemu-bridge-v1\n' : '') + (needsLedCompat ? `led-${defaultLedPin}\n` : ''));
+    hash.update(fqbn + '\n' + (useQemuBridge ? 'qemu-bridge-v2\n' : '') + (needsLedCompat ? `led-${defaultLedPin}\n` : ''));
     for (const name of Object.keys(files).sort()) {
       hash.update(name + '\0' + files[name] + '\0');
     }

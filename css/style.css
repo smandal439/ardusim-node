@@ -569,10 +569,23 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .sim-status-sep { color: var(--text-muted); }
 #sim-time { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--accent); }
-#compile-status { font-size: 12px; font-weight: 600; transition: color var(--trans-fast); }
+#compile-status { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; transition: color var(--trans-fast); }
 #compile-status.ok    { color: var(--run-color); }
 #compile-status.error { color: var(--stop-color); }
 #compile-status.warn  { color: var(--warn-color); }
+.compile-time {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.14);
+  white-space: nowrap;
+}
+.compile-time.hidden { display: none; }
 
 .sim-statusbar .autosave-status {
   margin-left: auto;

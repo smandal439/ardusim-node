@@ -2255,32 +2255,35 @@ void loop() {
 
     // Compile Board 1 first (compile only, don't block)
     this._setRunningState(true);
-    this._updateCompileStatus('Compiling…');
+    this._startCompileTimer('Compiling…');
     let result1;
     try {
       const files = this.editor?.getAllFiles?.();
       result1 = await this.sim.compile(code, { files });
     } catch (err) {
+      const elapsed = this._stopCompileTimer();
       console.error('[ArduSim] Board 1 compile error:', err);
-      this._updateCompileStatus('Board 1 compile failed');
-      this.output?.log(`Board 1 failed: ${err && err.message ? err.message : err}`, 'error');
+      this._updateCompileStatus(`Board 1 compile failed (${elapsed})`);
+      this.output?.log(`Board 1 failed (${elapsed}): ${err && err.message ? err.message : err}`, 'error');
       this.showToast('Board 1 compilation failed', 'error');
       this._setRunningState(false);
       return;
     }
     if (this._pendingRunEpoch !== this._runEpoch) {
+      this._stopCompileTimer({ hide: true });
       this._updateCompileStatus('Stopped');
       return;
     }
     if (!result1 || !result1.ok) {
+      const elapsed = this._stopCompileTimer();
       this._setRunningState(false);
-      this._updateCompileStatus('Board 1 compile failed');
+      this._updateCompileStatus(`Board 1 compile failed (${elapsed})`);
       const errMsg = result1 && result1.error ? result1.error : 'Unknown compile error';
       const rawMsg = result1 && result1.rawError ? result1.rawError : '';
       if (result1?.diagnostics?.length && this.editor?.showDiagnostics) {
         this.editor.showDiagnostics(result1.diagnostics);
       }
-      this.output?.log('Board 1 compile failed:', 'error');
+      this.output?.log(`Board 1 compile failed (${elapsed}):`, 'error');
       this.output?.log(errMsg, 'error');
       if (rawMsg && rawMsg !== errMsg) this.output?.log('Raw: ' + rawMsg, 'error');
       return;
@@ -2308,9 +2311,10 @@ void loop() {
     }
 
     // Both compiled — run them in parallel (don't await)
+    const compileElapsed = this._stopCompileTimer({ cached: Boolean(result1.cached) });
     this._updateCompileStatus(hasBoard2 ? 'Running (2 boards)' : 'Running');
     this._updateStatus('Simulation running');
-    this.output?.log('Compile OK — running simulation' + (hasBoard2 ? ' (2 boards)' : ''), 'success');
+    this.output?.log(`Compile OK in ${compileElapsed}${result1.cached ? ' (cached)' : ''} — running simulation${hasBoard2 ? ' (2 boards)' : ''}`, 'success');
 
     // Reset state for Board 1
     window.NetworkPacketBus?.reset();
@@ -2336,6 +2340,9 @@ void loop() {
 
   stop() {
     this._webTabAutoOpened = false;
+    if (this._compileTimerId) {
+      this._stopCompileTimer({ hide: true });
+    }
     if (this.webBrowser && typeof this.webBrowser.stopTimers === 'function') {
       this.webBrowser.stopTimers();
     }
@@ -4094,6 +4101,45 @@ _newProject() {
     if (el) el.textContent = `● ${msg}`;
   }
 
+  _startCompileTimer(label = 'Compiling…') {
+    if (this._compileTimerId) {
+      clearInterval(this._compileTimerId);
+      this._compileTimerId = null;
+    }
+    this._compileStartedAt = performance.now();
+    const timeEl = document.getElementById('compile-time');
+    const renderTick = () => {
+      const elapsedSec = ((performance.now() - this._compileStartedAt) / 1000).toFixed(1);
+      this._updateCompileStatus(`${label} ${elapsedSec}s`);
+      if (timeEl) {
+        timeEl.textContent = `⏱ ${elapsedSec}s`;
+        timeEl.classList.remove('hidden');
+      }
+    };
+    renderTick();
+    this._compileTimerId = setInterval(renderTick, 100);
+  }
+
+  _stopCompileTimer({ cached = false, hide = false } = {}) {
+    if (this._compileTimerId) {
+      clearInterval(this._compileTimerId);
+      this._compileTimerId = null;
+    }
+    const elapsedMs = this._compileStartedAt ? Math.max(0, performance.now() - this._compileStartedAt) : 0;
+    this._compileStartedAt = null;
+    const formatted = `${(elapsedMs / 1000).toFixed(2)}s`;
+    const timeEl = document.getElementById('compile-time');
+    if (timeEl) {
+      if (hide) {
+        timeEl.classList.add('hidden');
+      } else {
+        timeEl.textContent = `⏱ ${formatted}${cached ? ' (cached)' : ''}`;
+        timeEl.classList.remove('hidden');
+      }
+    }
+    return formatted;
+  }
+
   /* ---------------------- MODALS ---------------------- */
   _showModal(modalId) {
     const overlay = document.getElementById('modal-overlay');
@@ -5113,7 +5159,7 @@ _newProject() {
       return false;
     }
     this._syncBoardFromCanvas();
-    this._updateCompileStatus('Verifying…');
+    this._startCompileTimer('Verifying…');
     this._updateStatus('Verifying sketch');
     this.serial?.log('Verifying sketch…', 'system');
     this.output?.log('Verifying sketch…', 'system');
@@ -5124,24 +5170,27 @@ _newProject() {
       const files = this.editor?.getAllFiles?.();
       result = await this.sim.compile(code, { files });
     } catch (err) {
+      const elapsed = this._stopCompileTimer();
       console.error('[ArduSim] Verify error:', err);
-      this._updateCompileStatus('Verification failed');
+      this._updateCompileStatus(`Verification failed (${elapsed})`);
       this._updateStatus('Verification failed');
-      this.output?.log(`Verification failed unexpectedly: ${err && err.message ? err.message : err}`, 'error');
+      this.output?.log(`Verification failed unexpectedly (${elapsed}): ${err && err.message ? err.message : err}`, 'error');
       this.showToast('Verification failed unexpectedly', 'error');
       return false;
     }
     if (result.ok) {
-      this._updateCompileStatus('Verified ✓');
+      const elapsed = this._stopCompileTimer({ cached: Boolean(result.cached) });
+      this._updateCompileStatus(`Verified ✓ (${elapsed})`);
       this._updateStatus('Verification succeeded');
-      this.output?.log('✓ Sketch verified — no errors found', 'success');
-      this.showToast('✓ Sketch verified — no errors found!', 'success');
+      this.output?.log(`✓ Sketch verified in ${elapsed}${result.cached ? ' (cached)' : ''} — no errors found`, 'success');
+      this.showToast(`✓ Sketch verified in ${elapsed} — no errors found!`, 'success');
       return true;
     }
 
-    this._updateCompileStatus(`Error: ${result.error}`);
+    const elapsed = this._stopCompileTimer();
+    this._updateCompileStatus(`Error (${elapsed}): ${result.error}`);
     this._updateStatus('Verification failed');
-    this.output?.log(`Error: ${result.error}`, 'error');
+    this.output?.log(`Error (${elapsed}): ${result.error}`, 'error');
     this.showToast(result.error || 'Verification failed', 'error');
     if (this.editor) {
       if (result.diagnostics?.length && this.editor.showDiagnostics) {
