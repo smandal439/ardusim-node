@@ -7550,6 +7550,9 @@ class CircuitCanvas {
           }
           const digitalVal = voltage >= maxV / 2 ? 1 : 0;
           const currentVal = boardSim.pinStates?.[key];
+          if (currentVal > 1 && (!net.sources || net.sources.length === 0) && (!net.grounds || net.grounds.length === 0)) {
+            continue;
+          }
           const defaultVal = mode === 'INPUT_PULLUP' ? 1 : 0;
           if (digitalVal !== (currentVal ?? defaultVal)) {
             boardSim.setPinState(key, digitalVal);

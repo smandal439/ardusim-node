@@ -37,6 +37,13 @@ const ESP32_WRAP_FLAGS = [
   '-Wl,--wrap=digitalRead',
   '-Wl,--wrap=analogWrite',
   '-Wl,--wrap=analogRead',
+  '-Wl,--wrap=ledcAttach',
+  '-Wl,--wrap=ledcAttachChannel',
+  '-Wl,--wrap=ledcWrite',
+  '-Wl,--wrap=ledcWriteTone',
+  '-Wl,--wrap=ledcDetach',
+  '-Wl,--wrap=pulseIn',
+  '-Wl,--wrap=pulseInLong',
 ].join(' ');
 
 const ESP32_I2C_WRAP_FLAGS = [
@@ -128,6 +135,13 @@ extern "C" {
   int __real_digitalRead(uint8_t pin);
   void __real_analogWrite(uint8_t pin, int value);
   int __real_analogRead(uint8_t pin);
+  bool __real_ledcAttach(uint8_t pin, uint32_t freq, uint8_t resolution);
+  bool __real_ledcAttachChannel(uint8_t pin, uint32_t freq, uint8_t resolution, uint8_t channel);
+  bool __real_ledcWrite(uint8_t pin, uint32_t duty);
+  uint32_t __real_ledcWriteTone(uint8_t pin, uint32_t freq);
+  bool __real_ledcDetach(uint8_t pin);
+  unsigned long __real_pulseIn(uint8_t pin, uint8_t state, unsigned long timeout);
+  unsigned long __real_pulseInLong(uint8_t pin, uint8_t state, unsigned long timeout);
 }
 
 static volatile bool g_uart1Ready = false;
@@ -137,6 +151,10 @@ static volatile int8_t g_virtPinState[64];
 static volatile bool g_hasVirtPinState[64];
 static volatile int16_t g_virtAdcValue[64];
 static volatile bool g_hasVirtAdcValue[64];
+static volatile uint32_t g_virtPulseUs[64];
+static volatile bool g_hasVirtPulseUs[64];
+static volatile uint32_t g_ledcFreq[64];
+static volatile uint8_t g_ledcRes[64];
 static char g_rxBuf[256];
 static int g_rxLen = 0;
 static volatile bool g_i2cReadReady = false;
@@ -198,7 +216,7 @@ static void handleUart1Line(const char *line) {
     g_i2cReadReady = true;
     return;
   }
-  if (kind != 'I' && kind != 'A') return;
+  if (kind != 'I' && kind != 'A' && kind != 'H') return;
   const char *sep = strchr(line + 2, ':');
   if (!sep) return;
   int pin = atoi(line + 2);
@@ -207,6 +225,9 @@ static void handleUart1Line(const char *line) {
   if (kind == 'I') {
     g_virtPinState[pin] = val ? 1 : 0;
     g_hasVirtPinState[pin] = true;
+  } else if (kind == 'H') {
+    g_virtPulseUs[pin] = val > 0 ? (uint32_t)val : 0;
+    g_hasVirtPulseUs[pin] = val > 0;
   } else {
     if (val < 0) val = 0;
     if (val > 4095) val = 4095;
@@ -309,6 +330,91 @@ extern "C" int __wrap_analogRead(uint8_t pin) {
   }
   return __real_analogRead(pin);
 }
+
+extern "C" bool __wrap_ledcAttach(uint8_t pin, uint32_t freq, uint8_t resolution) {
+  if (pin < 64) {
+    g_ledcFreq[pin] = freq;
+    g_ledcRes[pin] = resolution;
+  }
+  return __real_ledcAttach(pin, freq, resolution);
+}
+
+extern "C" bool __wrap_ledcAttachChannel(uint8_t pin, uint32_t freq, uint8_t resolution, uint8_t channel) {
+  if (pin < 64) {
+    g_ledcFreq[pin] = freq;
+    g_ledcRes[pin] = resolution;
+  }
+  return __real_ledcAttachChannel(pin, freq, resolution, channel);
+}
+
+extern "C" bool __wrap_ledcWrite(uint8_t pin, uint32_t duty) {
+  if (pin < 64) {
+    uint8_t res = g_ledcRes[pin] > 0 && g_ledcRes[pin] <= 20 ? g_ledcRes[pin] : 8;
+    uint32_t maxDuty = (1UL << res) - 1UL;
+    if (maxDuty == 0) maxDuty = 255;
+    uint32_t freq = g_ledcFreq[pin];
+    if (freq >= 30 && freq <= 100 && duty > 0) {
+      double dutyUs = ((double)duty / (double)maxDuty) * (1000000.0 / (double)freq);
+      if (dutyUs >= 450.0 && dutyUs <= 2600.0) {
+        int angle = (int)(((dutyUs - 544.0) / (2400.0 - 544.0)) * 180.0 + 0.5);
+        if (angle < 0) angle = 0;
+        if (angle > 180) angle = 180;
+        char buf[32];
+        snprintf(buf, sizeof(buf), "S:%u:%d\\n", (unsigned)pin, angle);
+        sendTelemetry(buf);
+        return __real_ledcWrite(pin, duty);
+      }
+    }
+    int pwm255 = (int)((duty * 255UL) / maxDuty);
+    if (pwm255 < 0) pwm255 = 0;
+    if (pwm255 > 255) pwm255 = 255;
+    char buf[32];
+    snprintf(buf, sizeof(buf), "W:%u:%d\\n", (unsigned)pin, pwm255);
+    sendTelemetry(buf);
+  }
+  return __real_ledcWrite(pin, duty);
+}
+
+extern "C" uint32_t __wrap_ledcWriteTone(uint8_t pin, uint32_t freq) {
+  if (pin < 64) {
+    g_ledcFreq[pin] = freq;
+    char buf[32];
+    snprintf(buf, sizeof(buf), "T:%u:%u\\n", (unsigned)pin, (unsigned)freq);
+    sendTelemetry(buf);
+  }
+  return __real_ledcWriteTone(pin, freq);
+}
+
+extern "C" bool __wrap_ledcDetach(uint8_t pin) {
+  if (pin < 64) {
+    g_ledcFreq[pin] = 0;
+    g_ledcRes[pin] = 0;
+    char buf[32];
+    snprintf(buf, sizeof(buf), "T:%u:0\\n", (unsigned)pin);
+    sendTelemetry(buf);
+  }
+  return __real_ledcDetach(pin);
+}
+
+extern "C" unsigned long __wrap_pulseIn(uint8_t pin, uint8_t state, unsigned long timeout) {
+  pollUart1();
+  if (pin < 64 && g_hasVirtPulseUs[pin] && state) {
+    uint32_t us = g_virtPulseUs[pin];
+    if (us > 0 && us <= timeout) return (unsigned long)us;
+    return 0;
+  }
+  return __real_pulseIn(pin, state, timeout);
+}
+
+extern "C" unsigned long __wrap_pulseInLong(uint8_t pin, uint8_t state, unsigned long timeout) {
+  pollUart1();
+  if (pin < 64 && g_hasVirtPulseUs[pin] && state) {
+    uint32_t us = g_virtPulseUs[pin];
+    if (us > 0 && us <= timeout) return (unsigned long)us;
+    return 0;
+  }
+  return __real_pulseInLong(pin, state, timeout);
+}
 `;
 
 const ARDUSIM_QEMU_I2C_BRIDGE_CPP = `#include <Arduino.h>
@@ -358,9 +464,9 @@ extern "C" esp_err_t __wrap_i2cWrite(uint8_t i2c_num, uint16_t address, const ui
   if (size == 1 && buff) {
     g_i2cReg[a] = buff[0];
   }
-  char msg[280];
+  static char msg[2200];
   int pos = snprintf(msg, sizeof(msg), "I2W:%02X:", (unsigned)a);
-  size_t limit = size > 64 ? 64 : size;
+  size_t limit = size > 1032 ? 1032 : size;
   for (size_t i = 0; i < limit && pos < (int)sizeof(msg) - 3; i++) {
     pos += snprintf(msg + pos, sizeof(msg) - pos, "%02X", (unsigned)buff[i]);
   }
@@ -1479,7 +1585,7 @@ export function createCompileRouter(options = {}) {
     const hash = crypto.createHash('sha256');
     hash.update(
       fqbn + '\n'
-      + (useQemuBridge ? 'qemu-bridge-v3\n' : '')
+      + (useQemuBridge ? 'qemu-bridge-v4\n' : '')
       + (needsI2cBridge ? 'i2c-bridge-v1\n' : '')
       + (needsWifiShim ? 'wifi-shim-v1\n' : '')
       + (needsLedCompat ? `led-${defaultLedPin}\n` : '')

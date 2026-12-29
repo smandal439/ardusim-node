@@ -761,6 +761,7 @@ class App {
     const isFwEngine = settings.executionEngine === 'firmware' || settings.executionEngine === 'avr_firmware';
     const engine = isFwEngine ? 'firmware' : 'js';
     this.sim?.setExecutionEngine?.(engine);
+    this.sim2?.setExecutionEngine?.(engine);
     const engineSel = document.getElementById('sim-engine-select');
     if (engineSel) engineSel.value = engine;
     if (engine === 'firmware') this._refreshCompileToolchainStatus();
@@ -769,6 +770,7 @@ class App {
   _setExecutionEngine(engine) {
     const mode = (engine === 'firmware' || engine === 'avr_firmware') ? 'firmware' : 'js';
     this.sim?.setExecutionEngine?.(mode);
+    this.sim2?.setExecutionEngine?.(mode);
     window.StorageManager?.saveSettings?.({ ...(window.StorageManager.loadSettings() || {}), executionEngine: mode });
     const statusEl = document.getElementById('sim-engine-status');
     if (mode === 'firmware') {
@@ -1175,6 +1177,52 @@ class App {
 
       // OLED (SSD1306 I2C) display events
       this._handleOledEvents(insts, type, data);
+
+      // Servo events
+      if (type === 'servo' && data && Number.isFinite(Number(data.angle))) {
+        const angle = Math.max(0, Math.min(180, Number(data.angle)));
+        for (const inst of insts) {
+          if (inst.type === 'servo') {
+            inst.runtimeState.angle = angle;
+            inst.runtimeState._servoDriven = true;
+            break;
+          }
+        }
+      }
+
+      // NeoPixel / FastLED strip events
+      if (type === 'fastled_show' && data && Array.isArray(data.leds)) {
+        const npInsts = insts.filter(i => i.type === 'neopixel' || i.type === 'neopixel_strip' || i.type === 'neopixel_ring' || i.type === 'neopixel_8x8_matrix');
+        const brightness = Math.max(0, Math.min(255, Number(data.brightness != null ? data.brightness : 255) || 0));
+        let ledOffset = 0;
+        npInsts.forEach((inst) => {
+          const numPx = inst.type === 'neopixel' ? 1
+            : inst.type === 'neopixel_strip' ? (inst.props.numPixels || 8)
+            : inst.type === 'neopixel_8x8_matrix' ? 64
+            : (inst.props.numPixels || 12);
+          if (inst.type === 'neopixel') {
+            const led = data.leds[ledOffset];
+            inst.runtimeState.r = led ? (Number(led.r) || 0) & 255 : 0;
+            inst.runtimeState.g = led ? (Number(led.g) || 0) & 255 : 0;
+            inst.runtimeState.b = led ? (Number(led.b) || 0) & 255 : 0;
+            inst.runtimeState.brightness = brightness;
+            ledOffset += 1;
+          } else {
+            const pixels = [];
+            for (let p = 0; p < numPx; p++) {
+              const led = data.leds[ledOffset + p];
+              pixels.push({
+                r: led ? (Number(led.r) || 0) & 255 : 0,
+                g: led ? (Number(led.g) || 0) & 255 : 0,
+                b: led ? (Number(led.b) || 0) & 255 : 0,
+              });
+            }
+            inst.runtimeState.pixels = pixels;
+            inst.runtimeState.brightness = brightness;
+            ledOffset += numPx;
+          }
+        });
+      }
     };
   }
 
@@ -1371,6 +1419,14 @@ class App {
           drawLinePx(data.x2, data.y2, data.x0, data.y0, color);
         } else if (op === 'fillTriangle') {
           fillTrianglePx(data.x0, data.y0, data.x1, data.y1, data.x2, data.y2, color);
+        } else if (op === 'framebuffer' && data.pixels) {
+          const src = data.pixels;
+          const len = Math.min(o.pixels.length, src.length || 0);
+          for (let i = 0; i < len; i++) {
+            o.pixels[i] = src[i] ? 1 : 0;
+          }
+          o.texts = [];
+          o.power = true;
         }
         o._version = (o._version || 0) + 1;
       }

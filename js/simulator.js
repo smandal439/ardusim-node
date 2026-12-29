@@ -24,6 +24,8 @@ class ArduinoSimulator {
     this.boardIndex = 0; // 0 = primary, 1 = secondary (for dual-board)
     this.pinStates = {}; // pinKey -> value (0-255, or 0/1)
     this.pinModes = {}; this._dacVoltages = {}; // pinKey -> INPUT/OUTPUT/INPUT_PULLUP
+    this._servoAngles = {};
+    this._pinFrequencies = {};
     this._hmiOverrides = {};
     this._plcBridge = null;
     this.serialBaud = null;
@@ -3748,6 +3750,8 @@ class ArduinoSimulator {
     this.serialBaud = null;
     this.pinStates = {};
     this.pinModes = {}; this._dacVoltages = {};
+    this._servoAngles = {};
+    this._pinFrequencies = {};
     this._hmiOverrides = {};
     this._plcBridge = null;
     this._dacPins = {};
@@ -4653,6 +4657,8 @@ class ArduinoSimulator {
     this.serialBaud = null;
     this.pinStates = {};
     this.pinModes = {}; this._dacVoltages = {};
+    this._servoAngles = {};
+    this._pinFrequencies = {};
     this._hmiOverrides = {};
     this._plcBridge = null;
     this._avrState = null;
@@ -5349,12 +5355,15 @@ class ArduinoSimulator {
 
   isToneActive(pinOrKey) {
     const key = String(pinOrKey).startsWith('pin_') ? String(pinOrKey) : `pin_${pinOrKey}`;
-    return !!(this._toneOscillators[key] || this._activeTones[key]);
+    return !!(this._toneOscillators[key] || this._activeTones[key] || (this._pinFrequencies && this._pinFrequencies[key] > 0));
   }
 
   getActiveToneFreq(pinOrKey) {
     const key = String(pinOrKey).startsWith('pin_') ? String(pinOrKey) : `pin_${pinOrKey}`;
-    return (this._activeTones[key] && this._activeTones[key].freq) || (this._toneOscillators[key] && this._toneOscillators[key].freq) || 0;
+    return (this._activeTones[key] && this._activeTones[key].freq)
+      || (this._toneOscillators[key] && this._toneOscillators[key].freq)
+      || (this._pinFrequencies && this._pinFrequencies[key])
+      || 0;
   }
 
   _playI2SAudio(buf, len, opts) {

@@ -885,7 +885,7 @@ class JoystickComponent extends Component {
     ];
   }
   update(canvas) {
-    const sim = window.ArduinoSim;
+    const sim = this.getSim(canvas);
     if (!sim || !sim.pinStates) return;
     const xv = this.runtimeState.x !== undefined ? this.runtimeState.x : (this.props.x || 512);
     const yv = this.runtimeState.y !== undefined ? this.runtimeState.y : (this.props.y || 512);
@@ -909,7 +909,7 @@ class RotaryEncoderComponent extends Component {
     ];
   }
   update(canvas) {
-    const sim = window.ArduinoSim;
+    const sim = this.getSim(canvas);
     if (!sim || !sim.pinStates) return;
     const position = this.runtimeState?.position ?? this.props.position ?? 0;
     const pressed = this.runtimeState?.pressed ?? this.props.pressed ?? false;
@@ -961,7 +961,7 @@ class SlideSwitchComponent extends Component {
        feed-back pass that runs before this. Only a pin nobody ever ran pinMode()
        on is left behind (digitalRead() would sit at its default 0 for it), so
        mirror the level wired to the selected throw there. */
-    const sim = window.ArduinoSim;
+    const sim = this.getSim(canvas);
     if (!sim || !sim.isRunning || !sim.pinStates || !canvas) return;
     const pinNum = this.getConnectedPinNum('com');
     if (pinNum === null) return;

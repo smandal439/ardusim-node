@@ -158,11 +158,21 @@ class Component {
     return fi[pinId] ? 1 : 0;
   }
 
+  /** Resolve the simulator instance connected to this component (supports dual-board). */
+  getSim(canvas = null) {
+    const cv = canvas || this.canvas || (typeof window !== 'undefined' ? window.CircuitCanvas : null);
+    if (cv && typeof cv._getSimForInst === 'function' && this.inst) {
+      const s = cv._getSimForInst(this.inst);
+      if (s) return s;
+    }
+    return typeof window !== 'undefined' ? window.ArduinoSim : null;
+  }
+
   /** Read pin state from the simulator. */
   readPin(pinId) {
     const pinNum = this.getConnectedPinNum(pinId);
     if (pinNum === null) return 0;
-    const sim = window.ArduinoSim;
+    const sim = this.getSim();
     if (!sim || !sim.pinStates) return 0;
     return sim.pinStates[`pin_${pinNum}`] || 0;
   }
@@ -171,7 +181,7 @@ class Component {
   writePin(pinId, value) {
     const pinNum = this.getConnectedPinNum(pinId);
     if (pinNum === null) return;
-    const sim = window.ArduinoSim;
+    const sim = this.getSim();
     if (sim && sim.pinStates) {
       sim.pinStates[`pin_${pinNum}`] = value;
     }

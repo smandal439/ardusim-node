@@ -3042,16 +3042,24 @@ class BuzzerComponent extends Component {
 
     if (active && sim) {
       const isMcuGpio = Boolean(source.pinKey || source.isTone);
-      const hasMicroTone = Boolean(
+      const hasJsTone = Boolean(
         source.isTone ||
-        (source.pinKey && typeof sim.isToneActive === 'function' && sim.isToneActive(source.pinKey))
+        (source.pinKey && ((sim._toneOscillators && sim._toneOscillators[source.pinKey]) || (sim._activeTones && sim._activeTones[source.pinKey])))
       );
+      const fwToneFreq = (source.pinKey && sim._pinFrequencies && sim._pinFrequencies[source.pinKey]) || 0;
 
-      if (hasMicroTone) {
+      if (hasJsTone) {
         rs.frequency = (source.pinKey && typeof sim.getActiveToneFreq === 'function')
           ? sim.getActiveToneFreq(source.pinKey)
           : (Number(this.props && this.props.frequency) || 1000);
         stopOwnedTone();
+      } else if (fwToneFreq > 0) {
+        rs.frequency = fwToneFreq;
+        if ((!rs._activeToneStarted || rs._activeToneFreq !== fwToneFreq) && typeof sim._startTone === 'function') {
+          sim._startTone(toneKey, fwToneFreq);
+          rs._activeToneStarted = true;
+          rs._activeToneFreq = fwToneFreq;
+        }
       } else if (isMcuGpio && !sim.isRunning) {
         rs.frequency = 0;
         stopOwnedTone();

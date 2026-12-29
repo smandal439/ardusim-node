@@ -70,6 +70,8 @@ function parseUart1Line(line) {
   if (kind === 'M') return { type: 'pinMode', pin, mode: val };
   if (kind === 'P') return { type: 'pin', pin, value: val ? 1 : 0 };
   if (kind === 'W') return { type: 'pwm', pin, value: Math.max(0, Math.min(255, val)) };
+  if (kind === 'S') return { type: 'servo', pin, angle: Math.max(0, Math.min(180, val)) };
+  if (kind === 'T') return { type: 'tone', pin, freq: Math.max(0, val) };
   return null;
 }
 
@@ -171,6 +173,7 @@ export function createEsp32QemuHub(options = {}) {
         proc: null,
         uart1Server: null,
         uart1Socket: null,
+        uart1Pending: [],
         tempFlashDir,
         stopping: false,
         cleaned: false,
@@ -186,6 +189,12 @@ export function createEsp32QemuHub(options = {}) {
         }
         session.uart1Socket = sock;
         sock.setEncoding('utf8');
+        if (session.uart1Pending.length > 0 && sock.writable) {
+          for (const pendingLine of session.uart1Pending) {
+            sock.write(pendingLine);
+          }
+          session.uart1Pending.length = 0;
+        }
         sock.on('data', (chunk) => {
           uart1Remainder += chunk;
           let nlIdx;
@@ -321,17 +330,30 @@ export function createEsp32QemuHub(options = {}) {
         }
       } else if (msg.type === 'serial-in' && currentSession?.proc?.stdin?.writable) {
         currentSession.proc.stdin.write(String(msg.text ?? ''));
-      } else if (msg.type === 'pin-in' && currentSession?.uart1Socket?.writable) {
+      } else if (msg.type === 'pin-in' && currentSession && !currentSession.cleaned) {
         const pin = Number.parseInt(msg.pin, 10);
         if (Number.isInteger(pin) && pin >= 0 && pin < 64) {
-          currentSession.uart1Socket.write(`I:${pin}:${msg.value ? 1 : 0}\n`);
+          const line = `I:${pin}:${msg.value ? 1 : 0}\n`;
+          if (currentSession.uart1Socket?.writable) currentSession.uart1Socket.write(line);
+          else currentSession.uart1Pending.push(line);
         }
-      } else if (msg.type === 'adc-in' && currentSession?.uart1Socket?.writable) {
+      } else if (msg.type === 'adc-in' && currentSession && !currentSession.cleaned) {
         const pin = Number.parseInt(msg.pin, 10);
         const val = Number.parseInt(msg.value, 10);
         if (Number.isInteger(pin) && pin >= 0 && pin < 64 && Number.isFinite(val)) {
           const clamped = Math.max(0, Math.min(4095, val));
-          currentSession.uart1Socket.write(`A:${pin}:${clamped}\n`);
+          const line = `A:${pin}:${clamped}\n`;
+          if (currentSession.uart1Socket?.writable) currentSession.uart1Socket.write(line);
+          else currentSession.uart1Pending.push(line);
+        }
+      } else if (msg.type === 'pulse-in' && currentSession && !currentSession.cleaned) {
+        const pin = Number.parseInt(msg.pin, 10);
+        const us = Number.parseInt(msg.us, 10);
+        if (Number.isInteger(pin) && pin >= 0 && pin < 64 && Number.isFinite(us)) {
+          const clamped = Math.max(0, Math.min(1_000_000, us));
+          const line = `H:${pin}:${clamped}\n`;
+          if (currentSession.uart1Socket?.writable) currentSession.uart1Socket.write(line);
+          else currentSession.uart1Pending.push(line);
         }
       } else if (msg.type === 'i2c-read-res' && currentSession?.uart1Socket?.writable) {
         if (msg.error) {

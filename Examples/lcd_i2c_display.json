@@ -1,0 +1,195 @@
+{
+  "id": "lcd_i2c_display",
+  "name": "LCD I2C Display",
+  "icon": "🔧",
+  "desc": "A custom LCD I2C Display circuit example.",
+  "tags": [
+    "custom",
+    "circuit"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "arduino_uno",
+        "x": 200,
+        "y": 100,
+        "rotation": 0,
+        "props": {
+          "label": "UNO"
+        }
+      },
+      {
+        "id": "lcd1",
+        "type": "lcd1602_i2c",
+        "x": -5,
+        "y": 90,
+        "rotation": 0,
+        "props": {
+          "address": "0x3F",
+          "label": "LCD 16x2 (I2C)",
+          "labelColor": "#ffffff"
+        }
+      },
+      {
+        "id": "lcd1602_i2c_1798554144729_0mloc",
+        "type": "lcd1602_i2c",
+        "x": -185,
+        "y": 90,
+        "rotation": 0,
+        "props": {
+          "address": "0x27"
+        }
+      }
+    ],
+    "wires": [
+      {
+        "id": "w1",
+        "from": {
+          "instId": "b1",
+          "pinId": "5V"
+        },
+        "to": {
+          "instId": "lcd1",
+          "pinId": "vcc"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w2",
+        "from": {
+          "instId": "b1",
+          "pinId": "GND1"
+        },
+        "to": {
+          "instId": "lcd1",
+          "pinId": "gnd"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w3",
+        "from": {
+          "instId": "b1",
+          "pinId": "A4"
+        },
+        "to": {
+          "instId": "lcd1",
+          "pinId": "sda"
+        },
+        "color": null,
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "w4",
+        "from": {
+          "instId": "b1",
+          "pinId": "A5"
+        },
+        "to": {
+          "instId": "lcd1",
+          "pinId": "scl"
+        },
+        "color": null,
+        "waypoints": [
+          {
+            "x": 422,
+            "y": 272
+          },
+          {
+            "x": 105,
+            "y": 272
+          }
+        ],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1798554176244_boc9s",
+        "from": {
+          "instId": "b1",
+          "pinId": "GND1"
+        },
+        "to": {
+          "instId": "lcd1602_i2c_1798554144729_0mloc",
+          "pinId": "gnd"
+        },
+        "color": "#212121",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1798554181463_j0og8",
+        "from": {
+          "instId": "b1",
+          "pinId": "5V"
+        },
+        "to": {
+          "instId": "lcd1602_i2c_1798554144729_0mloc",
+          "pinId": "vcc"
+        },
+        "color": "#e53935",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1798554193933_2c783",
+        "from": {
+          "instId": "b1",
+          "pinId": "A5"
+        },
+        "to": {
+          "instId": "lcd1602_i2c_1798554144729_0mloc",
+          "pinId": "scl"
+        },
+        "color": "#26c6da",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      },
+      {
+        "id": "wire_1798554198428_mpmvp",
+        "from": {
+          "instId": "b1",
+          "pinId": "A4"
+        },
+        "to": {
+          "instId": "lcd1602_i2c_1798554144729_0mloc",
+          "pinId": "sda"
+        },
+        "color": "#ab47bc",
+        "waypoints": [],
+        "routeStyle": "orthogonal",
+        "bezierCtrl": null
+      }
+    ],
+    "annotations": [],
+    "plcProgram": {
+      "mode": "code",
+      "rungs": [
+        {
+          "elements": [
+            {
+              "type": "NO",
+              "input": "I0_0"
+            }
+          ],
+          "output": "Q0_0"
+        }
+      ]
+    }
+  },
+  "files": {
+    "sketch.ino": "/*\n * LCD I2C — display text on a 16x2 LCD with a PCF8574 I2C backpack.\n * Wiring: LCD VCC → 5V, GND → GND, SDA → A4, SCL → A5.\n */\n\n#include <Wire.h>\n#include <LiquidCrystal_I2C.h>\n\nLiquidCrystal_I2C lcd1(0x27, 16, 2);\nLiquidCrystal_I2C lcd2(0x3F, 16, 2);\n\nint counter = 0;\n\nvoid setup() {\n  lcd1.init();\n  lcd1.backlight();\n  lcd1.setCursor(0, 0);\n  lcd1.print(\"Hello, LCD-1\");\n  lcd1.setCursor(0, 1);\n  lcd1.print(\"LCD I2C : 0x27\");\n\n  lcd2.init();\n  lcd2.backlight();\n  lcd2.setCursor(0, 0);\n  lcd2.print(\"Hello, LCD-2\");\n  lcd2.setCursor(0, 1);\n  lcd2.print(\"LCD I2C : 0x3F\");\n}\n\nvoid loop() {\n  delay(500);\n  counter++;\n  lcd1.setCursor(0, 1);\n  lcd1.print(\"Count: \");\n  lcd1.print(counter);\n  lcd1.print(\"        \");\n\n  lcd2.setCursor(0, 1);\n  lcd2.print(\"Count: \");\n  lcd2.print(counter*2);\n  lcd2.print(\"        \");\n}"
+  }
+}

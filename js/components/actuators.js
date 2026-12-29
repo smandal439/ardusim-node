@@ -2369,10 +2369,17 @@ class ServoComponent extends Component {
   }
   update(canvas) {
     if (this.runtimeState._servoDriven) return;
+    const cv = canvas || (typeof window !== 'undefined' ? window.CircuitCanvas : null);
+    const sim = (cv && typeof cv._getSimForInst === 'function' ? cv._getSimForInst(this.inst) : null)
+      || (typeof window !== 'undefined' ? window.ArduinoSim : null);
     const sigPin = this.getConnectedPinNum('signal');
+    if (sigPin !== null && sim?._servoAngles && sim._servoAngles[`pin_${sigPin}`] !== undefined) {
+      this.runtimeState.angle = sim._servoAngles[`pin_${sigPin}`];
+      return;
+    }
     let pwm = 0;
-    if (sigPin !== null && window.ArduinoSim && window.ArduinoSim.pinStates) {
-      pwm = window.ArduinoSim.pinStates[`pin_${sigPin}`] || 0;
+    if (sigPin !== null && sim && sim.pinStates) {
+      pwm = sim.pinStates[`pin_${sigPin}`] || 0;
     }
     this.runtimeState.angle = Math.round((pwm / 255) * 180);
   }
@@ -2387,10 +2394,18 @@ class ServoContinuousComponent extends Component {
     ];
   }
   update(canvas) {
+    const cv = canvas || (typeof window !== 'undefined' ? window.CircuitCanvas : null);
+    const sim = (cv && typeof cv._getSimForInst === 'function' ? cv._getSimForInst(this.inst) : null)
+      || (typeof window !== 'undefined' ? window.ArduinoSim : null);
     const sigPin = this.getConnectedPinNum('signal');
+    if (sigPin !== null && sim?._servoAngles && sim._servoAngles[`pin_${sigPin}`] !== undefined) {
+      const angle = sim._servoAngles[`pin_${sigPin}`];
+      this.runtimeState.speed = Math.max(-100, Math.min(100, Math.round(((angle - 90) / 90) * 100)));
+      return;
+    }
     let pwm = 0;
-    if (sigPin !== null && window.ArduinoSim && window.ArduinoSim.pinStates) {
-      pwm = window.ArduinoSim.pinStates[`pin_${sigPin}`] || 0;
+    if (sigPin !== null && sim && sim.pinStates) {
+      pwm = sim.pinStates[`pin_${sigPin}`] || 0;
     }
     const center = 127;
     this.runtimeState.speed = Math.max(-100, Math.min(100, Math.round(((pwm - center) / center) * 100)));

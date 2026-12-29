@@ -2988,12 +2988,11 @@ class LDRComponent extends Component {
     ];
   }
   update(canvas) {
+    const sim = this.getSim(canvas);
     const aPin = this.getConnectedPinNum('a');
-    if (aPin !== null) {
+    if (aPin !== null && sim && sim.pinStates) {
       const val = this.runtimeState.light !== undefined ? this.runtimeState.light : (this.props.light || 512);
-      if (window.ArduinoSim && window.ArduinoSim.pinStates) {
-        window.ArduinoSim.pinStates[`pin_${aPin}`] = val;
-      }
+      sim.pinStates[`pin_${aPin}`] = val;
     }
   }
 }
@@ -3007,10 +3006,11 @@ class PIRComponent extends Component {
     ];
   }
   update(canvas) {
+    const sim = this.getSim(canvas);
     const outPin = this.getConnectedPinNum('out');
-    if (outPin !== null && window.ArduinoSim && window.ArduinoSim.pinStates) {
+    if (outPin !== null && sim && sim.pinStates) {
       const motion = this.runtimeState.motion !== undefined ? !!this.runtimeState.motion : !!(this.props.motion || 0);
-      window.ArduinoSim.pinStates[`pin_${outPin}`] = motion ? 1 : 0;
+      sim.pinStates[`pin_${outPin}`] = motion ? 1 : 0;
     }
   }
 }
@@ -3024,14 +3024,18 @@ class LM35SensorComponent extends Component {
     ];
   }
   update(canvas) {
+    const sim = this.getSim(canvas);
     const outPin = this.getConnectedPinNum('OUT');
-    if (outPin !== null && window.ArduinoSim && window.ArduinoSim.pinStates) {
+    if (outPin !== null && sim && sim.pinStates) {
       const temp = this.runtimeState.temp !== undefined
         ? this.runtimeState.temp
         : (this.props.temp ?? 25);
+      const vRef = (canvas && typeof canvas._resolveAnalogVRef === 'function')
+        ? canvas._resolveAnalogVRef(this.id, 'OUT')
+        : 5.0;
       const voltage = Math.max(0, temp * 0.01);
-      const adcVal = Math.max(0, Math.min(1023, Math.round((voltage / 5.0) * 1023)));
-      window.ArduinoSim.pinStates[`pin_${outPin}`] = adcVal;
+      const adcVal = Math.max(0, Math.min(1023, Math.round((voltage / vRef) * 1023)));
+      sim.pinStates[`pin_${outPin}`] = adcVal;
     }
   }
 }
@@ -3045,7 +3049,7 @@ class IRObstacleComponent extends Component {
     ];
   }
   update(canvas) {
-    const sim = window.ArduinoSim;
+    const sim = this.getSim(canvas);
     if (!sim || !sim.pinStates) return;
     const detected = this.runtimeState?.detected ?? this.props.detected ?? 0;
     this.runtimeState.detected = detected;
@@ -3063,7 +3067,7 @@ class FlexSensorComponent extends Component {
     ];
   }
   update(canvas) {
-    const sim = window.ArduinoSim;
+    const sim = this.getSim(canvas);
     if (!sim || !sim.pinStates) return;
     const bend = this.runtimeState?.bend ?? this.props.bend ?? 0;
     this.runtimeState.bend = bend;
@@ -3080,7 +3084,7 @@ class ThermistorComponent extends Component {
     ];
   }
   update(canvas) {
-    const sim = window.ArduinoSim;
+    const sim = this.getSim(canvas);
     if (!sim || !sim.pinStates) return;
     const temp = this.runtimeState?.temperature ?? this.props.temperature ?? 25;
     this.runtimeState.temperature = temp;
@@ -3134,7 +3138,7 @@ class MQ2GasComponent extends Component {
     ];
   }
   update(canvas) {
-    const sim = window.ArduinoSim;
+    const sim = this.getSim(canvas);
     if (!sim || !sim.pinStates) return;
     const gasLevel = Number(this.runtimeState?.gasLevel ?? this.props.gasLevel ?? 0);
     const threshold = Number(this.props.threshold ?? 500);
@@ -7380,8 +7384,8 @@ class PulseSensorComponent extends Component {
       { id: 'SIG', label: 'SIG', type: PIN_TYPE.ANALOG, x: 51, y: 88, side: 'bottom' },
     ];
   }
-  update() {
-    const sim = window.ArduinoSim;
+  update(canvas) {
+    const sim = this.getSim(canvas);
     const sample = computePulseSignal(this.inst, sim ? (sim.simTime || 0) : 0);
     this.runtimeState.signal = sample.signal;
     this.runtimeState.beat = sample.beat;
@@ -7404,8 +7408,8 @@ class OximeterComponent extends Component {
       { id: 'INT', label: 'INT', type: PIN_TYPE.DIGITAL, x: 76.5, y: 84, side: 'bottom' },
     ];
   }
-  update() {
-    const sim = window.ArduinoSim;
+  update(canvas) {
+    const sim = this.getSim(canvas);
     const sample = computeOximeterSample(this.inst, sim ? (sim.simTime || 0) : 0);
     this.runtimeState.ir = sample.ir;
     this.runtimeState.red = sample.red;
