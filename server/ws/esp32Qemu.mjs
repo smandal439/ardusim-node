@@ -47,6 +47,19 @@ function parseUart1Line(line) {
   const trimmed = String(line || '').trim();
   if (!trimmed) return null;
   const parts = trimmed.split(':');
+  if (parts[0] === 'I2W' && parts.length >= 3) {
+    const addr = Number.parseInt(parts[1], 16);
+    const data = String(parts[2] || '').trim();
+    if (!Number.isInteger(addr) || addr < 0 || addr > 127) return null;
+    return { type: 'i2c-write', addr, data };
+  }
+  if (parts[0] === 'I2R' && parts.length === 4) {
+    const addr = Number.parseInt(parts[1], 16);
+    const reg = Number.parseInt(parts[2], 16);
+    const len = Number.parseInt(parts[3], 10);
+    if (!Number.isInteger(addr) || !Number.isInteger(reg) || !Number.isInteger(len)) return null;
+    return { type: 'i2c-read', addr: addr & 0x7f, reg: reg & 0xff, len: Math.max(0, Math.min(64, len)) };
+  }
   if (parts.length !== 3) return null;
   const [kind, pinStr, valStr] = parts;
   const pin = Number.parseInt(pinStr, 10);
@@ -319,6 +332,13 @@ export function createEsp32QemuHub(options = {}) {
         if (Number.isInteger(pin) && pin >= 0 && pin < 64 && Number.isFinite(val)) {
           const clamped = Math.max(0, Math.min(4095, val));
           currentSession.uart1Socket.write(`A:${pin}:${clamped}\n`);
+        }
+      } else if (msg.type === 'i2c-read-res' && currentSession?.uart1Socket?.writable) {
+        if (msg.error) {
+          currentSession.uart1Socket.write('R:ERR\n');
+        } else {
+          const cleanHex = String(msg.data || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 128);
+          currentSession.uart1Socket.write(cleanHex ? `R:${cleanHex}\n` : 'R:ERR\n');
         }
       }
     });

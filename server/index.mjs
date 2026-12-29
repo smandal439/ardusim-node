@@ -195,6 +195,7 @@ export async function startServer(overrides = {}) {
   });
 
   const httpServer = http.createServer(app);
+  httpServer.requestTimeout = 600_000;
   wsHub.attachServer(httpServer);
   esp32Hub.attachServer(httpServer);
 

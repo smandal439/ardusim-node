@@ -418,6 +418,61 @@ describe('POST /api/compile for ESP32 & /ws/esp32 QEMU bridge', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('handles /api/compile/warmup and merges esp32_s3 images with 0x0 bootloader and boot_app0.bin', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ardusim-s3-merge-'));
+    const srv = await startServer({
+      port: 0,
+      host: '127.0.0.1',
+      enableHttps: false,
+      quiet: true,
+      dataDir: tmpDir,
+      dbFile: path.join(tmpDir, 's3.db'),
+      runCli: async (_bin, args) => {
+        if (args[0] === 'compile') {
+          const outDir = args[args.indexOf('--output-dir') + 1];
+          fs.writeFileSync(path.join(outDir, 'boot_app0.bin'), Buffer.from([0x11, 0x22]));
+          fs.writeFileSync(path.join(outDir, 'sketch.ino.bootloader.bin'), Buffer.from([0x33, 0x44]));
+          fs.writeFileSync(path.join(outDir, 'sketch.ino.partitions.bin'), Buffer.from([0x55, 0x66]));
+          fs.writeFileSync(path.join(outDir, 'sketch.ino.bin'), Buffer.from([0x77, 0x88]));
+          return { code: 0, stdout: JSON.stringify({ success: true }), stderr: '' };
+        }
+        return { code: 0, stdout: '{}', stderr: '' };
+      },
+    });
+
+    try {
+      const base = `http://127.0.0.1:${srv.port}`;
+      const warmRes = await fetch(`${base}/api/compile/warmup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ board: 'esp32_s3' }),
+      }).then((r) => r.json());
+      expect(warmRes.ok).toBe(true);
+      expect(warmRes.status).toBe('skipped');
+
+      const s3Res = await fetch(`${base}/api/compile`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          board: 'esp32_s3',
+          includeBinary: true,
+          code: 'void setup() {} void loop() {}',
+        }),
+      }).then((r) => r.json());
+      expect(s3Res.ok).toBe(true);
+      expect(s3Res.qemuMachine).toBe('esp32s3');
+      const img = Buffer.from(s3Res.binaryBase64, 'base64');
+      expect(img.length).toBe(4 * 1024 * 1024);
+      expect(img[0x0]).toBe(0x33);
+      expect(img[0x8000]).toBe(0x55);
+      expect(img[0xe000]).toBe(0x11);
+      expect(img[0x10000]).toBe(0x77);
+    } finally {
+      await srv.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 const realCli = resolveArduinoCliPath();
@@ -496,5 +551,5 @@ void loop() { delay(100); }
       await srv.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  }, 180_000);
+  }, 240_000);
 });

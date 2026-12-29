@@ -18,6 +18,7 @@ import { parseIntelHex, isIntelHexText } from './emulators/intelHex.js';
 import {
   compileViaServer,
   getCompileStatus,
+  warmupCompile,
   getInstalledLibraries,
   searchLibraries,
   installLibrary,
@@ -50,6 +51,7 @@ window.ArduSimFirmware = {
   isFirmwareSupportedBoard,
   compileViaServer,
   getCompileStatus,
+  warmupCompile,
   getInstalledLibraries,
   searchLibraries,
   installLibrary,

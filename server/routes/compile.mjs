@@ -10,7 +10,12 @@ import {
   getFirmwareBoardConfig,
   isEsp32FirmwareBoard,
 } from '../../shared/firmwareBoards.mjs';
-import { resolveArduinoCliPath, resolveQemuBinary } from '../utils/toolchains.mjs';
+import {
+  resolveArduinoCliPath,
+  resolveArduinoDataDir,
+  resolveArduinoUserDir,
+  resolveQemuBinary,
+} from '../utils/toolchains.mjs';
 
 const VALID_FQBN_RE = /^[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+(?::[a-zA-Z0-9_=.,-]+)?$/;
 const SAFE_FILENAME_RE = /^[a-zA-Z0-9_.-]+\.(ino|h|hpp|c|cpp)$/i;
@@ -22,8 +27,9 @@ const MAX_CACHE_ENTRIES = 64;
 const MAX_DISK_ARTIFACTS = 128;
 const MAX_FLASH_ENTRIES = 64;
 const COMPILE_TIMEOUT_MS = 120_000;
-const ESP32_COMPILE_TIMEOUT_MS = 240_000;
+const ESP32_COMPILE_TIMEOUT_MS = 480_000;
 const LIB_OP_TIMEOUT_MS = 120_000;
+const STATUS_CACHE_TTL_MS = 30_000;
 const ESP32_FLASH_SIZE_BYTES = 4 * 1024 * 1024;
 const ESP32_WRAP_FLAGS = [
   '-Wl,--wrap=pinMode',
@@ -31,6 +37,50 @@ const ESP32_WRAP_FLAGS = [
   '-Wl,--wrap=digitalRead',
   '-Wl,--wrap=analogWrite',
   '-Wl,--wrap=analogRead',
+].join(' ');
+
+const ESP32_I2C_WRAP_FLAGS = [
+  '-Wl,--wrap=i2cInit',
+  '-Wl,--wrap=i2cDeinit',
+  '-Wl,--wrap=i2cIsInit',
+  '-Wl,--wrap=i2cSetClock',
+  '-Wl,--wrap=i2cGetClock',
+  '-Wl,--wrap=i2cWrite',
+  '-Wl,--wrap=i2cRead',
+  '-Wl,--wrap=i2cWriteReadNonStop',
+].join(' ');
+
+const ESP32_WIFI_WRAP_FLAGS = [
+  '-Wl,--wrap=esp_phy_enable',
+  '-Wl,--wrap=esp_phy_disable',
+  '-Wl,--wrap=esp_wifi_init',
+  '-Wl,--wrap=esp_wifi_deinit',
+  '-Wl,--wrap=esp_wifi_set_storage',
+  '-Wl,--wrap=esp_wifi_set_mode',
+  '-Wl,--wrap=esp_wifi_get_mode',
+  '-Wl,--wrap=esp_wifi_start',
+  '-Wl,--wrap=esp_wifi_stop',
+  '-Wl,--wrap=esp_wifi_connect',
+  '-Wl,--wrap=esp_wifi_disconnect',
+  '-Wl,--wrap=esp_wifi_set_config',
+  '-Wl,--wrap=esp_wifi_get_config',
+  '-Wl,--wrap=esp_wifi_set_ps',
+  '-Wl,--wrap=esp_wifi_get_ps',
+  '-Wl,--wrap=esp_wifi_set_bandwidth',
+  '-Wl,--wrap=esp_wifi_get_channel',
+  '-Wl,--wrap=esp_wifi_set_channel',
+  '-Wl,--wrap=esp_wifi_scan_start',
+  '-Wl,--wrap=esp_wifi_scan_stop',
+  '-Wl,--wrap=esp_wifi_scan_get_ap_num',
+  '-Wl,--wrap=esp_wifi_scan_get_ap_records',
+  '-Wl,--wrap=esp_wifi_get_mac',
+  '-Wl,--wrap=esp_wifi_sta_get_ap_info',
+  '-Wl,--wrap=esp_wifi_sta_get_rssi',
+  '-Wl,--wrap=esp_wifi_set_default_wifi_sta_handlers',
+  '-Wl,--wrap=esp_wifi_set_default_wifi_ap_handlers',
+  '-Wl,--wrap=esp_wifi_clear_default_wifi_driver_and_handlers',
+  '-Wl,--wrap=esp_netif_attach_wifi_station',
+  '-Wl,--wrap=esp_netif_attach_wifi_ap',
 ].join(' ');
 
 const ARDUSIM_QEMU_BRIDGE_CPP = `#include <Arduino.h>
@@ -87,8 +137,19 @@ static volatile int8_t g_virtPinState[64];
 static volatile bool g_hasVirtPinState[64];
 static volatile int16_t g_virtAdcValue[64];
 static volatile bool g_hasVirtAdcValue[64];
-static char g_rxBuf[64];
+static char g_rxBuf[256];
 static int g_rxLen = 0;
+static volatile bool g_i2cReadReady = false;
+static volatile bool g_i2cReadOk = false;
+static uint8_t g_i2cReadBuf[64];
+static volatile int g_i2cReadLen = 0;
+
+static int hexNibble(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
 
 static void ensureUart1() {
   if (g_uart1Ready) return;
@@ -117,6 +178,26 @@ static void sendTelemetry(const char *msg) {
 static void handleUart1Line(const char *line) {
   if (!line || !line[0] || line[1] != ':') return;
   const char kind = line[0];
+  if (kind == 'R') {
+    const char *hex = line + 2;
+    if (strcmp(hex, "ERR") == 0) {
+      g_i2cReadOk = false;
+      g_i2cReadLen = 0;
+      g_i2cReadReady = true;
+      return;
+    }
+    int count = 0;
+    for (int i = 0; hex[i] && hex[i + 1] && count < (int)sizeof(g_i2cReadBuf); i += 2) {
+      int hi = hexNibble(hex[i]);
+      int lo = hexNibble(hex[i + 1]);
+      if (hi < 0 || lo < 0) break;
+      g_i2cReadBuf[count++] = (uint8_t)((hi << 4) | lo);
+    }
+    g_i2cReadLen = count;
+    g_i2cReadOk = count > 0;
+    g_i2cReadReady = true;
+    return;
+  }
   if (kind != 'I' && kind != 'A') return;
   const char *sep = strchr(line + 2, ':');
   if (!sep) return;
@@ -152,6 +233,32 @@ static void pollUart1() {
       g_rxLen = 0;
     }
   }
+}
+
+extern "C" void ardusim_uart1_send(const char *msg) {
+  sendTelemetry(msg);
+}
+
+extern "C" bool ardusim_uart1_i2c_read(uint16_t addr, uint8_t reg, uint8_t *buf, size_t len, uint32_t timeoutMs) {
+  if (!buf || len == 0 || len > sizeof(g_i2cReadBuf) || xPortInIsrContext()) return false;
+  ensureUart1();
+  if (!g_uart1Ready) return false;
+  g_i2cReadReady = false;
+  g_i2cReadOk = false;
+  g_i2cReadLen = 0;
+  char cmd[32];
+  snprintf(cmd, sizeof(cmd), "I2R:%02X:%02X:%u\\n", (unsigned)(addr & 0x7F), (unsigned)reg, (unsigned)len);
+  uart_write_bytes(UART_NUM_1, cmd, strlen(cmd));
+  uint32_t waitMs = timeoutMs > 200 ? 200 : (timeoutMs < 30 ? 30 : timeoutMs);
+  TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(waitMs);
+  while (!g_i2cReadReady && (int32_t)(deadline - xTaskGetTickCount()) > 0) {
+    pollUart1();
+    if (g_i2cReadReady) break;
+    vTaskDelay(1);
+  }
+  if (!g_i2cReadReady || !g_i2cReadOk || g_i2cReadLen < (int)len) return false;
+  memcpy(buf, g_i2cReadBuf, len);
+  return true;
 }
 
 extern "C" void __wrap_pinMode(uint8_t pin, uint8_t mode) {
@@ -202,6 +309,294 @@ extern "C" int __wrap_analogRead(uint8_t pin) {
   }
   return __real_analogRead(pin);
 }
+`;
+
+const ARDUSIM_QEMU_I2C_BRIDGE_CPP = `#include <Arduino.h>
+#include "esp32-hal-i2c.h"
+#include <stdio.h>
+
+extern "C" {
+  void ardusim_uart1_send(const char *msg);
+  bool ardusim_uart1_i2c_read(uint16_t addr, uint8_t reg, uint8_t *buf, size_t len, uint32_t timeoutMs);
+}
+
+static bool g_i2cInited[2] = {false, false};
+static uint32_t g_i2cFreq[2] = {100000, 100000};
+static uint8_t g_i2cReg[128] = {0};
+
+extern "C" esp_err_t __wrap_i2cInit(uint8_t i2c_num, int8_t sda, int8_t scl, uint32_t clk_speed) {
+  (void)sda; (void)scl;
+  if (i2c_num < 2) {
+    g_i2cInited[i2c_num] = true;
+    if (clk_speed > 0) g_i2cFreq[i2c_num] = clk_speed;
+  }
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_i2cDeinit(uint8_t i2c_num) {
+  if (i2c_num < 2) g_i2cInited[i2c_num] = false;
+  return ESP_OK;
+}
+
+extern "C" bool __wrap_i2cIsInit(uint8_t i2c_num) {
+  return i2c_num < 2 ? g_i2cInited[i2c_num] : false;
+}
+
+extern "C" esp_err_t __wrap_i2cSetClock(uint8_t i2c_num, uint32_t frequency) {
+  if (i2c_num < 2 && frequency > 0) g_i2cFreq[i2c_num] = frequency;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_i2cGetClock(uint8_t i2c_num, uint32_t *frequency) {
+  if (frequency) *frequency = (i2c_num < 2) ? g_i2cFreq[i2c_num] : 100000;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_i2cWrite(uint8_t i2c_num, uint16_t address, const uint8_t *buff, size_t size, uint32_t timeOutMillis) {
+  (void)i2c_num; (void)timeOutMillis;
+  uint8_t a = (uint8_t)(address & 0x7F);
+  if (size == 1 && buff) {
+    g_i2cReg[a] = buff[0];
+  }
+  char msg[280];
+  int pos = snprintf(msg, sizeof(msg), "I2W:%02X:", (unsigned)a);
+  size_t limit = size > 64 ? 64 : size;
+  for (size_t i = 0; i < limit && pos < (int)sizeof(msg) - 3; i++) {
+    pos += snprintf(msg + pos, sizeof(msg) - pos, "%02X", (unsigned)buff[i]);
+  }
+  if (pos < (int)sizeof(msg) - 1) {
+    msg[pos++] = '\\n';
+    msg[pos] = '\\0';
+  }
+  ardusim_uart1_send(msg);
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_i2cRead(uint8_t i2c_num, uint16_t address, uint8_t *buff, size_t size, uint32_t timeOutMillis, size_t *readCount) {
+  (void)i2c_num;
+  uint8_t a = (uint8_t)(address & 0x7F);
+  if (readCount) *readCount = 0;
+  if (!buff || size == 0) return ESP_OK;
+  if (!ardusim_uart1_i2c_read(a, g_i2cReg[a], buff, size, timeOutMillis)) {
+    return ESP_FAIL;
+  }
+  if (readCount) *readCount = size;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_i2cWriteReadNonStop(uint8_t i2c_num, uint16_t address, const uint8_t *wbuff, size_t wsize, uint8_t *rbuff, size_t rsize, uint32_t timeOutMillis, size_t *readCount) {
+  (void)i2c_num;
+  uint8_t a = (uint8_t)(address & 0x7F);
+  if (wsize >= 1 && wbuff) g_i2cReg[a] = wbuff[0];
+  if (readCount) *readCount = 0;
+  if (!rbuff || rsize == 0) return ESP_OK;
+  if (!ardusim_uart1_i2c_read(a, g_i2cReg[a], rbuff, rsize, timeOutMillis)) {
+    return ESP_FAIL;
+  }
+  if (readCount) *readCount = rsize;
+  return ESP_OK;
+}
+`;
+
+const ARDUSIM_QEMU_WIFI_BRIDGE_CPP = `#include <Arduino.h>
+#include <esp_err.h>
+#include <esp_event.h>
+#include <esp_netif.h>
+#include <esp_wifi.h>
+#include <esp_wifi_default.h>
+#include <lwip/ip_addr.h>
+#include <string.h>
+
+static bool g_wifiInited = false;
+static bool g_wifiStarted = false;
+static wifi_mode_t g_wifiMode = WIFI_MODE_NULL;
+static wifi_ps_type_t g_wifiPs = WIFI_PS_NONE;
+static wifi_config_t g_staCfg = {};
+static wifi_config_t g_apCfg = {};
+static uint8_t g_primaryChan = 6;
+static const uint8_t g_staMac[6] = {0x24, 0x6F, 0x28, 0xAA, 0xBB, 0xCC};
+static const uint8_t g_apMac[6] = {0x24, 0x6F, 0x28, 0xAA, 0xBB, 0xCD};
+
+extern "C" void __wrap_esp_phy_enable(void) {}
+extern "C" void __wrap_esp_phy_disable(void) {}
+
+extern "C" esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *config) {
+  (void)config;
+  g_wifiInited = true;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_deinit(void) {
+  g_wifiInited = false;
+  g_wifiStarted = false;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_set_storage(wifi_storage_t storage) {
+  (void)storage;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_set_mode(wifi_mode_t mode) {
+  g_wifiMode = mode;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_get_mode(wifi_mode_t *mode) {
+  if (mode) *mode = g_wifiMode;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_set_config(wifi_interface_t interface, wifi_config_t *conf) {
+  if (!conf) return ESP_ERR_INVALID_ARG;
+  if (interface == WIFI_IF_STA) memcpy(&g_staCfg, conf, sizeof(wifi_config_t));
+  else if (interface == WIFI_IF_AP) memcpy(&g_apCfg, conf, sizeof(wifi_config_t));
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_get_config(wifi_interface_t interface, wifi_config_t *conf) {
+  if (!conf) return ESP_ERR_INVALID_ARG;
+  if (interface == WIFI_IF_STA) memcpy(conf, &g_staCfg, sizeof(wifi_config_t));
+  else if (interface == WIFI_IF_AP) memcpy(conf, &g_apCfg, sizeof(wifi_config_t));
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_start(void) {
+  if (!g_wifiInited) g_wifiInited = true;
+  g_wifiStarted = true;
+  if (g_wifiMode == WIFI_MODE_NULL) g_wifiMode = WIFI_MODE_STA;
+  if (g_wifiMode == WIFI_MODE_STA || g_wifiMode == WIFI_MODE_APSTA) {
+    esp_event_post(WIFI_EVENT, WIFI_EVENT_STA_START, NULL, 0, portMAX_DELAY);
+  }
+  if (g_wifiMode == WIFI_MODE_AP || g_wifiMode == WIFI_MODE_APSTA) {
+    esp_event_post(WIFI_EVENT, WIFI_EVENT_AP_START, NULL, 0, portMAX_DELAY);
+  }
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_stop(void) {
+  g_wifiStarted = false;
+  esp_event_post(WIFI_EVENT, WIFI_EVENT_STA_STOP, NULL, 0, portMAX_DELAY);
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_connect(void) {
+  if (!g_wifiStarted) __wrap_esp_wifi_start();
+  wifi_event_sta_connected_t ev = {};
+  size_t ssidLen = strnlen((const char *)g_staCfg.sta.ssid, sizeof(ev.ssid));
+  memcpy(ev.ssid, g_staCfg.sta.ssid, ssidLen);
+  ev.ssid_len = (uint8_t)ssidLen;
+  memcpy(ev.bssid, g_apMac, 6);
+  ev.channel = g_primaryChan;
+  ev.authmode = WIFI_AUTH_WPA2_PSK;
+  esp_event_post(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, &ev, sizeof(ev), portMAX_DELAY);
+
+  esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  if (sta) {
+    esp_netif_ip_info_t ipInfo = {};
+    IP4_ADDR(&ipInfo.ip, 192, 168, 1, 100);
+    IP4_ADDR(&ipInfo.gw, 192, 168, 1, 1);
+    IP4_ADDR(&ipInfo.netmask, 255, 255, 255, 0);
+    esp_netif_dhcpc_stop(sta);
+    esp_netif_set_ip_info(sta, &ipInfo);
+    ip_event_got_ip_t got = {};
+    got.esp_netif = sta;
+    got.ip_info = ipInfo;
+    got.ip_changed = true;
+    esp_event_post(IP_EVENT, IP_EVENT_STA_GOT_IP, &got, sizeof(got), portMAX_DELAY);
+  }
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_disconnect(void) {
+  wifi_event_sta_disconnected_t ev = {};
+  ev.reason = WIFI_REASON_ASSOC_LEAVE;
+  esp_event_post(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &ev, sizeof(ev), portMAX_DELAY);
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_set_ps(wifi_ps_type_t type) {
+  g_wifiPs = type;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_get_ps(wifi_ps_type_t *type) {
+  if (type) *type = g_wifiPs;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_set_bandwidth(wifi_interface_t ifx, wifi_bandwidth_t bw) {
+  (void)ifx; (void)bw;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_get_channel(uint8_t *primary, wifi_second_chan_t *second) {
+  if (primary) *primary = g_primaryChan;
+  if (second) *second = WIFI_SECOND_CHAN_NONE;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_set_channel(uint8_t primary, wifi_second_chan_t second) {
+  (void)second;
+  g_primaryChan = primary;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_scan_start(const wifi_scan_config_t *config, bool block) {
+  (void)config; (void)block;
+  wifi_event_sta_scan_done_t done = {};
+  done.status = 0;
+  done.number = 1;
+  done.scan_id = 1;
+  esp_event_post(WIFI_EVENT, WIFI_EVENT_SCAN_DONE, &done, sizeof(done), portMAX_DELAY);
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_scan_stop(void) { return ESP_OK; }
+
+extern "C" esp_err_t __wrap_esp_wifi_scan_get_ap_num(uint16_t *number) {
+  if (number) *number = 1;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_scan_get_ap_records(uint16_t *number, wifi_ap_record_t *ap_records) {
+  if (!number || !ap_records || *number == 0) return ESP_OK;
+  memset(&ap_records[0], 0, sizeof(wifi_ap_record_t));
+  memcpy(ap_records[0].bssid, g_apMac, 6);
+  strcpy((char *)ap_records[0].ssid, "ArduSimNet");
+  ap_records[0].primary = 6;
+  ap_records[0].rssi = -45;
+  ap_records[0].authmode = WIFI_AUTH_WPA2_PSK;
+  *number = 1;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_get_mac(wifi_interface_t ifx, uint8_t mac[6]) {
+  if (mac) memcpy(mac, ifx == WIFI_IF_AP ? g_apMac : g_staMac, 6);
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_sta_get_ap_info(wifi_ap_record_t *ap_info) {
+  if (!ap_info) return ESP_ERR_INVALID_ARG;
+  memset(ap_info, 0, sizeof(wifi_ap_record_t));
+  memcpy(ap_info->bssid, g_apMac, 6);
+  strncpy((char *)ap_info->ssid, (const char *)g_staCfg.sta.ssid, sizeof(ap_info->ssid) - 1);
+  ap_info->primary = g_primaryChan;
+  ap_info->rssi = -45;
+  ap_info->authmode = WIFI_AUTH_WPA2_PSK;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_sta_get_rssi(int *rssi) {
+  if (rssi) *rssi = -45;
+  return ESP_OK;
+}
+
+extern "C" esp_err_t __wrap_esp_wifi_set_default_wifi_sta_handlers(void) { return ESP_OK; }
+extern "C" esp_err_t __wrap_esp_wifi_set_default_wifi_ap_handlers(void) { return ESP_OK; }
+extern "C" esp_err_t __wrap_esp_wifi_clear_default_wifi_driver_and_handlers(void *esp_netif) { (void)esp_netif; return ESP_OK; }
+extern "C" esp_err_t __wrap_esp_netif_attach_wifi_station(esp_netif_t *esp_netif) { (void)esp_netif; return ESP_OK; }
+extern "C" esp_err_t __wrap_esp_netif_attach_wifi_ap(esp_netif_t *esp_netif) { (void)esp_netif; return ESP_OK; }
 `;
 
 export function createEsp32FlashStore(options = {}) {
@@ -279,35 +674,80 @@ function inferEsp32Machine(fqbn) {
   return 'esp32';
 }
 
-function buildMergedEsp32Flash(outDir, outputs) {
-  const mergedName = outputs.find((f) => f.toLowerCase().endsWith('.merged.bin'));
-  if (mergedName) {
-    return fs.readFileSync(path.join(outDir, mergedName));
+function buildMergedEsp32Flash(outDir, outputs, { machine = 'esp32', ignoreMerged = false } = {}) {
+  if (!ignoreMerged) {
+    const mergedName = outputs.find((f) => f.toLowerCase().endsWith('.merged.bin'));
+    if (mergedName) {
+      return fs.readFileSync(path.join(outDir, mergedName));
+    }
   }
 
-  const bootloaderName = outputs.find((f) => f.toLowerCase().endsWith('.bootloader.bin'));
-  const partitionsName = outputs.find((f) => f.toLowerCase().endsWith('.partitions.bin'));
-  const appName = outputs.find((f) => {
+  const findAppBin = () => outputs.find((f) => {
     const low = f.toLowerCase();
-    return low.endsWith('.bin') && !low.includes('bootloader') && !low.includes('partitions') && !low.includes('merged');
+    return low.endsWith('.ino.bin');
+  }) || outputs.find((f) => {
+    const low = f.toLowerCase();
+    return low.endsWith('.bin')
+      && !low.includes('bootloader')
+      && !low.includes('partitions')
+      && !low.includes('merged')
+      && !low.includes('boot_app0')
+      && !low.includes('srmodels');
   });
+
+  const appName = findAppBin();
   if (!appName) return null;
 
   const image = Buffer.alloc(ESP32_FLASH_SIZE_BYTES, 0xff);
   const copySection = (fileName, offset) => {
-    if (!fileName) return;
-    const data = fs.readFileSync(path.join(outDir, fileName));
+    if (!fileName || !Number.isFinite(offset) || offset < 0 || offset >= image.length) return false;
+    const fullPath = path.join(outDir, fileName);
+    if (!fs.existsSync(fullPath)) return false;
+    const data = fs.readFileSync(fullPath);
     data.copy(image, offset, 0, Math.min(data.length, image.length - offset));
+    return true;
   };
-  copySection(bootloaderName, 0x1000);
-  copySection(partitionsName, 0x8000);
-  copySection(appName, 0x10000);
+
+  const flashArgsPath = path.join(outDir, 'flash_args');
+  let copiedFromFlashArgs = false;
+  if (fs.existsSync(flashArgsPath)) {
+    try {
+      const lines = fs.readFileSync(flashArgsPath, 'utf8').split(/\r?\n/);
+      let copiedApp = false;
+      for (const line of lines) {
+        const m = line.trim().match(/^0x([0-9a-f]+)\s+(\S+)$/i);
+        if (!m) continue;
+        const offset = Number.parseInt(m[1], 16);
+        const fileName = m[2];
+        if (copySection(fileName, offset) && fileName.toLowerCase() === appName.toLowerCase()) {
+          copiedApp = true;
+        }
+      }
+      copiedFromFlashArgs = copiedApp;
+    } catch {
+      copiedFromFlashArgs = false;
+    }
+  }
+
+  if (!copiedFromFlashArgs) {
+    const bootloaderName = outputs.find((f) => f.toLowerCase().endsWith('.bootloader.bin'));
+    const partitionsName = outputs.find((f) => f.toLowerCase().endsWith('.partitions.bin'));
+    const bootApp0Name = outputs.find((f) => f.toLowerCase() === 'boot_app0.bin');
+    const bootloaderOffset = (machine === 'esp32s3' || machine === 'esp32c3') ? 0x0 : 0x1000;
+    copySection(bootloaderName, bootloaderOffset);
+    copySection(partitionsName, 0x8000);
+    copySection(bootApp0Name, 0xe000);
+    copySection(appName, 0x10000);
+  }
   return image;
 }
 
-function defaultRunCli(bin, args, timeoutMs = 15_000) {
+function defaultRunCli(bin, args, timeoutMs = 15_000, spawnOptions = {}) {
   return new Promise((resolve, reject) => {
-    const proc = spawn(bin, args, { windowsHide: true });
+    const proc = spawn(bin, args, {
+      windowsHide: true,
+      env: spawnOptions.env || process.env,
+    });
     const stdoutChunks = [];
     const stderrChunks = [];
     let timedOut = false;
@@ -403,6 +843,335 @@ export function parseCompilerDiagnostics(stderrText, sketchDir = '') {
   return diagnostics;
 }
 
+function ensureDirLink(targetDir, linkPath) {
+  try {
+    const existing = fs.lstatSync(linkPath);
+    if (existing.isSymbolicLink()) {
+      try {
+        if (path.resolve(fs.realpathSync(linkPath)) === path.resolve(targetDir)) {
+          return true;
+        }
+      } catch { /* broken symlink */ }
+    }
+    fs.rmSync(linkPath, { recursive: true, force: true });
+  } catch { /* does not exist */ }
+
+  fs.mkdirSync(path.dirname(linkPath), { recursive: true });
+  try {
+    fs.symlinkSync(targetDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function copyFileIfStale(srcPath, destPath) {
+  if (!fs.existsSync(srcPath)) return;
+  try {
+    const srcStat = fs.statSync(srcPath);
+    if (fs.existsSync(destPath)) {
+      const destStat = fs.statSync(destPath);
+      if (destStat.size === srcStat.size && Math.abs(destStat.mtimeMs - srcStat.mtimeMs) < 1000) {
+        return;
+      }
+    }
+    fs.copyFileSync(srcPath, destPath);
+  } catch { /* ignore */ }
+}
+
+/**
+ * Create an isolated ARDUINO_DIRECTORIES_DATA directory with a tiny library_index.json
+ * and package junctions for only the needed hardware vendor (+ builtin tools).
+ */
+function ensureIsolatedCliData(cacheDir, vendor, realDataDir) {
+  if (!cacheDir || !realDataDir) return null;
+  const builtinSrc = path.join(realDataDir, 'packages', 'builtin');
+  if (!fs.existsSync(builtinSrc)) return null;
+
+  const isAll = vendor === 'all';
+  const vendorList = isAll
+    ? (() => {
+        try {
+          return fs.readdirSync(path.join(realDataDir, 'packages')).filter((name) => name !== 'builtin');
+        } catch {
+          return [];
+        }
+      })()
+    : [vendor];
+
+  if (!isAll && (!vendor || !fs.existsSync(path.join(realDataDir, 'packages', vendor)))) {
+    return null;
+  }
+
+  const cliDataDir = path.join(cacheDir, 'cli-data', isAll ? '_all' : vendor);
+  const packagesDir = path.join(cliDataDir, 'packages');
+  fs.mkdirSync(packagesDir, { recursive: true });
+
+  if (!ensureDirLink(builtinSrc, path.join(packagesDir, 'builtin'))) return null;
+  for (const v of vendorList) {
+    const vSrc = path.join(realDataDir, 'packages', v);
+    if (!fs.existsSync(vSrc)) continue;
+    if (!ensureDirLink(vSrc, path.join(packagesDir, v))) return null;
+  }
+
+  // Stub library_index.json prevents 63 MB JSON parsing and skips network download
+  const libIndexPath = path.join(cliDataDir, 'library_index.json');
+  try {
+    if (!fs.existsSync(libIndexPath) || fs.statSync(libIndexPath).size > 64) {
+      fs.writeFileSync(libIndexPath, '{"libraries":[]}', 'utf8');
+    }
+  } catch { /* ignore */ }
+
+  const cliYamlPath = path.join(cliDataDir, 'arduino-cli.yaml');
+  if (!fs.existsSync(cliYamlPath)) {
+    try { fs.writeFileSync(cliYamlPath, 'board_manager:\n  additional_urls: []\n', 'utf8'); } catch { /* ignore */ }
+  }
+
+  for (const fileName of ['inventory.yaml', 'package_index.json', 'package_index.json.sig']) {
+    copyFileIfStale(path.join(realDataDir, fileName), path.join(cliDataDir, fileName));
+  }
+  for (const v of vendorList) {
+    for (const suffix of ['', '.sig']) {
+      const idxName = `package_${v}_index.json${suffix}`;
+      copyFileIfStale(path.join(realDataDir, idxName), path.join(cliDataDir, idxName));
+    }
+  }
+
+  return cliDataDir;
+}
+
+function extractIncludesFromSource(src) {
+  const out = [];
+  const re = /^\s*#\s*include\s*[<"]([^>"]+)[>"]/gm;
+  let m;
+  while ((m = re.exec(src)) !== null) {
+    const raw = m[1].trim().replace(/\\/g, '/');
+    if (!raw) continue;
+    out.push(raw);
+    const base = path.posix.basename(raw);
+    if (base && base !== raw) out.push(base);
+  }
+  return out;
+}
+
+function parseLibraryProperties(propPath) {
+  const res = { name: '', includes: [], depends: [] };
+  if (!fs.existsSync(propPath)) return res;
+  try {
+    const lines = fs.readFileSync(propPath, 'utf8').split(/\r?\n/);
+    for (const line of lines) {
+      const eq = line.indexOf('=');
+      if (eq <= 0) continue;
+      const key = line.slice(0, eq).trim().toLowerCase();
+      const val = line.slice(eq + 1).trim();
+      if (key === 'name') res.name = val;
+      else if (key === 'includes' && val) {
+        res.includes = val.split(',').map((s) => s.trim()).filter(Boolean);
+      } else if (key === 'depends' && val) {
+        res.depends = val
+          .split(',')
+          .map((s) => s.replace(/\([^)]*\)/g, '').trim())
+          .filter(Boolean);
+      }
+    }
+  } catch { /* ignore */ }
+  return res;
+}
+
+/**
+ * Indexes user libraries by header name and dependency graph so compiles only
+ * expose the libraries actually referenced by the sketch.
+ */
+function createUserLibIndexer(realUserDir) {
+  let cachedIndex = null;
+
+  const invalidate = () => {
+    cachedIndex = null;
+  };
+
+  const getIndex = () => {
+    const libsRoot = realUserDir ? path.join(realUserDir, 'libraries') : null;
+    if (!libsRoot || !fs.existsSync(libsRoot)) return null;
+
+    let rootMtime = 0;
+    try { rootMtime = fs.statSync(libsRoot).mtimeMs; } catch { return null; }
+    if (cachedIndex && cachedIndex.libsRoot === libsRoot && cachedIndex.rootMtime === rootMtime) {
+      return cachedIndex;
+    }
+
+    const libs = new Map();
+    const headerToLibs = new Map();
+    const nameToDir = new Map();
+
+    const addHeader = (headerKey, dirName) => {
+      const key = headerKey.toLowerCase();
+      if (!headerToLibs.has(key)) headerToLibs.set(key, new Set());
+      headerToLibs.get(key).add(dirName);
+    };
+
+    const scanHeaderDir = (dirPath, prefix, depth, dirName, headerIncludes) => {
+      let entries;
+      try { entries = fs.readdirSync(dirPath, { withFileTypes: true }); } catch { return; }
+      for (const ent of entries) {
+        if (ent.isFile() && /\.(h|hpp)$/i.test(ent.name)) {
+          const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+          addHeader(rel, dirName);
+          addHeader(ent.name, dirName);
+          if (depth === 0) {
+            try {
+              const txt = fs.readFileSync(path.join(dirPath, ent.name), 'utf8');
+              for (const inc of extractIncludesFromSource(txt)) {
+                headerIncludes.add(inc);
+              }
+            } catch { /* ignore */ }
+          }
+        } else if (ent.isDirectory() && depth < 1 && !/^(examples?|docs?|tests?|extras?|\.)/i.test(ent.name)) {
+          const nextPrefix = prefix ? `${prefix}/${ent.name}` : ent.name;
+          scanHeaderDir(path.join(dirPath, ent.name), nextPrefix, depth + 1, dirName, headerIncludes);
+        }
+      }
+    };
+
+    try {
+      const entries = fs.readdirSync(libsRoot, { withFileTypes: true });
+      for (const ent of entries) {
+        if (!ent.isDirectory() && !ent.isSymbolicLink()) continue;
+        const dirName = ent.name;
+        if (dirName.startsWith('.')) continue;
+        const libPath = path.join(libsRoot, dirName);
+        const props = parseLibraryProperties(path.join(libPath, 'library.properties'));
+        const headerIncludes = new Set();
+
+        for (const inc of props.includes) {
+          addHeader(inc, dirName);
+        }
+
+        const srcDir = path.join(libPath, 'src');
+        if (fs.existsSync(srcDir)) {
+          scanHeaderDir(srcDir, '', 0, dirName, headerIncludes);
+        } else {
+          scanHeaderDir(libPath, '', 0, dirName, headerIncludes);
+        }
+
+        libs.set(dirName, { dirName, libPath, depends: props.depends, headerIncludes });
+        nameToDir.set(dirName.toLowerCase(), dirName);
+        nameToDir.set(dirName.toLowerCase().replace(/\s+/g, '_'), dirName);
+        if (props.name) {
+          nameToDir.set(props.name.toLowerCase(), dirName);
+          nameToDir.set(props.name.toLowerCase().replace(/\s+/g, '_'), dirName);
+        }
+      }
+    } catch {
+      return null;
+    }
+
+    cachedIndex = { libsRoot, rootMtime, libs, headerToLibs, nameToDir };
+    return cachedIndex;
+  };
+
+  const stageForSketch = (fqbnDir, files) => {
+    const idx = getIndex();
+    if (!idx || !fqbnDir) return null;
+
+    const needed = new Set();
+    const queue = [];
+    const enqueueDir = (dirName) => {
+      if (!dirName || needed.has(dirName) || !idx.libs.has(dirName)) return;
+      needed.add(dirName);
+      queue.push(dirName);
+    };
+
+    for (const src of Object.values(files)) {
+      for (const inc of extractIncludesFromSource(src)) {
+        const matched = idx.headerToLibs.get(inc.toLowerCase());
+        if (matched) {
+          for (const dirName of matched) enqueueDir(dirName);
+        }
+      }
+    }
+
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      const meta = idx.libs.get(cur);
+      if (!meta) continue;
+      for (const dep of meta.depends) {
+        const depDir = idx.nameToDir.get(dep.toLowerCase())
+          || idx.nameToDir.get(dep.toLowerCase().replace(/\s+/g, '_'));
+        if (depDir) enqueueDir(depDir);
+      }
+      for (const inc of meta.headerIncludes) {
+        const matched = idx.headerToLibs.get(inc.toLowerCase());
+        if (matched) {
+          for (const dirName of matched) enqueueDir(dirName);
+        }
+      }
+    }
+
+    const stagedUserDir = path.join(fqbnDir, 'user');
+    const stagedLibsDir = path.join(stagedUserDir, 'libraries');
+    fs.mkdirSync(stagedLibsDir, { recursive: true });
+
+    try {
+      for (const ent of fs.readdirSync(stagedLibsDir, { withFileTypes: true })) {
+        if (!needed.has(ent.name)) {
+          fs.rmSync(path.join(stagedLibsDir, ent.name), { recursive: true, force: true });
+        }
+      }
+    } catch { /* ignore */ }
+
+    for (const dirName of needed) {
+      const target = idx.libs.get(dirName)?.libPath;
+      if (!target) continue;
+      if (!ensureDirLink(target, path.join(stagedLibsDir, dirName))) {
+        return null;
+      }
+    }
+
+    return stagedUserDir;
+  };
+
+  return { invalidate, stageForSketch };
+}
+
+/**
+ * Incrementally sync sketch files, preserving timestamps on unchanged files so
+ * arduino-cli skips recompiling cached bridge/helper translation units.
+ */
+function syncSketchDir(sketchDir, desiredFiles) {
+  fs.mkdirSync(sketchDir, { recursive: true });
+  let removedSources = false;
+
+  for (const ent of fs.readdirSync(sketchDir, { withFileTypes: true })) {
+    const fullPath = path.join(sketchDir, ent.name);
+    if (ent.isDirectory() || !desiredFiles.has(ent.name)) {
+      if (/\.(ino|c|cpp|S)$/i.test(ent.name)) removedSources = true;
+      try { fs.rmSync(fullPath, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  }
+
+  for (const [name, content] of desiredFiles.entries()) {
+    const fullPath = path.join(sketchDir, name);
+    let unchanged = false;
+    if (fs.existsSync(fullPath)) {
+      try {
+        if (Buffer.isBuffer(content)) {
+          const prev = fs.readFileSync(fullPath);
+          unchanged = prev.length === content.length && prev.equals(content);
+        } else {
+          unchanged = fs.readFileSync(fullPath, 'utf8') === content;
+        }
+      } catch {
+        unchanged = false;
+      }
+    }
+    if (!unchanged) {
+      fs.writeFileSync(fullPath, content, Buffer.isBuffer(content) ? undefined : 'utf8');
+    }
+  }
+
+  return { removedSources };
+}
+
 function parseCliJsonOutput(stdout) {
   const trimmed = String(stdout || '').trim();
   if (!trimmed) return null;
@@ -420,15 +1189,21 @@ export function createCompileRouter(options = {}) {
   const router = Router();
   const arduinoCliBin = resolveArduinoCliPath(options.arduinoCliBin);
   const runCli = options.runCli || defaultRunCli;
+  const usesDefaultCli = !options.runCli;
   const cacheDir = options.cacheDir || null;
   const artifactsDir = cacheDir ? path.join(cacheDir, 'artifacts') : null;
   const buildCacheRoot = cacheDir ? path.join(cacheDir, 'build') : null;
+  const realArduinoDataDir = usesDefaultCli ? resolveArduinoDataDir(options.arduinoDataDir) : null;
+  const realArduinoUserDir = usesDefaultCli ? resolveArduinoUserDir(options.arduinoUserDir, realArduinoDataDir) : null;
+  const userLibIndexer = createUserLibIndexer(realArduinoUserDir);
   const flashStore = options.flashStore || createEsp32FlashStore({
     flashDir: options.flashDir || (cacheDir ? path.join(cacheDir, 'esp32-flash') : undefined),
     persistent: Boolean(cacheDir),
   });
   const cache = new Map();
   const fqbnLocks = new Map();
+  const warmupInFlight = new Set();
+  let statusCache = null;
   router.flashStore = flashStore;
 
   const setMemoryCache = (key, value) => {
@@ -487,11 +1262,10 @@ export function createCompileRouter(options = {}) {
   const clearAllCaches = () => {
     cache.clear();
     flashStore.clear?.();
+    userLibIndexer.invalidate();
+    statusCache = null;
     if (artifactsDir) {
       try { fs.rmSync(artifactsDir, { recursive: true, force: true }); } catch { /* ignore */ }
-    }
-    if (buildCacheRoot) {
-      try { fs.rmSync(buildCacheRoot, { recursive: true, force: true }); } catch { /* ignore */ }
     }
   };
 
@@ -576,7 +1350,11 @@ export function createCompileRouter(options = {}) {
   };
 
   const listInstalledSafe = async () => {
-    const listRes = await runCli(arduinoCliBin, ['lib', 'list', '--format', 'json'], 30_000);
+    const allCliDataDir = usesDefaultCli ? ensureIsolatedCliData(cacheDir, 'all', realArduinoDataDir) : null;
+    const spawnOpts = allCliDataDir
+      ? { env: { ...process.env, ARDUINO_DIRECTORIES_DATA: allCliDataDir } }
+      : undefined;
+    const listRes = await runCli(arduinoCliBin, ['lib', 'list', '--format', 'json'], 30_000, spawnOpts);
     if (listRes.code !== 0) {
       throw new Error(listRes.stderr || 'Failed to list installed libraries');
     }
@@ -606,8 +1384,17 @@ export function createCompileRouter(options = {}) {
   router.get('/status', async (_req, res) => {
     res.set('Cache-Control', 'no-store');
     const qemu = getQemuAvailability();
+    if (statusCache && (Date.now() - statusCache.ts) < STATUS_CACHE_TTL_MS) {
+      return res.json({ ...statusCache.payload, qemu });
+    }
     try {
-      const ver = await runCli(arduinoCliBin, ['version', '--format', 'json'], 5000);
+      const allCliDataDir = usesDefaultCli ? ensureIsolatedCliData(cacheDir, 'all', realArduinoDataDir) : null;
+      const cliEnv = allCliDataDir ? { ...process.env, ARDUINO_DIRECTORIES_DATA: allCliDataDir } : undefined;
+      const spawnOpts = cliEnv ? { env: cliEnv } : undefined;
+      const [ver, coreRes] = await Promise.all([
+        runCli(arduinoCliBin, ['version', '--format', 'json'], 5000, spawnOpts),
+        runCli(arduinoCliBin, ['core', 'list', '--format', 'json'], 15_000, spawnOpts).catch(() => null),
+      ]);
       if (ver.code !== 0) {
         return res.json({
           available: false,
@@ -618,20 +1405,21 @@ export function createCompileRouter(options = {}) {
       }
       const verJson = parseCliJsonOutput(ver.stdout);
       let cores = [];
-      try {
-        const coreRes = await runCli(arduinoCliBin, ['core', 'list', '--format', 'json'], 5000);
+      if (coreRes && coreRes.code === 0) {
         const coreJson = parseCliJsonOutput(coreRes.stdout);
         if (Array.isArray(coreJson?.platforms)) cores = coreJson.platforms;
         else if (Array.isArray(coreJson)) cores = coreJson;
-      } catch { /* ignore core list error */ }
+      }
 
-      return res.json({
+      const payload = {
         available: true,
         version: verJson?.VersionString || ver.stdout.trim(),
         cores,
         boards: FIRMWARE_BOARDS,
         qemu,
-      });
+      };
+      statusCache = { ts: Date.now(), payload };
+      return res.json(payload);
     } catch (err) {
       return res.json({
         available: false,
@@ -645,36 +1433,34 @@ export function createCompileRouter(options = {}) {
     }
   });
 
-  router.post('/', compileLimiter, async (req, res) => {
-    res.set('Cache-Control', 'no-store');
-    const contentType = req.headers['content-type'] || '';
-    if (!contentType.includes('application/json')) {
-      return res.status(415).json({ ok: false, error: 'Unsupported Media Type: expected application/json' });
-    }
-
-    const body = req.body;
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return res.status(400).json({ ok: false, error: 'Invalid compile request body' });
-    }
-
+  const buildCompilePlan = (body) => {
     const boardCfg = getFirmwareBoardConfig(body.board);
     const fqbn = typeof body.fqbn === 'string' && body.fqbn.trim()
       ? body.fqbn.trim()
       : (boardCfg ? boardCfg.fqbn : 'arduino:avr:uno');
 
     if (!VALID_FQBN_RE.test(fqbn)) {
-      return res.status(400).json({ ok: false, error: `Invalid FQBN: ${fqbn}` });
+      const err = new Error(`Invalid FQBN: ${fqbn}`);
+      err.statusCode = 400;
+      throw err;
     }
 
     let files;
     try {
       files = sanitizeCompileFiles(body.files, body.code);
     } catch (err) {
-      return res.status(400).json({ ok: false, error: err.message });
+      err.statusCode = 400;
+      throw err;
     }
 
     const isEsp32 = isEsp32FirmwareBoard(body.board) || fqbn.startsWith('esp32:');
     const useQemuBridge = isEsp32 && body.qemuBridge !== false;
+    const needsI2cBridge = useQemuBridge && Object.values(files).some(
+      (src) => /\bWire\b|Wire\.h|TwoWire/.test(src),
+    );
+    const needsWifiShim = useQemuBridge && Object.values(files).some(
+      (src) => /\bWiFi\b|WiFi\.h/.test(src),
+    );
     const defaultLedPin = boardCfg?.id === 'esp32_cam'
       ? 4
       : boardCfg?.id === 'esp32_s3'
@@ -693,7 +1479,9 @@ export function createCompileRouter(options = {}) {
     const hash = crypto.createHash('sha256');
     hash.update(
       fqbn + '\n'
-      + (useQemuBridge ? 'qemu-bridge-v2\n' : '')
+      + (useQemuBridge ? 'qemu-bridge-v3\n' : '')
+      + (needsI2cBridge ? 'i2c-bridge-v1\n' : '')
+      + (needsWifiShim ? 'wifi-shim-v1\n' : '')
       + (needsLedCompat ? `led-${defaultLedPin}\n` : '')
       + (needsNtpCompat ? 'ntp-compat-v1\n' : ''),
     );
@@ -701,6 +1489,324 @@ export function createCompileRouter(options = {}) {
       hash.update(name + '\0' + files[name] + '\0');
     }
     const cacheKey = hash.digest('hex');
+
+    const fqbnHash = crypto
+      .createHash('sha1')
+      .update(`${fqbn}|${useQemuBridge ? 'qemu' : 'std'}`)
+      .digest('hex')
+      .slice(0, 16);
+
+    return {
+      boardCfg,
+      fqbn,
+      files,
+      isEsp32,
+      useQemuBridge,
+      needsI2cBridge,
+      needsWifiShim,
+      defaultLedPin,
+      needsLedCompat,
+      needsNtpCompat,
+      needsCompatHeader,
+      cacheKey,
+      fqbnHash,
+    };
+  };
+
+  const executeCompilePlan = async (plan) => {
+    const {
+      boardCfg,
+      fqbn,
+      files,
+      isEsp32,
+      useQemuBridge,
+      needsI2cBridge,
+      needsWifiShim,
+      defaultLedPin,
+      needsLedCompat,
+      needsNtpCompat,
+      needsCompatHeader,
+      fqbnHash,
+    } = plan;
+
+    const usePersistentBuild = Boolean(buildCacheRoot);
+    const fqbnDir = usePersistentBuild ? path.join(buildCacheRoot, fqbnHash) : null;
+    const workRoot = (!usePersistentBuild || !usesDefaultCli)
+      ? fs.mkdtempSync(path.join(os.tmpdir(), 'ardusim-build-'))
+      : null;
+    const sketchDir = usePersistentBuild ? path.join(fqbnDir, 'sketch') : path.join(workRoot, 'sketch');
+    const buildPath = usePersistentBuild ? path.join(fqbnDir, 'build') : null;
+    const useOutputDir = !usePersistentBuild || !usesDefaultCli;
+    const outDir = useOutputDir ? path.join(workRoot, 'out') : null;
+    const artifactDir = useOutputDir ? outDir : buildPath;
+
+    if (usePersistentBuild) {
+      fs.mkdirSync(buildPath, { recursive: true });
+    }
+    if (outDir) {
+      fs.mkdirSync(outDir, { recursive: true });
+    }
+
+    try {
+      const desiredFiles = new Map();
+
+      if (needsCompatHeader && !Object.prototype.hasOwnProperty.call(files, 'ardusim_compat.h')) {
+        const compatLines = [
+          '#pragma once',
+          '#include <Arduino.h>',
+        ];
+        if (needsLedCompat) {
+          compatLines.push(
+            '#ifndef LED_BUILTIN',
+            `#define LED_BUILTIN ${defaultLedPin}`,
+            '#define BUILTIN_LED LED_BUILTIN',
+            '#endif',
+          );
+        }
+        if (needsNtpCompat) {
+          const compileEpoch = Math.floor(Date.now() / 1000);
+          compatLines.push(
+            '#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)',
+            '#include <time.h>',
+            '#endif',
+            'static inline unsigned long ntpEpoch() {',
+            '#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)',
+            '  time_t now = time(nullptr);',
+            '  if (now > 1000000000L) return (unsigned long)now;',
+            '#endif',
+            `  return (unsigned long)(${compileEpoch}UL + (millis() / 1000UL));`,
+            '}',
+          );
+        }
+        compatLines.push('');
+        desiredFiles.set('ardusim_compat.h', compatLines.join('\n'));
+      }
+
+      for (const [name, content] of Object.entries(files)) {
+        const target = name.toLowerCase().endsWith('.ino') && name !== 'sketch.ino'
+          ? 'sketch.ino'
+          : name;
+        const shouldPrependCompat = needsCompatHeader
+          && target.toLowerCase().endsWith('.ino')
+          && !content.includes('ardusim_compat.h');
+        const finalContent = shouldPrependCompat
+          ? `#include "ardusim_compat.h"\n#line 1 "${target}"\n${content}`
+          : content;
+        desiredFiles.set(target, finalContent);
+      }
+
+      if (useQemuBridge && !Object.prototype.hasOwnProperty.call(files, 'ardusim_qemu_bridge.cpp')) {
+        desiredFiles.set('ardusim_qemu_bridge.cpp', ARDUSIM_QEMU_BRIDGE_CPP);
+      }
+      if (needsI2cBridge && !Object.prototype.hasOwnProperty.call(files, 'ardusim_qemu_i2c_bridge.cpp')) {
+        desiredFiles.set('ardusim_qemu_i2c_bridge.cpp', ARDUSIM_QEMU_I2C_BRIDGE_CPP);
+      }
+      if (needsWifiShim && !Object.prototype.hasOwnProperty.call(files, 'ardusim_qemu_wifi_bridge.cpp')) {
+        desiredFiles.set('ardusim_qemu_wifi_bridge.cpp', ARDUSIM_QEMU_WIFI_BRIDGE_CPP);
+      }
+
+      const cachedBootloaderPath = (usePersistentBuild && isEsp32 && usesDefaultCli)
+        ? path.join(fqbnDir, 'cached_bootloader.bin')
+        : null;
+      if (
+        cachedBootloaderPath
+        && !Object.prototype.hasOwnProperty.call(files, 'bootloader.bin')
+        && fs.existsSync(cachedBootloaderPath)
+      ) {
+        try {
+          desiredFiles.set('bootloader.bin', fs.readFileSync(cachedBootloaderPath));
+        } catch { /* ignore */ }
+      }
+
+      const { removedSources } = syncSketchDir(sketchDir, desiredFiles);
+      if (usePersistentBuild && removedSources) {
+        try { fs.rmSync(path.join(buildPath, 'sketch'), { recursive: true, force: true }); } catch { /* ignore */ }
+      }
+
+      const disableMergeBinHook = isEsp32 && usesDefaultCli;
+      if (usePersistentBuild && disableMergeBinHook) {
+        try { fs.rmSync(path.join(buildPath, 'sketch.ino.merged.bin'), { force: true }); } catch { /* ignore */ }
+      }
+
+      const cliArgs = ['compile', '--fqbn', fqbn];
+      if (outDir) {
+        cliArgs.push('--output-dir', outDir);
+      }
+      cliArgs.push('--format', 'json', '-j', '0');
+      if (usesDefaultCli) {
+        cliArgs.push('--no-color');
+      }
+      if (buildPath) {
+        cliArgs.push('--build-path', buildPath);
+      }
+      if (useQemuBridge) {
+        const wrapParts = [ESP32_WRAP_FLAGS];
+        if (needsI2cBridge) wrapParts.push(ESP32_I2C_WRAP_FLAGS);
+        if (needsWifiShim) wrapParts.push(ESP32_WIFI_WRAP_FLAGS);
+        const wrapStr = wrapParts.join(' ');
+        const wrapRspPath = usePersistentBuild ? path.join(fqbnDir, 'wrap.rsp').replace(/\\/g, '/') : null;
+        if (usePersistentBuild && usesDefaultCli && wrapRspPath && !/\s/.test(wrapRspPath)) {
+          fs.writeFileSync(wrapRspPath, wrapStr, 'utf8');
+          cliArgs.push('--build-property', `compiler.c.elf.extra_flags=@${wrapRspPath}`);
+        } else {
+          cliArgs.push('--build-property', `compiler.c.elf.extra_flags=${wrapStr}`);
+        }
+      }
+      if (disableMergeBinHook) {
+        cliArgs.push('--build-property', 'recipe.hooks.objcopy.postobjcopy.3.pattern=');
+        cliArgs.push('--build-property', 'recipe.hooks.objcopy.postobjcopy.3.pattern.windows=');
+      }
+      cliArgs.push(sketchDir);
+
+      const vendor = fqbn.split(':')[0];
+      const cliDataDir = usesDefaultCli ? ensureIsolatedCliData(cacheDir, vendor, realArduinoDataDir) : null;
+      const stagedUserDir = (usesDefaultCli && usePersistentBuild)
+        ? userLibIndexer.stageForSketch(fqbnDir, files)
+        : null;
+
+      const buildSpawnOpts = (userDirOverride) => {
+        if (!usesDefaultCli) return undefined;
+        const env = { ...process.env };
+        if (cliDataDir) env.ARDUINO_DIRECTORIES_DATA = cliDataDir;
+        if (userDirOverride) env.ARDUINO_DIRECTORIES_USER = userDirOverride;
+        return { env };
+      };
+
+      const timeoutMs = options.timeoutMs || (isEsp32 ? ESP32_COMPILE_TIMEOUT_MS : COMPILE_TIMEOUT_MS);
+      let cliRes = await runCli(arduinoCliBin, cliArgs, timeoutMs, buildSpawnOpts(stagedUserDir));
+      let cliJson = parseCliJsonOutput(cliRes.stdout);
+      let compilerOut = cliJson?.compiler_out || cliRes.stdout || '';
+      let compilerErr = cliJson?.compiler_err || cliRes.stderr || '';
+
+      // Safety fallback: if a sketch references a non-standard user header missed by the fast index,
+      // invalidate and retry once with the full user libraries directory.
+      if (
+        (cliRes.code !== 0 || cliJson?.success === false)
+        && stagedUserDir
+        && realArduinoUserDir
+        && /fatal error:\s*[^:\n]+:\s*No such file or directory/i.test(compilerErr)
+      ) {
+        userLibIndexer.invalidate();
+        cliRes = await runCli(arduinoCliBin, cliArgs, timeoutMs, buildSpawnOpts(realArduinoUserDir));
+        cliJson = parseCliJsonOutput(cliRes.stdout);
+        compilerOut = cliJson?.compiler_out || cliRes.stdout || '';
+        compilerErr = cliJson?.compiler_err || cliRes.stderr || '';
+      }
+
+      const diagnostics = parseCompilerDiagnostics(compilerErr, sketchDir);
+      if (cliRes.code !== 0 || cliJson?.success === false) {
+        const firstDiag = diagnostics.find((d) => d.severity === 'error') || diagnostics[0];
+        const summary = firstDiag
+          ? `${firstDiag.file}:${firstDiag.line}: ${firstDiag.message}`
+          : (compilerErr.trim() || cliJson?.error || 'Compilation failed');
+        return {
+          ok: false,
+          status: 400,
+          body: {
+            ok: false,
+            fqbn,
+            error: summary,
+            diagnostics,
+            stdout: compilerOut,
+            stderr: compilerErr,
+          },
+        };
+      }
+
+      if (cachedBootloaderPath && !fs.existsSync(cachedBootloaderPath)) {
+        const builtBootloader = path.join(artifactDir, 'sketch.ino.bootloader.bin');
+        if (fs.existsSync(builtBootloader)) {
+          try { fs.copyFileSync(builtBootloader, cachedBootloaderPath); } catch { /* ignore */ }
+        }
+      }
+
+      const outputs = fs.existsSync(artifactDir) ? fs.readdirSync(artifactDir) : [];
+      const qemuMachine = boardCfg?.qemuMachine || inferEsp32Machine(fqbn);
+
+      return {
+        ok: true,
+        artifactDir,
+        outputs,
+        qemuMachine,
+        diagnostics,
+        compilerOut,
+        compilerErr,
+        ignoreMerged: disableMergeBinHook,
+        cleanup: () => {
+          if (workRoot) {
+            try { fs.rmSync(workRoot, { recursive: true, force: true }); } catch { /* ignore */ }
+          }
+        },
+      };
+    } catch (err) {
+      if (workRoot) {
+        try { fs.rmSync(workRoot, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
+      throw err;
+    }
+  };
+
+  router.post('/warmup', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!buildCacheRoot || !usesDefaultCli) {
+      return res.json({ ok: true, status: 'skipped' });
+    }
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    let plan;
+    try {
+      plan = buildCompilePlan({
+        board: body.board,
+        fqbn: body.fqbn,
+        code: 'void setup() {}\nvoid loop() {}\n',
+      });
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ ok: false, error: err.message });
+    }
+
+    const coreArchive = path.join(buildCacheRoot, plan.fqbnHash, 'build', 'core', 'core.a');
+    if (fs.existsSync(coreArchive)) {
+      return res.json({ ok: true, status: 'ready', fqbn: plan.fqbn });
+    }
+    if (warmupInFlight.has(plan.fqbnHash)) {
+      return res.json({ ok: true, status: 'warming', fqbn: plan.fqbn });
+    }
+
+    warmupInFlight.add(plan.fqbnHash);
+    withFqbnLock(plan.fqbnHash, async () => {
+      try {
+        if (!fs.existsSync(coreArchive)) {
+          const result = await executeCompilePlan(plan);
+          result?.cleanup?.();
+        }
+      } catch { /* ignore background warmup failure */ }
+      finally {
+        warmupInFlight.delete(plan.fqbnHash);
+      }
+    });
+
+    return res.status(202).json({ ok: true, status: 'warming', fqbn: plan.fqbn });
+  });
+
+  router.post('/', compileLimiter, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const contentType = req.headers['content-type'] || '';
+    if (!contentType.includes('application/json')) {
+      return res.status(415).json({ ok: false, error: 'Unsupported Media Type: expected application/json' });
+    }
+
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return res.status(400).json({ ok: false, error: 'Invalid compile request body' });
+    }
+
+    let plan;
+    try {
+      plan = buildCompilePlan(body);
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ ok: false, error: err.message });
+    }
+
+    const { boardCfg, fqbn, isEsp32, cacheKey, fqbnHash } = plan;
 
     const respondCached = (entry) => {
       let binaryBase64 = entry.binaryBase64;
@@ -732,120 +1838,34 @@ export function createCompileRouter(options = {}) {
       return respondCached(hit);
     }
 
-    const fqbnHash = crypto
-      .createHash('sha1')
-      .update(`${fqbn}|${useQemuBridge ? 'qemu' : 'std'}`)
-      .digest('hex')
-      .slice(0, 16);
-
     return withFqbnLock(fqbnHash, async () => {
       const hitAfterWait = getCachedEntry();
       if (hitAfterWait) {
         return respondCached(hitAfterWait);
       }
 
-      const workRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ardusim-build-'));
-      const usePersistentBuild = Boolean(buildCacheRoot);
-      const fqbnDir = usePersistentBuild ? path.join(buildCacheRoot, fqbnHash) : null;
-      const sketchDir = usePersistentBuild ? path.join(fqbnDir, 'sketch') : path.join(workRoot, 'sketch');
-      const buildPath = usePersistentBuild ? path.join(fqbnDir, 'build') : null;
-      const outDir = path.join(workRoot, 'out');
-      if (usePersistentBuild) {
-        try { fs.rmSync(sketchDir, { recursive: true, force: true }); } catch { /* ignore */ }
-        fs.mkdirSync(buildPath, { recursive: true });
-      }
-      fs.mkdirSync(sketchDir, { recursive: true });
-      fs.mkdirSync(outDir, { recursive: true });
-
+      let compileRes;
       try {
-        if (needsCompatHeader && !Object.prototype.hasOwnProperty.call(files, 'ardusim_compat.h')) {
-          const compatLines = [
-            '#pragma once',
-            '#include <Arduino.h>',
-          ];
-          if (needsLedCompat) {
-            compatLines.push(
-              '#ifndef LED_BUILTIN',
-              `#define LED_BUILTIN ${defaultLedPin}`,
-              '#define BUILTIN_LED LED_BUILTIN',
-              '#endif',
-            );
-          }
-          if (needsNtpCompat) {
-            const compileEpoch = Math.floor(Date.now() / 1000);
-            compatLines.push(
-              '#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)',
-              '#include <time.h>',
-              '#endif',
-              'static inline unsigned long ntpEpoch() {',
-              '#if defined(ESP32) || defined(ARDUINO_ARCH_ESP32)',
-              '  time_t now = time(nullptr);',
-              '  if (now > 1000000000L) return (unsigned long)now;',
-              '#endif',
-              `  return (unsigned long)(${compileEpoch}UL + (millis() / 1000UL));`,
-              '}',
-            );
-          }
-          compatLines.push('');
-          fs.writeFileSync(path.join(sketchDir, 'ardusim_compat.h'), compatLines.join('\n'), 'utf8');
+        compileRes = await executeCompilePlan(plan);
+        if (!compileRes.ok) {
+          return res.status(compileRes.status).json(compileRes.body);
         }
 
-        for (const [name, content] of Object.entries(files)) {
-          const target = name.toLowerCase().endsWith('.ino') && name !== 'sketch.ino'
-            ? 'sketch.ino'
-            : name;
-          const shouldPrependCompat = needsCompatHeader
-            && target.toLowerCase().endsWith('.ino')
-            && !content.includes('ardusim_compat.h');
-          const finalContent = shouldPrependCompat
-            ? `#include "ardusim_compat.h"\n#line 1 "${target}"\n${content}`
-            : content;
-          fs.writeFileSync(path.join(sketchDir, target), finalContent, 'utf8');
-        }
-
-        if (useQemuBridge && !Object.prototype.hasOwnProperty.call(files, 'ardusim_qemu_bridge.cpp')) {
-          fs.writeFileSync(path.join(sketchDir, 'ardusim_qemu_bridge.cpp'), ARDUSIM_QEMU_BRIDGE_CPP, 'utf8');
-        }
-
-        const cliArgs = ['compile', '--fqbn', fqbn, '--output-dir', outDir, '--format', 'json', '-j', '0'];
-        if (buildPath) {
-          cliArgs.push('--build-path', buildPath);
-        }
-        if (useQemuBridge) {
-          cliArgs.push('--build-property', `compiler.c.elf.extra_flags=${ESP32_WRAP_FLAGS}`);
-        }
-        cliArgs.push(sketchDir);
-
-        const cliRes = await runCli(
-          arduinoCliBin,
-          cliArgs,
-          options.timeoutMs || (isEsp32 ? ESP32_COMPILE_TIMEOUT_MS : COMPILE_TIMEOUT_MS),
-        );
-
-        const cliJson = parseCliJsonOutput(cliRes.stdout);
-        const compilerOut = cliJson?.compiler_out || cliRes.stdout || '';
-        const compilerErr = cliJson?.compiler_err || cliRes.stderr || '';
-        const diagnostics = parseCompilerDiagnostics(compilerErr, sketchDir);
-
-        if (cliRes.code !== 0 || cliJson?.success === false) {
-          const firstDiag = diagnostics.find((d) => d.severity === 'error') || diagnostics[0];
-          const summary = firstDiag
-            ? `${firstDiag.file}:${firstDiag.line}: ${firstDiag.message}`
-            : (compilerErr.trim() || cliJson?.error || 'Compilation failed');
-          return res.status(400).json({
-            ok: false,
-            fqbn,
-            error: summary,
-            diagnostics,
-            stdout: compilerOut,
-            stderr: compilerErr,
-          });
-        }
-
-        const outputs = fs.existsSync(outDir) ? fs.readdirSync(outDir) : [];
+        const {
+          artifactDir,
+          outputs,
+          qemuMachine,
+          diagnostics,
+          compilerOut,
+          compilerErr,
+          ignoreMerged,
+        } = compileRes;
 
         if (isEsp32) {
-          const mergedFlash = buildMergedEsp32Flash(outDir, outputs);
+          const mergedFlash = buildMergedEsp32Flash(artifactDir, outputs, {
+            machine: qemuMachine,
+            ignoreMerged,
+          });
           if (!mergedFlash) {
             return res.status(500).json({
               ok: false,
@@ -856,7 +1876,6 @@ export function createCompileRouter(options = {}) {
             });
           }
           flashStore.put(cacheKey, mergedFlash);
-          const qemuMachine = boardCfg?.qemuMachine || inferEsp32Machine(fqbn);
           const payload = {
             ok: true,
             cached: false,
@@ -896,9 +1915,9 @@ export function createCompileRouter(options = {}) {
           fqbn,
           arch: boardCfg?.arch || (fqbn.startsWith('arduino:avr:') ? 'avr' : 'unknown'),
           format: hexFile ? 'hex' : uf2File ? 'uf2' : 'bin',
-          hex: hexFile ? fs.readFileSync(path.join(outDir, hexFile), 'utf8') : undefined,
+          hex: hexFile ? fs.readFileSync(path.join(artifactDir, hexFile), 'utf8') : undefined,
           binaryBase64: !hexFile
-            ? fs.readFileSync(path.join(outDir, uf2File || binFile)).toString('base64')
+            ? fs.readFileSync(path.join(artifactDir, uf2File || binFile)).toString('base64')
             : undefined,
           diagnostics,
           stdout: compilerOut,
@@ -921,7 +1940,7 @@ export function createCompileRouter(options = {}) {
         }
         return res.status(500).json({ ok: false, error: err?.message || 'Compilation failed' });
       } finally {
-        try { fs.rmSync(workRoot, { recursive: true, force: true }); } catch { /* ignore */ }
+        compileRes?.cleanup?.();
       }
     });
   });

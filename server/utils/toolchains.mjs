@@ -86,3 +86,54 @@ export function resolveQemuBinary(arch = 'xtensa-esp32', explicitPath) {
 
   return null;
 }
+
+/**
+ * Resolve the Arduino15 data directory (packages + indexes).
+ */
+export function resolveArduinoDataDir(explicitDir) {
+  if (explicitDir && fs.existsSync(explicitDir)) return explicitDir;
+  if (process.env.ARDUINO_DIRECTORIES_DATA && fs.existsSync(process.env.ARDUINO_DIRECTORIES_DATA)) {
+    return process.env.ARDUINO_DIRECTORIES_DATA;
+  }
+
+  const candidates = [];
+  if (process.platform === 'win32') {
+    const localApp = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    candidates.push(path.join(localApp, 'Arduino15'));
+  } else if (process.platform === 'darwin') {
+    candidates.push(path.join(os.homedir(), 'Library', 'Arduino15'));
+  } else {
+    candidates.push(path.join(os.homedir(), '.arduino15'));
+  }
+  return firstExisting(candidates);
+}
+
+/**
+ * Resolve the Arduino user sketchbook directory (containing `libraries/`).
+ */
+export function resolveArduinoUserDir(explicitDir, dataDir = null) {
+  if (explicitDir && fs.existsSync(explicitDir)) return explicitDir;
+  if (process.env.ARDUINO_DIRECTORIES_USER && fs.existsSync(process.env.ARDUINO_DIRECTORIES_USER)) {
+    return process.env.ARDUINO_DIRECTORIES_USER;
+  }
+
+  const resolvedData = dataDir || resolveArduinoDataDir();
+  if (resolvedData) {
+    const yamlPath = path.join(resolvedData, 'arduino-cli.yaml');
+    if (fs.existsSync(yamlPath)) {
+      try {
+        const yaml = fs.readFileSync(yamlPath, 'utf8');
+        const m = yaml.match(/^\s*user:\s*["']?([^\r\n"']+)["']?\s*$/m);
+        if (m && m[1] && fs.existsSync(m[1].trim())) {
+          return m[1].trim();
+        }
+      } catch { /* ignore */ }
+    }
+  }
+
+  const candidates = [
+    path.join(os.homedir(), 'Documents', 'Arduino'),
+    path.join(os.homedir(), 'Arduino'),
+  ];
+  return firstExisting(candidates);
+}

@@ -1,0 +1,44 @@
+{
+  "id": "esp32_deep_sleep_timer_wakeup",
+  "name": "ESP32 Deep Sleep Timer Wakeup",
+  "icon": "🔧",
+  "desc": "A custom ESP32 Deep Sleep Timer Wakeup circuit example.",
+  "tags": [
+    "custom",
+    "circuit"
+  ],
+  "circuit": {
+    "components": [
+      {
+        "id": "b1",
+        "type": "esp32_devkit_v1",
+        "x": 200,
+        "y": 100,
+        "rotation": 0,
+        "props": {
+          "label": "ESP32",
+          "mac": "24:0A:C4:11:22:33"
+        }
+      }
+    ],
+    "wires": [],
+    "annotations": [],
+    "plcProgram": {
+      "mode": "code",
+      "rungs": [
+        {
+          "elements": [
+            {
+              "type": "NO",
+              "input": "I0_0"
+            }
+          ],
+          "output": "Q0_0"
+        }
+      ]
+    }
+  },
+  "files": {
+    "sketch.ino": "#include <esp_sleep.h>\n#include <SPIFFS.h>\n\nint bootCount = 0;\nconst char* bootCountFile = \"/boot_count.txt\";\n\nvoid setup() {\n  Serial.begin(115200);\n  \n  // Initialize SPIFFS\n  if (!SPIFFS.begin(true)) {\n    Serial.println(\"SPIFFS initialization failed!\");\n    return;\n  }\n  \n  // Read existing boot count from SPIFFS\n  File countFile = SPIFFS.open(bootCountFile, \"r\");\n  if (countFile) {\n    String countString = countFile.readStringUntil('\\n');\n    bootCount = countString.toInt();\n    countFile.close();\n  }\n  \n  bootCount++;\n  \n  Serial.println();\n  Serial.println(\"=== ESP32 booted ===\");\n  Serial.print(\"Boot number: \");\n  Serial.println(bootCount);\n\n  Serial.print(\"Wakeup cause: \");\n  Serial.println(esp_sleep_get_wakeup_cause());\n\n  // One blink so each boot is visible on the board too\n  pinMode(LED_BUILTIN, OUTPUT);\n  digitalWrite(LED_BUILTIN, HIGH);\n  delay(200);\n  digitalWrite(LED_BUILTIN, LOW);\n\n  // Save the updated boot count to SPIFFS\n  File file = SPIFFS.open(bootCountFile, \"w\");\n  if (file) {\n    file.println(bootCount);\n    file.close();\n  } else {\n    Serial.println(\"Error opening file for writing\");\n  }\n\n  Serial.println(\"Going to deep sleep for 5000 ms ...\");\n  esp_sleep_enable_timer_wakeup(5000000);   // 5,000,000 microseconds\n  esp_deep_sleep_start();                   // does not return\n}\n\nvoid loop() {\n  // Never reached - esp_deep_sleep_start() powers down the chip\n}"
+  }
+}

@@ -953,9 +953,18 @@ class App {
       if (info.qemu?.riscv32) qemuParts.push('C3');
       const qemuStr = qemuParts.length ? ` | QEMU: ${qemuParts.join(', ')}` : ' | QEMU: not found';
       statusEl.textContent = `arduino-cli ${info.version || 'OK'}${qemuStr}`;
+      this._warmupActiveFirmwareBoard();
     } else {
       statusEl.textContent = 'arduino-cli missing on PATH (raw Intel HEX still works)';
     }
+  }
+
+  _warmupActiveFirmwareBoard() {
+    const fw = window.ArduSimFirmware;
+    if (!fw?.warmupCompile || this.sim?.executionEngine !== 'firmware') return;
+    const board = this._getActiveBoardType();
+    if (!fw.isFirmwareSupportedBoard?.(board)) return;
+    fw.warmupCompile({ board }).catch(() => {});
   }
 
   // Returns the board type driving the simulation: the board actually placed
@@ -1033,6 +1042,7 @@ class App {
     } else {
       this.showToast(`Board set to ${boardName} — existing wiring assumes the previous board`, 'info');
     }
+    this._warmupActiveFirmwareBoard();
   }
 
   /* ---------------------- SERIAL INIT ---------------------- */

@@ -12,6 +12,20 @@ export async function getCompileStatus() {
   }
 }
 
+export async function warmupCompile({ board, fqbn } = {}) {
+  try {
+    const res = await fetch('/api/compile/warmup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ board, fqbn }),
+    });
+    if (!res.ok) return { ok: false, httpStatus: res.status };
+    return await res.json();
+  } catch {
+    return { ok: false };
+  }
+}
+
 export async function compileViaServer({ board, fqbn, code, files }) {
   const res = await fetch('/api/compile', {
     method: 'POST',
